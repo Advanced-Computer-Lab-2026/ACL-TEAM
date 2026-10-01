@@ -1,0 +1,27 @@
+const express = require('express');
+const cors = require('cors');
+
+const app = express();
+app.use(cors());
+app.use(express.json());
+
+app.get('/api/health', (req, res) => res.json({ status: 'ok' }));
+
+// All route files are registered here up front, so nobody needs to edit this file.
+app.use('/api/auth', require('./routes/auth'));
+app.use('/api/users', require('./routes/users'));
+app.use('/api/notifications', require('./routes/notifications'));
+app.use('/api/wallet', require('./routes/wallet'));
+app.use('/api/students', require('./routes/students'));
+app.use('/api/advisors', require('./routes/advisors'));
+app.use('/api/terms', require('./routes/terms'));
+app.use('/api/courses', require('./routes/courses'));
+app.use('/api/advisor-students', require('./routes/advisorStudents'));
+app.use('/api/offerings', require('./routes/offerings'));
+app.use('/api/schedules', require('./routes/schedules'));
+app.use('/api/history', require('./routes/history'));
+app.use('/api/preferences', require('./routes/preferences'));
+
+app.use((req, res) => res.status(404).json({ message: 'Route not found' }));
+
+module.exports = app;

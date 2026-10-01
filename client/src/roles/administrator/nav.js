@@ -1,0 +1,10 @@
+const base = '/administrator';
+export default [
+  { to: base, label: 'Home', end: true },
+  { to: `${base}/students`, label: 'Students' },
+  { to: `${base}/terms`, label: 'Academic terms' },
+  { to: `${base}/courses`, label: 'Course catalogue' },
+  { to: `${base}/offerings`, label: 'Course offerings' },
+  { to: `${base}/notifications`, label: 'Notifications' },
+  { to: `${base}/profile`, label: 'Profile' },
+];
