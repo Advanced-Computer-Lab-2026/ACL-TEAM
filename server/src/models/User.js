@@ -9,6 +9,7 @@ const userSchema = new mongoose.Schema(
     password: { type: String, required: true, select: false },
     role: { type: String, enum: Object.values(ROLES), required: true },
     isActive: { type: Boolean, default: true },
+    tokenVersion: { type: Number, default: 0, select: false },
 
     // Student-only fields
     studentId: { type: String, match: /^\d{2}-\d{4,5}$/ },
@@ -28,6 +29,8 @@ const userSchema = new mongoose.Schema(
     resetOtpExpires: { type: Date, select: false },
     resetOtpAttempts: { type: Number, default: 0, select: false },
     resetOtpRequestedAt: { type: Date, select: false },
+    resetGrantHash: { type: String, select: false },
+    resetGrantExpires: { type: Date, select: false },
   },
   { timestamps: true }
 );

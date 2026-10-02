@@ -8,9 +8,13 @@ exports.protect = async (req, res, next) => {
   if (!token) return res.status(401).json({ message: 'Not logged in' });
 
   try {
-    const { id } = jwt.verify(token, process.env.JWT_SECRET);
-    const user = await User.findById(id);
-    if (!user || !user.isActive) {
+    const { id, tokenVersion = 0 } = jwt.verify(token, process.env.JWT_SECRET);
+    const user = await User.findById(id).select('+tokenVersion');
+    if (
+      !user ||
+      !user.isActive ||
+      (user.tokenVersion || 0) !== tokenVersion
+    ) {
       return res.status(401).json({ message: 'Account not found or inactive' });
     }
     req.user = user;
