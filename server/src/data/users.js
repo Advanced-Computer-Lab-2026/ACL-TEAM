@@ -3,7 +3,7 @@ const ROLES = require('../constants/roles');
 const staff = (fullName, email, role) => ({ fullName, email, role, faculty: 'MET' });
 
 const admin = staff('Admin User', 'admin@guc.edu.eg', ROLES.ADMINISTRATOR);
-const coordinator = staff('Coordinator User', 'coordinator@guc.e  du.eg', ROLES.COORDINATOR);
+const coordinator = staff('Coordinator User', 'coordinator@guc.edu.eg', ROLES.COORDINATOR);
 
 const advisors = [
   staff('Dr. Laila Mansour', 'laila.mansour@guc.edu.eg', ROLES.ADVISOR),
