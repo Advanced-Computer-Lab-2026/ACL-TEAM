@@ -11,6 +11,10 @@ const EMPTY = {
 const DAY_FIELDS = ['termStart', 'termEnd', 'teachingStart', 'teachingEnd'];
 const DEADLINE_FIELDS = ['advisingDeadline', 'swapDeadline'];
 
+// Keep fields in a row lined up when one of them shows a hint or an error
+const ROW = { alignItems: 'flex-start' };
+const SECTION = { fontSize: '1rem', margin: '0 0 var(--space-2)' };
+
 // Term dates are whole days (stored as UTC midnight); deadlines are an exact local date and time.
 const toDayInput = (iso) => (iso ? iso.slice(0, 10) : '');
 const toDateTimeInput = (iso) => {
@@ -153,7 +157,7 @@ export default function Terms() {
           <form onSubmit={onSubmit} noValidate>
             {formError && <Alert kind="error">{formError}</Alert>}
 
-            <div className="toolbar">
+            <div className="toolbar" style={ROW}>
               <Field as="select" name="name" label="Season" value={form.name} onChange={onChange}
                      error={fieldErrors.name} required>
                 <option value="Winter">Winter</option>
@@ -163,20 +167,20 @@ export default function Terms() {
               {field('academicYear', 'Academic year', 'text', 'Format: 2026/2027')}
             </div>
 
-            <h3>Term period</h3>
-            <div className="toolbar">
+            <h3 style={SECTION}>Term period</h3>
+            <div className="toolbar" style={ROW}>
               {field('termStart', 'Term start', 'date')}
               {field('termEnd', 'Term end', 'date')}
             </div>
 
-            <h3>Teaching period</h3>
-            <div className="toolbar">
+            <h3 style={SECTION}>Teaching period</h3>
+            <div className="toolbar" style={ROW}>
               {field('teachingStart', 'Teaching start', 'date', 'Within the term period')}
               {field('teachingEnd', 'Teaching end', 'date', 'Within the term period')}
             </div>
 
-            <h3>Deadlines</h3>
-            <div className="toolbar">
+            <h3 style={SECTION}>Deadlines</h3>
+            <div className="toolbar" style={ROW}>
               {field('advisingDeadline', 'Advising deadline', 'datetime-local',
                 'Advising schedule changes and preferences close after this')}
               {field('swapDeadline', 'Whole-schedule swap deadline', 'datetime-local',
