@@ -22,6 +22,7 @@ const userSchema = new mongoose.Schema(
     advisor: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
     workflowStatus: String,
     blockingStep: String,
+    walletBalance: { type: Number, default: 0 },
 
     // Password reset (OTP)
     resetOtpHash: { type: String, select: false },
