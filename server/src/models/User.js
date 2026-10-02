@@ -26,6 +26,8 @@ const userSchema = new mongoose.Schema(
     // Password reset (OTP)
     resetOtpHash: { type: String, select: false },
     resetOtpExpires: { type: Date, select: false },
+    resetOtpAttempts: { type: Number, default: 0, select: false },
+    resetOtpRequestedAt: { type: Date, select: false },
   },
   { timestamps: true }
 );
