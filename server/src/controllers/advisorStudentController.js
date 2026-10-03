@@ -85,4 +85,36 @@ exports.list = async (req, res) => {
 	}
 };
 
+// Fields an advisor may see on the details page. A positive list, so password hashes
+// and any other private fields on the User document are never sent.
+const detailFields = [
+	'studentId', 'fullName', 'email', 'faculty', 'major', 'gpa', 'academicStanding', 'studyGroup',
+	'currentSemester', 'enrollmentStatus', 'advisor', 'advisingReason',
+	'scheduleStatus', 'pendingRequestType', 'workflowStatus', 'blockingStep',
+	'advisorHistory', 'createdAt', 'updatedAt',
+].join(' ');
+
+// GET /api/<advisor-students>/:id - open one advising student's details from the results list.
+exports.get = async (req, res) => {
+	if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+		return res.status(400).json({ message: 'Invalid student id' });
+	}
+
+	try {
+		const student = await User.findOne({ _id: req.params.id, role: ROLES.ADVISING_STUDENT })
+			.select(detailFields)
+			.populate('advisor', 'fullName email')
+			.populate('advisorHistory.from advisorHistory.to advisorHistory.changedBy', 'fullName')
+			.lean();
+
+		if (!student) return res.status(404).json({ message: 'Advising student not found' });
+
+		student.advisorHistory = (student.advisorHistory || []).slice().reverse(); // newest first
+		return res.json(student);
+	} catch (err) {
+		console.error('Could not load the advising student:', err.message);
+		return res.status(500).json({ message: 'Could not load the student' });
+	}
+};
+
 exports.ping = (req, res) => res.json({ module: 'advisorStudents' });

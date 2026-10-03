@@ -9,6 +9,7 @@ import AdvisingStudentRoutes from './roles/advisingStudent/routes';
 import AdvisorRoutes from './roles/advisor/routes';
 import CoordinatorRoutes from './roles/coordinator/routes';
 import AdministratorRoutes from './roles/administrator/routes';
+import StudentDetails from './roles/advisor/pages/StudentDetails';
 
 function HomeRedirect() {
   const { user } = useAuth();
@@ -28,6 +29,7 @@ export default function App() {
       <Route path="/advisor/*" element={only('Advisor', <AdvisorRoutes />)} />
       <Route path="/coordinator/*" element={only('Coordinator', <CoordinatorRoutes />)} />
       <Route path="/administrator/*" element={only('Administrator', <AdministratorRoutes />)} />
+      <Route path="/advisor/students/:id" element={<StudentDetails />} />
       <Route path="*" element={<HomeRedirect />} />
     </Routes>
   );

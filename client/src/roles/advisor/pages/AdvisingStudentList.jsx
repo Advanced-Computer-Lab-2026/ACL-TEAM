@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { Alert, Badge, Button, Card, Field, PageHeader, Table } from '../../../ui';
 import api from '../../../api';
 
@@ -55,6 +56,7 @@ const columns = [
 ];
 
 export default function AdvisingStudentList() {
+  const navigate = useNavigate();
   const [draftSearch, setDraftSearch] = useState('');
   const [search, setSearch] = useState('');
   const [draftFilters, setDraftFilters] = useState(emptyFilters);
@@ -63,6 +65,24 @@ export default function AdvisingStudentList() {
   const [filterOptions, setFilterOptions] = useState(emptyFilterOptions);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+
+  // Last column: opens this student's advising details page.
+  const tableColumns = [
+    ...columns,
+    {
+      key: 'details',
+      header: '',
+      render: (student) => (
+        <Button
+          variant="secondary"
+          onClick={() => navigate(`/advisor/students/${student._id}`)}
+          aria-label={`View advising details for ${student.fullName}`}
+        >
+          View details
+        </Button>
+      ),
+    },
+  ];
 
   useEffect(() => {
     let active = true;
@@ -172,7 +192,7 @@ export default function AdvisingStudentList() {
         {error && <Alert kind="error">{error}</Alert>}
         {loading
           ? <Alert>Loading advising students...</Alert>
-          : !error && <Table columns={columns} rows={students} empty="No advising students match these filters." />}
+          : !error && <Table columns={tableColumns} rows={students} empty="No advising students match these filters." />}
       </Card>
     </>
   );
