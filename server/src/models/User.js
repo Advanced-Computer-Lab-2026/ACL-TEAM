@@ -12,7 +12,7 @@ const userSchema = new mongoose.Schema(
     tokenVersion: { type: Number, default: 0, select: false },
 
     // Student-only fields
-    studentId: { type: String, match: /^\d{2}-\d{4,5}$/ },
+    studentId: { type: String, match: /^\d{2}-\d{5}$/ },
     faculty: String,
     major: { type: String, enum: ['CS', 'DMET'] },
     gpa: Number,
@@ -23,6 +23,9 @@ const userSchema = new mongoose.Schema(
     advisor: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
     workflowStatus: String,
     blockingStep: String,
+    advisingReason: String,
+    scheduleStatus: String,
+    pendingRequestType: String,
 
     // Password reset (OTP)
     resetOtpHash: { type: String, select: false },
