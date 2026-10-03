@@ -1,5 +1,6 @@
 const mongoose = require('mongoose');
 const Course = require('../models/Course');
+const { validateCourseCsv } = require('../utils/courseCsv'); // must match where you put the server courseCsv.js
 
 // Req 18, 19, 20 - Member 7
 const COURSE_TYPES = ['core', 'elective', 'huma'];
@@ -151,6 +152,97 @@ exports.updateCourse = async (req, res) => {
   } catch (err) {
     if (err.code === 11000) return duplicate(res, req.body.code);
     res.status(500).json({ message: 'Could not update the course' });
+  }
+};
+
+// POST /api/courses/import - CSV import, Administrator.
+// body: { csv: "<file text>" }. Validates the whole file again on the server. If ANY row is
+// invalid nothing is written. Otherwise every row is upserted by course code.
+exports.importCourses = async (req, res) => {
+  try {
+    const csv = req.body && req.body.csv;
+    if (typeof csv !== 'string' || csv.trim() === '') {
+      return res.status(400).json({ message: 'Send the CSV text in the "csv" field.' });
+    }
+
+    const existing = await Course.find({}, 'code').lean();
+    const result = validateCourseCsv(csv, existing.map((c) => c.code));
+
+    if (result.fileErrors.length > 0 || result.rowErrors.length > 0) {
+      return res.status(422).json({
+        message: 'The file is not valid. No courses were imported.',
+        fileErrors: result.fileErrors,
+        rowErrors: result.rowErrors,
+      });
+    }
+
+    const ops = result.courses.map((c) => {
+      const set = {
+        name: c.name,
+        creditHours: c.creditHours,
+        type: c.type,
+        majors: c.majors,
+        recommendedSemester: c.recommendedSemester,
+        offeringSeason: c.offeringSeason,
+        prerequisites: c.prerequisites,
+      };
+      const setOnInsert = { code: c.code, faculty: 'MET' };
+
+      if (result.hasHours) {
+        set.lectureHours = c.lectureHours;
+        set.tutorialHours = c.tutorialHours;
+        set.labHours = c.labHours;
+        set.totalHours = c.totalHours;
+      } else {
+        // File has no hours columns: leave existing hours alone, start new courses at 0.
+        Object.assign(setOnInsert, { lectureHours: 0, tutorialHours: 0, labHours: 0, totalHours: 0 });
+      }
+
+      return {
+        updateOne: {
+          filter: { code: c.code },
+          update: { $set: set, $setOnInsert: setOnInsert },
+          upsert: true,
+        },
+      };
+    });
+
+    const bulk = await Course.bulkWrite(ops, { ordered: true });
+    res.json({
+      total: result.courses.length,
+      created: bulk.upsertedCount,
+      updated: bulk.matchedCount,
+    });
+  } catch (err) {
+    console.error('COURSE IMPORT ERROR:', err);
+    res.status(500).json({ message: 'Could not import the courses. Nothing was confirmed saved; check the catalogue and try again.' });
+  }
+};
+
+// DELETE /api/courses/:id - Administrator.
+// Refuses to delete a course that other courses list as a prerequisite, so the
+// catalogue never points at a course that no longer exists.
+exports.deleteCourse = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const course = mongoose.isValidObjectId(id) && (await Course.findById(id).lean());
+    if (!course) return res.status(404).json({ message: 'Course not found. It may already be deleted.' });
+
+    const dependents = await Course.find({ prerequisites: course.code }, 'code').sort({ code: 1 }).lean();
+    if (dependents.length > 0) {
+      const names = dependents.map((d) => d.code).join(', ');
+      return res.status(409).json({
+        message: `Cannot delete ${course.code}. It is a prerequisite of ${names}. Remove it from those courses first.`,
+      });
+    }
+
+    // TODO: if other collections reference courses (student plans, advising records),
+    // check them here too before deleting.
+    await Course.deleteOne({ _id: id });
+    res.json({ deleted: course.code });
+  } catch (err) {
+    console.error('COURSE DELETE ERROR:', err);
+    res.status(500).json({ message: 'Could not delete the course' });
   }
 };
 

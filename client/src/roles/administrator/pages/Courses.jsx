@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { PageHeader, Card, Button, Field, Table, Alert, Badge } from '../../../ui';
 import api from '../../../api';
+import CourseImport from './CourseImport';
 
-// Req 18, 19, 20 - Administrator (Member 7)
+// Req 18, 19, 20, 21 - Administrator (create/edit by Member 7; CSV import and delete added)
 const EMPTY = {
   code: '', name: '', creditHours: '',
   lectureHours: '0', tutorialHours: '0', labHours: '0',
@@ -36,6 +37,7 @@ export default function Courses() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [notice, setNotice] = useState('');
+  const [actionError, setActionError] = useState('');
 
   // editing: null = closed, 'new' = creating, otherwise the course being updated.
   const [editing, setEditing] = useState(null);
@@ -43,6 +45,10 @@ export default function Courses() {
   const [fieldErrors, setFieldErrors] = useState({});
   const [formError, setFormError] = useState('');
   const [saving, setSaving] = useState(false);
+
+  // CSV import and delete
+  const [importing, setImporting] = useState(false);
+  const [deletingId, setDeletingId] = useState(null);
 
   const loadCourses = async () => {
     setLoadError('');
@@ -58,8 +64,12 @@ export default function Courses() {
 
   useEffect(() => { loadCourses(); }, []);
 
+  const existingCodes = useMemo(() => new Set(courses.map((c) => c.code)), [courses]);
+
   const openForm = (course) => {
     setNotice('');
+    setActionError('');
+    setImporting(false);
     setFieldErrors({});
     setFormError('');
     setForm(course === 'new' ? { ...EMPTY } : formFromCourse(course));
@@ -68,6 +78,12 @@ export default function Courses() {
   };
 
   const closeForm = () => setEditing(null);
+
+  const openImport = () => {
+    setNotice('');
+    setActionError('');
+    setImporting(true);
+  };
 
   const onChange = (event) => {
     const { name, value } = event.target;
@@ -105,6 +121,34 @@ export default function Courses() {
     }
   };
 
+  // Called by the CSV panel. Throws an Error with a readable message so the panel can show it.
+  const handleImport = async (csv) => {
+    try {
+      const { data } = await api.post('/courses/import', { csv });
+      await loadCourses();
+      setImporting(false);
+      setNotice(`Import complete: ${data.created} created, ${data.updated} updated.`);
+    } catch (err) {
+      throw new Error(err.response?.data?.message || 'Could not import the courses. Nothing was saved.');
+    }
+  };
+
+  const handleDelete = async (course) => {
+    if (!window.confirm(`Delete ${courseLabel(course)}? This cannot be undone.`)) return;
+    setNotice('');
+    setActionError('');
+    setDeletingId(course._id);
+    try {
+      await api.delete(`/courses/${course._id}`);
+      await loadCourses();
+      setNotice(`${course.code} was deleted.`);
+    } catch (err) {
+      setActionError(err.response?.data?.message || 'Could not delete the course');
+    } finally {
+      setDeletingId(null);
+    }
+  };
+
   const field = (name, label, type = 'text', hint, required = false, extra = {}) => (
     <Field name={name} label={label} type={type} value={form[name]} onChange={onChange}
            error={fieldErrors[name]} hint={hint} required={required} {...extra} />
@@ -135,8 +179,14 @@ export default function Courses() {
     {
       key: 'actions', header: '',
       render: (course) => (
-        <Button variant="secondary" onClick={() => openForm(course)} disabled={saving}
-                aria-label={`Edit ${courseLabel(course)}`}>Edit</Button>
+        <div className="toolbar" style={{ marginBottom: 0 }}>
+          <Button variant="secondary" onClick={() => openForm(course)} disabled={saving || deletingId === course._id}
+                  aria-label={`Edit ${courseLabel(course)}`}>Edit</Button>
+          <Button variant="danger" onClick={() => handleDelete(course)} disabled={saving || deletingId === course._id}
+                  aria-label={`Delete ${courseLabel(course)}`}>
+            {deletingId === course._id ? 'Deleting…' : 'Delete'}
+          </Button>
+        </div>
       ),
     },
   ];
@@ -145,11 +195,25 @@ export default function Courses() {
     <>
       <PageHeader
         title="Course catalogue"
-        subtitle="Create courses, review the curriculum, and keep course information up to date."
-        actions={!editing && <Button onClick={() => openForm('new')}>New course</Button>}
+        subtitle="Create courses, import them from a CSV file, review the curriculum, and keep course information up to date."
+        actions={!editing && !importing && (
+          <>
+            <Button variant="secondary" onClick={openImport}>Import from CSV</Button>
+            <Button onClick={() => openForm('new')}>New course</Button>
+          </>
+        )}
       />
 
       {notice && <Alert kind="success">{notice}</Alert>}
+      {actionError && <Alert kind="error">{actionError}</Alert>}
+
+      {importing && (
+        <CourseImport
+          existingCodes={existingCodes}
+          onImport={handleImport}
+          onClose={() => setImporting(false)}
+        />
+      )}
 
       {editing && (
         <Card title={editing === 'new' ? 'Create course' : `Update ${courseLabel(editing)}`}>
@@ -208,7 +272,7 @@ export default function Courses() {
         <Alert>Loading course catalogue…</Alert>
       ) : (
         <Table columns={columns} rows={courses}
-               empty="No courses yet. Use “New course” to create the first one." />
+               empty="No courses yet. Use “New course” to create the first one, or import a CSV file." />
       )}
     </>
   );
