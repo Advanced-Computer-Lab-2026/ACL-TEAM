@@ -4,6 +4,12 @@ const User = require('../src/models/User');
 const app = require('../src/app');
 const ROLES = require('../src/constants/roles');
 
+const query = (doc) => {
+  const q = Promise.resolve(doc);
+  q.select = () => Promise.resolve(doc);
+  return q;
+};
+
 jest.mock('../src/models/User', () => ({
   find: jest.fn(),
   findById: jest.fn(),
@@ -51,7 +57,7 @@ describe('GET /api/advisor-students', () => {
     User.find.mockReset();
     User.findById.mockReset();
     User.distinct.mockReset();
-    User.findById.mockResolvedValue(advisor);
+   User.findById.mockImplementation(() => query(advisor));
     User.find.mockImplementation(({ role }) =>
       queryResult(role === ROLES.ADVISOR ? [advisor] : [student])
     );
@@ -62,7 +68,7 @@ describe('GET /api/advisor-students', () => {
     const response = await request(app).get('/api/advisor-students');
     expect(response.status).toBe(401);
 
-    User.findById.mockResolvedValueOnce({ ...advisor, role: ROLES.ADVISING_STUDENT });
+    User.findById.mockImplementationOnce(() => query({ ...advisor, role: ROLES.ADVISING_STUDENT }));
     const forbidden = await request(app)
       .get('/api/advisor-students')
       .set('Authorization', authHeader().Authorization);
@@ -73,7 +79,6 @@ describe('GET /api/advisor-students', () => {
     const response = await request(app)
       .get('/api/advisor-students')
       .set(authHeader());
-
     expect(response.status).toBe(200);
     expect(response.body.students).toEqual([expect.objectContaining({
       studentId: '64-12345',
@@ -99,7 +104,6 @@ describe('GET /api/advisor-students', () => {
         pendingRequestType: 'Schedule change',
       })
       .set(authHeader());
-
     expect(response.status).toBe(200);
     const studentQuery = User.find.mock.calls.find(([query]) => query.role === ROLES.ADVISING_STUDENT)[0];
     expect(studentQuery.advisor).toBe(otherAdvisorId);
@@ -118,7 +122,6 @@ describe('GET /api/advisor-students', () => {
     const response = await request(app)
       .get('/api/advisor-students?advisor=mine')
       .set(authHeader());
-
     expect(response.status).toBe(200);
     const studentQuery = User.find.mock.calls.find(([query]) => query.role === ROLES.ADVISING_STUDENT)[0];
     expect(studentQuery.advisor).toBe(advisorId);
@@ -129,7 +132,6 @@ describe('GET /api/advisor-students', () => {
       .get('/api/advisor-students')
       .query({ search: 'Karim, 61-20007', advisor: 'mine' })
       .set(authHeader());
-
     expect(response.status).toBe(200);
     const studentQuery = User.find.mock.calls.find(([query]) => query.role === ROLES.ADVISING_STUDENT)[0];
     expect(studentQuery.advisor).toBe(advisorId);
