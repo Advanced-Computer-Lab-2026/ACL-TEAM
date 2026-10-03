@@ -1,27 +1,54 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { PageHeader, EmptyState } from '../../../ui';
 import CourseImport from './CourseImport';
 
 // Req 18, 19, 20, 21 - Administrator
-// UI-first: the catalogue is local state for now.
-// TODO(server): load with GET /api/courses and save imports with POST /api/courses/import.
+// TODO: if your project has an api helper (axios instance, fetch wrapper that adds the
+// auth token), use it here instead of fetch.
+const API = '/api/courses';
+
+async function request(url, options) {
+  const res = await fetch(url, { credentials: 'include', ...options });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const count = body.rowErrors?.length || 0;
+    const detail = count ? ` (${count} row ${count === 1 ? 'error' : 'errors'}; check the file and upload it again)` : '';
+    throw new Error((body.message || `Request failed (HTTP ${res.status}).`) + detail);
+  }
+  return body;
+}
 
 export default function Courses() {
   const [courses, setCourses] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
   const [importing, setImporting] = useState(false);
   const [notice, setNotice] = useState('');
 
+  const loadCourses = useCallback(async () => {
+    try {
+      setCourses(await request(API));
+      setLoadError('');
+    } catch (err) {
+      setLoadError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => { loadCourses(); }, [loadCourses]);
+
   const existingCodes = useMemo(() => new Set(courses.map((c) => c.code)), [courses]);
 
-  const handleImport = async (incoming, summary) => {
-    // Upsert by course code, so re-importing never creates duplicates.
-    setCourses((prev) => {
-      const byCode = new Map(prev.map((c) => [c.code, c]));
-      incoming.forEach((c) => byCode.set(c.code, c));
-      return [...byCode.values()].sort((a, b) => a.code.localeCompare(b.code));
+  const handleImport = async (csv) => {
+    const out = await request(`${API}/import`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ csv }),
     });
+    await loadCourses();
     setImporting(false);
-    setNotice(`Import complete: ${summary.created} created, ${summary.updated} updated.`);
+    setNotice(`Import complete: ${out.created} created, ${out.updated} updated.`);
   };
 
   return (
@@ -29,6 +56,7 @@ export default function Courses() {
       <PageHeader title="Course catalogue" />
 
       {notice && <div className="alert alert-success" role="status">{notice}</div>}
+      {loadError && <div className="alert alert-error" role="alert">{loadError}</div>}
 
       {!importing && (
         <div className="toolbar">
@@ -46,7 +74,9 @@ export default function Courses() {
         />
       )}
 
-      {courses.length === 0 ? (
+      {loading ? (
+        <EmptyState>Loading courses…</EmptyState>
+      ) : courses.length === 0 ? (
         <EmptyState>No courses yet. Import a CSV file to add several at once.</EmptyState>
       ) : (
         <div className="table-wrap">
@@ -64,10 +94,10 @@ export default function Courses() {
                   <td>{c.name}</td>
                   <td>{c.creditHours}</td>
                   <td>{c.type}</td>
-                  <td>{c.faculty}</td>
-                  <td>{c.semester}</td>
-                  <td>{c.season}</td>
-                  <td>{c.prerequisites.join(', ') || '—'}</td>
+                  <td>{[c.faculty, ...(c.majors || [])].filter(Boolean).join(' / ')}</td>
+                  <td>{c.recommendedSemester ?? '—'}</td>
+                  <td>{(c.offeringSeason || []).join(', ')}</td>
+                  <td>{(c.prerequisites || []).join(', ') || '—'}</td>
                 </tr>
               ))}
             </tbody>

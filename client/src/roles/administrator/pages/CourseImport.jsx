@@ -2,13 +2,13 @@ import { useMemo, useState } from 'react';
 import { COLUMNS, TEMPLATE_CSV, validateCourseCsv } from './courseCsv';
 
 // CSV import panel shown inside the course catalogue.
-// onImport(courses, { created, updated }) must resolve when saved, or throw.
-// TODO(server): the parent's onImport should call POST /api/courses/import.
+// onImport(csvText) must resolve when saved, or throw an Error with a message to show.
 
 const MAX_SHOWN = 100;
 
 export default function CourseImport({ existingCodes, onImport, onClose }) {
   const [fileName, setFileName] = useState('');
+  const [csvText, setCsvText] = useState('');
   const [result, setResult] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -28,7 +28,9 @@ export default function CourseImport({ existingCodes, onImport, onClose }) {
       setResult({ fileErrors: ['Choose a .csv file.'], rowErrors: [], courses: [] });
       return;
     }
-    setResult(validateCourseCsv(await file.text(), existingCodes));
+    const text = await file.text();
+    setCsvText(text);
+    setResult(validateCourseCsv(text, existingCodes));
   };
 
   const hasErrors = !!result && (result.fileErrors.length > 0 || result.rowErrors.length > 0);
@@ -38,7 +40,7 @@ export default function CourseImport({ existingCodes, onImport, onClose }) {
     setBusy(true);
     setError('');
     try {
-      await onImport(result.courses, { created: result.created, updated: result.updated });
+      await onImport(csvText);
     } catch (err) {
       setError(err?.message || 'The import failed and nothing was saved. Try again.');
       setBusy(false);
@@ -62,8 +64,13 @@ export default function CourseImport({ existingCodes, onImport, onClose }) {
         <label htmlFor="course-csv">CSV file</label>
         <input id="course-csv" type="file" accept=".csv,text/csv" onChange={handleFile} />
         <p className="field-hint">
-          Required columns: {requiredHeaders}. Optional: prerequisites, with several codes
-          separated by ;. Course types are core, elective or huma.
+          Required columns: {requiredHeaders}. Optional: prerequisites, lecture_hours,
+          tutorial_hours, lab_hours (the three hours columns go together).
+        </p>
+        <p className="field-hint">
+          Course type: core, elective or huma. Faculty/major: CS, DMET or CS;DMET. Season: Winter,
+          Spring, Summer, or several separated by ;. Semester may be blank. Separate several
+          prerequisites with ;.
         </p>
         <p className="field-hint">
           Existing course codes are updated. New codes are created. If any row is invalid,
@@ -125,26 +132,23 @@ export default function CourseImport({ existingCodes, onImport, onClose }) {
                 </tr>
               </thead>
               <tbody>
-                {result.courses.slice(0, MAX_SHOWN).map((c) => {
-                  const exists = existingCodes.has(c.code);
-                  return (
-                    <tr key={c.code}>
-                      <td>{c.code}</td>
-                      <td>{c.name}</td>
-                      <td>{c.creditHours}</td>
-                      <td>{c.type}</td>
-                      <td>{c.faculty}</td>
-                      <td>{c.semester}</td>
-                      <td>{c.season}</td>
-                      <td>{c.prerequisites.join(', ') || '—'}</td>
-                      <td>
-                        <span className={'badge ' + (exists ? 'badge-warning' : 'badge-success')}>
-                          {exists ? 'Update' : 'New'}
-                        </span>
-                      </td>
-                    </tr>
-                  );
-                })}
+                {result.courses.slice(0, MAX_SHOWN).map((c) => (
+                  <tr key={c.code}>
+                    <td>{c.code}</td>
+                    <td>{c.name}</td>
+                    <td>{c.creditHours}</td>
+                    <td>{c.type}</td>
+                    <td>{c.majors.join(', ')}</td>
+                    <td>{c.recommendedSemester ?? '—'}</td>
+                    <td>{c.offeringSeason.join(', ')}</td>
+                    <td>{c.prerequisites.join(', ') || '—'}</td>
+                    <td>
+                      <span className={'badge ' + (c.isNew ? 'badge-success' : 'badge-warning')}>
+                        {c.isNew ? 'New' : 'Update'}
+                      </span>
+                    </td>
+                  </tr>
+                ))}
               </tbody>
             </table>
           </div>

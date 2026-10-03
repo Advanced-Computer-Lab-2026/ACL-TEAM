@@ -1,25 +1,30 @@
-// Pure CSV parsing + validation for the course import.
-// No React or browser APIs, so the same file can be reused on the server later.
+// Pure CSV parsing + validation for the course import. No React, no Node APIs.
+// The server uses the same code (server/utils/courseCsv.js is a CommonJS copy of this file).
+// Field names and allowed values match server/models/Course.js.
 
 export const COLUMNS = [
   { key: 'code', header: 'course_code', required: true },
   { key: 'name', header: 'name', required: true },
   { key: 'creditHours', header: 'credit_hours', required: true },
   { key: 'type', header: 'course_type', required: true },
-  { key: 'faculty', header: 'faculty_major', required: true },
-  { key: 'semester', header: 'recommended_semester', required: true },
+  { key: 'majors', header: 'faculty_major', required: true },
+  { key: 'semester', header: 'recommended_semester', required: true }, // value may be blank
   { key: 'season', header: 'offering_season', required: true },
   { key: 'prerequisites', header: 'prerequisites', required: false },
+  { key: 'lectureHours', header: 'lecture_hours', required: false },
+  { key: 'tutorialHours', header: 'tutorial_hours', required: false },
+  { key: 'labHours', header: 'lab_hours', required: false },
 ];
 
 export const COURSE_TYPES = ['core', 'elective', 'huma'];
-export const SEASONS = ['fall', 'spring', 'summer'];
+export const MAJORS = ['CS', 'DMET'];
+export const SEASONS = ['Winter', 'Spring', 'Summer'];
 export const MAX_ROWS = 1000;
 
 export const TEMPLATE_CSV =
   COLUMNS.map((c) => c.header).join(',') +
-  '\nCS101,Intro to Programming,3,core,Computer Science,1,fall,\n' +
-  'CS201,Data Structures,3,core,Computer Science,3,spring,CS101\n';
+  '\nCSEN 102,Introduction to Computer Science,6,core,CS;DMET,1,Winter,,2,2,2' +
+  '\nCSEN 202,Introduction to Computer Programming,6,core,CS;DMET,2,Spring,CSEN 102,2,2,2\n';
 
 // Handles quoted fields, escaped quotes (""), CRLF/LF and a leading BOM.
 export function parseCsv(text) {
@@ -48,14 +53,14 @@ export function parseCsv(text) {
 }
 
 const isInt = (v) => /^\d+$/.test(v);
+const tidy = (v) => v.trim().replace(/\s+/g, ' ');           // "CSEN   102 " -> "CSEN 102"
+const list = (v) => v.split(/[;|]/).map(tidy).filter(Boolean);
 
 /**
- * @param {string} text            raw CSV text
- * @param {Set<string>} existingCodes  upper-case codes already in the catalogue
- * @returns {{ fileErrors: string[], rowErrors: {line:number, field:string, message:string}[],
- *             courses: object[], created: number, updated: number }}
+ * @param {string} text  raw CSV text
+ * @param {Iterable<string>} existingCodes  course codes already in the database (any casing)
  */
-export function validateCourseCsv(text, existingCodes = new Set()) {
+export function validateCourseCsv(text, existingCodes = []) {
   const result = { fileErrors: [], rowErrors: [], courses: [], created: 0, updated: 0 };
   const { rows, unterminatedQuote } = parseCsv(text);
 
@@ -63,13 +68,19 @@ export function validateCourseCsv(text, existingCodes = new Set()) {
   const nonEmpty = rows.map((r, i) => ({ r, line: i + 1 })).filter(({ r }) => r.some((c) => c.trim() !== ''));
   if (nonEmpty.length === 0) { result.fileErrors.push('The file is empty.'); return result; }
 
-  // Header check
   const headers = nonEmpty[0].r.map((h) => h.trim().toLowerCase());
   const idx = {};
   for (const col of COLUMNS) idx[col.key] = headers.indexOf(col.header);
+
   const missing = COLUMNS.filter((c) => c.required && idx[c.key] === -1).map((c) => c.header);
   if (missing.length) result.fileErrors.push(`Missing required column${missing.length > 1 ? 's' : ''}: ${missing.join(', ')}.`);
-  if (idx.prerequisites === -1) { /* optional column, fine */ }
+
+  const hourKeys = ['lectureHours', 'tutorialHours', 'labHours'];
+  const hourCols = hourKeys.filter((k) => idx[k] !== -1).length;
+  const hasHours = hourCols === 3;
+  if (hourCols > 0 && hourCols < 3)
+    result.fileErrors.push('Hours columns must come together: include lecture_hours, tutorial_hours and lab_hours, or none of them.');
+
   if (result.fileErrors.length) return result;
 
   const dataRows = nonEmpty.slice(1);
@@ -79,64 +90,92 @@ export function validateCourseCsv(text, existingCodes = new Set()) {
   const get = (r, key) => (idx[key] === -1 ? '' : (r[idx[key]] ?? '').trim());
   const err = (line, field, message) => result.rowErrors.push({ line, field, message });
 
-  // Pass 1: field-level checks and in-file duplicates
-  const seen = new Map(); // code -> first line
+  // Course codes are case-sensitive in storage ("CHEMp 102") but matched ignoring case,
+  // so "chemp 102" updates "CHEMp 102" instead of creating a near-duplicate.
+  const existing = new Map();
+  for (const c of existingCodes) existing.set(c.toLowerCase(), c);
+
+  // Pass 1: field checks and duplicates inside the file
+  const seen = new Map(); // lower-case code -> { line, code } of its first row
   const parsed = [];
   for (const { r, line } of dataRows) {
-    const code = get(r, 'code').toUpperCase();
-    const course = {
-      line, code,
-      name: get(r, 'name'),
-      creditHours: get(r, 'creditHours'),
-      type: get(r, 'type').toLowerCase(),
-      faculty: get(r, 'faculty'),
-      semester: get(r, 'semester'),
-      season: get(r, 'season').toLowerCase(),
-      prerequisites: get(r, 'prerequisites').split(/[;|]/).map((p) => p.trim().toUpperCase()).filter(Boolean),
-    };
+    const typed = tidy(get(r, 'code'));
+    const key = typed.toLowerCase();
+    const code = existing.get(key) ?? typed;
+    const course = { line, code, isNew: !existing.has(key) };
 
-    if (!code) err(line, 'course_code', 'Course code is required.');
-    else if (!/^[A-Z0-9][A-Z0-9 _-]{1,19}$/.test(code)) err(line, 'course_code', 'Use 2–20 letters, numbers, spaces, hyphens or underscores.');
-    else if (seen.has(code)) err(line, 'course_code', `Duplicate of ${code} on line ${seen.get(code)}.`);
-    else seen.set(code, line);
+    if (!typed) err(line, 'course_code', 'Course code is required.');
+    else if (!/^[A-Za-z][A-Za-z0-9 _-]{1,29}$/.test(typed)) err(line, 'course_code', 'Start with a letter. Use letters, numbers, spaces, hyphens or underscores (2–30 characters).');
+    else if (seen.has(key)) err(line, 'course_code', `Duplicate of ${seen.get(key).code} on line ${seen.get(key).line}.`);
+    else seen.set(key, { line, code });
 
+    course.name = tidy(get(r, 'name'));
     if (!course.name) err(line, 'name', 'Name is required.');
     else if (course.name.length > 150) err(line, 'name', 'Name must be 150 characters or fewer.');
 
-    if (!course.creditHours) err(line, 'credit_hours', 'Credit hours are required.');
-    else if (!isInt(course.creditHours) || +course.creditHours < 1 || +course.creditHours > 6)
-      err(line, 'credit_hours', 'Credit hours must be a whole number from 1 to 6.');
+    const credit = get(r, 'creditHours');
+    course.creditHours = +credit;
+    if (!credit) err(line, 'credit_hours', 'Credit hours are required.');
+    else if (!isInt(credit) || +credit < 1 || +credit > 12) err(line, 'credit_hours', 'Credit hours must be a whole number from 1 to 12.');
 
-    if (!course.type) err(line, 'course_type', 'Course type is required.');
-    else if (!COURSE_TYPES.includes(course.type)) err(line, 'course_type', `"${get(r, 'type')}" is not valid. Use core, elective or huma.`);
+    const type = get(r, 'type').toLowerCase();
+    course.type = type;
+    if (!type) err(line, 'course_type', 'Course type is required.');
+    else if (!COURSE_TYPES.includes(type)) err(line, 'course_type', `"${get(r, 'type')}" is not valid. Use core, elective or huma.`);
 
-    if (!course.faculty) err(line, 'faculty_major', 'Faculty/major is required.');
+    const majors = [...new Set(list(get(r, 'majors')).map((m) => m.toUpperCase()))];
+    course.majors = majors;
+    if (majors.length === 0) err(line, 'faculty_major', 'Faculty/major is required. Use CS, DMET or CS;DMET.');
+    else {
+      const bad = majors.filter((m) => !MAJORS.includes(m));
+      if (bad.length) err(line, 'faculty_major', `${bad.join(', ')} not valid. Use CS, DMET or CS;DMET.`);
+    }
 
-    if (!course.semester) err(line, 'recommended_semester', 'Recommended semester is required.');
-    else if (!isInt(course.semester) || +course.semester < 1 || +course.semester > 12)
-      err(line, 'recommended_semester', 'Semester must be a whole number from 1 to 12.');
+    const sem = get(r, 'semester');
+    course.recommendedSemester = sem === '' ? null : +sem;
+    if (sem !== '' && (!isInt(sem) || +sem < 1 || +sem > 12)) err(line, 'recommended_semester', 'Semester must be a whole number from 1 to 12, or blank.');
 
-    if (!course.season) err(line, 'offering_season', 'Offering season is required.');
-    else if (!SEASONS.includes(course.season)) err(line, 'offering_season', `"${get(r, 'season')}" is not valid. Use fall, spring or summer.`);
+    const seasons = [...new Set(list(get(r, 'season')).map((s) => SEASONS.find((x) => x.toLowerCase() === s.toLowerCase()) ?? s))];
+    course.offeringSeason = seasons;
+    if (seasons.length === 0) err(line, 'offering_season', 'Offering season is required. Use Winter, Spring, Summer, or several separated by ;.');
+    else {
+      const bad = seasons.filter((s) => !SEASONS.includes(s));
+      if (bad.length) err(line, 'offering_season', `${bad.join(', ')} not valid. Use Winter, Spring or Summer.`);
+    }
 
+    if (hasHours) {
+      const names = { lectureHours: 'lecture_hours', tutorialHours: 'tutorial_hours', labHours: 'lab_hours' };
+      for (const k of hourKeys) {
+        const v = get(r, k);
+        course[k] = v === '' ? 0 : +v;
+        if (v !== '' && (!isInt(v) || +v > 20)) err(line, names[k], 'Hours must be a whole number from 0 to 20, or blank.');
+      }
+      course.totalHours = course.lectureHours + course.tutorialHours + course.labHours;
+    }
+
+    course.rawPrereqs = list(get(r, 'prerequisites'));
     parsed.push(course);
   }
 
-  // Pass 2: prerequisites can point at existing courses or other rows in this file
-  const known = new Set([...existingCodes, ...seen.keys()]);
+  // Pass 2: prerequisites may point at courses in the database or elsewhere in this file
+  const known = new Map(existing);
+  for (const c of parsed) if (!known.has(c.code.toLowerCase())) known.set(c.code.toLowerCase(), c.code);
+
   for (const c of parsed) {
-    for (const p of c.prerequisites) {
-      if (p === c.code) err(c.line, 'prerequisites', 'A course cannot be its own prerequisite.');
-      else if (!known.has(p)) err(c.line, 'prerequisites', `Prerequisite ${p} is not in the catalogue or this file.`);
+    c.prerequisites = [];
+    for (const p of c.rawPrereqs) {
+      const canonical = known.get(p.toLowerCase());
+      if (!canonical) err(c.line, 'prerequisites', `Prerequisite ${p} is not in the catalogue or this file.`);
+      else if (canonical.toLowerCase() === c.code.toLowerCase()) err(c.line, 'prerequisites', 'A course cannot be its own prerequisite.');
+      else if (!c.prerequisites.includes(canonical)) c.prerequisites.push(canonical);
     }
   }
 
   result.rowErrors.sort((a, b) => a.line - b.line);
   if (result.rowErrors.length === 0) {
-    result.courses = parsed.map(({ line, ...c }) => ({
-      ...c, creditHours: +c.creditHours, semester: +c.semester,
-    }));
-    result.created = result.courses.filter((c) => !existingCodes.has(c.code)).length;
+    result.courses = parsed.map(({ line, rawPrereqs, ...c }) => c);
+    result.hasHours = hasHours;
+    result.created = result.courses.filter((c) => c.isNew).length;
     result.updated = result.courses.length - result.created;
   }
   return result;
