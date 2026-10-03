@@ -24,6 +24,8 @@ export default function Courses() {
   const [loadError, setLoadError] = useState('');
   const [importing, setImporting] = useState(false);
   const [notice, setNotice] = useState('');
+  const [actionError, setActionError] = useState('');
+  const [deletingId, setDeletingId] = useState(null);
 
   const loadCourses = useCallback(async () => {
     try {
@@ -51,12 +53,29 @@ export default function Courses() {
     setNotice(`Import complete: ${out.created} created, ${out.updated} updated.`);
   };
 
+  const handleDelete = async (course) => {
+    if (!window.confirm(`Delete ${course.code} (${course.name})? This cannot be undone.`)) return;
+    setNotice('');
+    setActionError('');
+    setDeletingId(course._id);
+    try {
+      await request(`${API}/${course._id}`, { method: 'DELETE' });
+      await loadCourses();
+      setNotice(`${course.code} was deleted.`);
+    } catch (err) {
+      setActionError(err.message);
+    } finally {
+      setDeletingId(null);
+    }
+  };
+
   return (
     <>
       <PageHeader title="Course catalogue" />
 
       {notice && <div className="alert alert-success" role="status">{notice}</div>}
       {loadError && <div className="alert alert-error" role="alert">{loadError}</div>}
+      {actionError && <div className="alert alert-error" role="alert">{actionError}</div>}
 
       {!importing && (
         <div className="toolbar">
@@ -84,12 +103,12 @@ export default function Courses() {
             <thead>
               <tr>
                 <th>Code</th><th>Name</th><th>Credits</th><th>Type</th>
-                <th>Faculty/major</th><th>Semester</th><th>Season</th><th>Prerequisites</th>
+                <th>Faculty/major</th><th>Semester</th><th>Season</th><th>Prerequisites</th><th>Actions</th>
               </tr>
             </thead>
             <tbody>
               {courses.map((c) => (
-                <tr key={c.code}>
+                <tr key={c._id || c.code}>
                   <td>{c.code}</td>
                   <td>{c.name}</td>
                   <td>{c.creditHours}</td>
@@ -98,6 +117,16 @@ export default function Courses() {
                   <td>{c.recommendedSemester ?? '—'}</td>
                   <td>{(c.offeringSeason || []).join(', ')}</td>
                   <td>{(c.prerequisites || []).join(', ') || '—'}</td>
+                  <td>
+                    <button
+                      type="button"
+                      className="btn btn-danger"
+                      onClick={() => handleDelete(c)}
+                      disabled={deletingId === c._id}
+                    >
+                      {deletingId === c._id ? 'Deleting…' : 'Delete'}
+                    </button>
+                  </td>
                 </tr>
               ))}
             </tbody>
