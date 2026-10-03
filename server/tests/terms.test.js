@@ -48,6 +48,20 @@ describe('validateTerm', () => {
     expect(validateTerm({ ...validTerm, academicYear: '2026/2028' }).errors.academicYear).toBeDefined();
   });
 
+  it('reports only the academic year when the year is invalid', () => {
+    const { errors } = validateTerm({
+      academicYear: '2026/2028', name: 'Spring',
+      termStart: '2027-02-01', termEnd: '2027-06-30', teachingStart: '2027-02-10', teachingEnd: '2027-06-10',
+      advisingDeadline: '2027-02-05', swapDeadline: '2027-02-08',
+    });
+    expect(Object.keys(errors)).toEqual(['academicYear']);
+  });
+
+  it('requires the term to start within its academic year', () => {
+    const { errors } = validateTerm({ ...validTerm, termStart: '2025-09-01' });
+    expect(errors.termStart).toMatch(/within 2026\/2027/);
+  });
+
   it('rejects dates in the wrong order', () => {
     const { errors } = validateTerm({
       ...validTerm,

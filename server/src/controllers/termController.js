@@ -54,7 +54,8 @@ const validateTerm = (input) => {
       errors[field] = `${DATE_FIELDS[field]} must be before teaching ends`;
     }
   }
-  if (yearMatch && v.termStart) {
+  // Only compare against the academic year once the year itself is valid
+  if (yearMatch && !errors.academicYear && v.termStart) {
     const year = v.termStart.getUTCFullYear();
     if (year !== Number(yearMatch[1]) && year !== Number(yearMatch[2])) {
       errors.termStart = `Term start must fall within ${values.academicYear}`;
