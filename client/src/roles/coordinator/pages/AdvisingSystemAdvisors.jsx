@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react';
 import { Card, Button, Field, Table, Alert, Badge } from '../../../ui';
 import api from '../../../api';
+import AssignAdvisorPanel from '../components/AssignAdvisorPanel';
 
 // Req 11, 12 - Coordinator: add or remove advisors from the advising system by GUC email.
+// Req 14 - Coordinator: assign a student to an advisor from the advisors table.
 // Rendered on the Advisors page (AdvisorManagement.jsx).
 const ADVISOR_EMAIL = /^[^\s@]+@guc\.edu\.eg$/;
 const ADVISOR_DOMAIN = 'guc.edu.eg';
@@ -46,6 +48,7 @@ export default function AdvisingSystemAdvisors() {
   const [error, setError] = useState('');
   const [removing, setRemoving] = useState(null); // { advisor, from: 'lookup' | 'list' }
   const [saving, setSaving] = useState(false);
+  const [assigning, setAssigning] = useState(null); // Req 14: advisor whose panel is open
 
   const loadAdvisors = () => {
     setLoadingList(true);
@@ -107,6 +110,7 @@ export default function AdvisingSystemAdvisors() {
     try {
       const { data } = await api.delete(`/advisors/${encodeURIComponent(advisor.email)}`);
       if (found && found.email === advisor.email) setFound(data.advisor);
+      if (assigning && assigning.email === advisor.email) setAssigning(null); // Req 14: close its panel
       setNotice(resultNotice(data));
       setRemoving(null);
       await loadAdvisors();
@@ -134,7 +138,13 @@ export default function AdvisingSystemAdvisors() {
     {
       key: 'actions', header: '',
       render: (a) => (
-        <Button variant="secondary" onClick={() => askToRemove(a, 'list')} disabled={saving}>Remove</Button>
+        <div className="toolbar" style={{ marginBottom: 0 }}>
+          <Button variant="secondary" onClick={() => { startAction(); setAssigning(a); }}
+                  disabled={saving || !a.isActive}>
+            Assign student
+          </Button>
+          <Button variant="secondary" onClick={() => askToRemove(a, 'list')} disabled={saving}>Remove</Button>
+        </div>
       ),
     },
   ];
@@ -194,6 +204,8 @@ export default function AdvisingSystemAdvisors() {
           ? <Alert>Loading advisors…</Alert>
           : <Table columns={columns} rows={advisors} empty="No advisors have been added to the advising system yet." />}
       </Card>
+
+      {assigning && <AssignAdvisorPanel advisor={assigning} onClose={() => setAssigning(null)} />}
     </>
   );
 }

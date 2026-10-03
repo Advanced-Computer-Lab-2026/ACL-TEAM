@@ -7,7 +7,7 @@ export default function AdvisorManagement() {
     <>
       <PageHeader title="Advisors" />
       <AdvisingSystemAdvisors />
-      <EmptyState>Not built yet.</EmptyState>
+    
     </>
   );
 }
