@@ -36,7 +36,7 @@ function getTransporter() {
 
 async function sendPasswordResetOtp(email, otp) {
   await getTransporter().sendMail({
-    from: process.env.EMAIL_FROM,
+    from: process.env.EMAIL_FROM.trim(),
     to: email,
     subject: 'Your GUC password reset code',
     text: `Your password reset code is ${otp}. It expires in 10 minutes. If you did not request this code, you can ignore this email.`,

@@ -8,6 +8,7 @@ const { sendPasswordResetOtp } = require('../services/emailService');
 const OTP_TTL_MS = 10 * 60 * 1000;
 const OTP_COOLDOWN_MS = 60 * 1000;
 const MAX_OTP_ATTEMPTS = 5;
+const RESET_GRANT_TTL_MS = 10 * 60 * 1000;
 
 const isStudent = (role) =>
   role === ROLES.NORMAL_STUDENT || role === ROLES.ADVISING_STUDENT;
@@ -16,6 +17,9 @@ const emailMatchesRole = (email, role) => {
   const domain = isStudent(role) ? '@student.guc.edu.eg' : '@guc.edu.eg';
   return Object.values(ROLES).includes(role) && email.endsWith(domain);
 };
+
+const isGucEmail = (email) =>
+  email.endsWith('@guc.edu.eg') || email.endsWith('@student.guc.edu.eg');
 
 const resetRequestMessage =
   'If an active GUC account exists for that email, a reset code will be sent shortly.';
@@ -27,6 +31,16 @@ function hashOtp(email, otp) {
   return crypto
     .createHmac('sha256', secret)
     .update(`${email}:${otp}`)
+    .digest('hex');
+}
+
+function hashResetGrant(email, resetToken) {
+  const secret = process.env.JWT_SECRET;
+  if (!secret) throw new Error('JWT_SECRET is not configured');
+
+  return crypto
+    .createHmac('sha256', secret)
+    .update(`password-reset:${email}:${resetToken}`)
     .digest('hex');
 }
 
@@ -44,7 +58,7 @@ exports.login = async (req, res) => {
       return res.status(400).json({ message: 'Email and password are required' });
     }
 
-    const user = await User.findOne({ email }).select('+password');
+    const user = await User.findOne({ email }).select('+password +tokenVersion');
 
     if (
       !user ||
@@ -58,9 +72,13 @@ exports.login = async (req, res) => {
       return res.status(403).json({ message: 'This account is deactivated' });
     }
 
-    const token = jwt.sign({ id: user._id }, process.env.JWT_SECRET, {
-      expiresIn: process.env.JWT_EXPIRES_IN || '1d',
-    });
+    const token = jwt.sign(
+      { id: user._id, tokenVersion: user.tokenVersion || 0 },
+      process.env.JWT_SECRET,
+      {
+        expiresIn: process.env.JWT_EXPIRES_IN || '1d',
+      }
+    );
 
     return res.json({
       token,
@@ -77,6 +95,16 @@ exports.login = async (req, res) => {
   }
 };
 
+exports.logout = async (req, res) => {
+  try {
+    await User.updateOne({ _id: req.user._id }, { $inc: { tokenVersion: 1 } });
+    return res.json({ message: 'Logged out successfully' });
+  } catch (err) {
+    console.error('Logout failed:', err.message);
+    return res.status(500).json({ message: 'Could not log out on the server' });
+  }
+};
+
 exports.requestPasswordReset = async (req, res) => {
   const email =
     typeof req.body.email === 'string' ? req.body.email.trim().toLowerCase() : '';
@@ -84,10 +112,13 @@ exports.requestPasswordReset = async (req, res) => {
   if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
     return res.status(400).json({ message: 'Enter a valid email address' });
   }
+  if (!isGucEmail(email)) {
+    return res.status(400).json({ message: 'Use your GUC email address' });
+  }
 
   try {
     const user = await User.findOne({ email }).select(
-      '+resetOtpHash +resetOtpExpires +resetOtpAttempts +resetOtpRequestedAt'
+      '+resetOtpHash +resetOtpExpires +resetOtpAttempts +resetOtpRequestedAt +resetGrantHash +resetGrantExpires'
     );
 
     // Use the same response whether or not the account exists.
@@ -110,6 +141,8 @@ exports.requestPasswordReset = async (req, res) => {
     user.resetOtpExpires = new Date(now + OTP_TTL_MS);
     user.resetOtpAttempts = 0;
     user.resetOtpRequestedAt = new Date(now);
+    user.resetGrantHash = undefined;
+    user.resetGrantExpires = undefined;
     await user.save();
 
     try {
@@ -124,6 +157,8 @@ exports.requestPasswordReset = async (req, res) => {
             resetOtpExpires: 1,
             resetOtpAttempts: 1,
             resetOtpRequestedAt: 1,
+            resetGrantHash: 1,
+            resetGrantExpires: 1,
           },
         }
       );
@@ -137,16 +172,14 @@ exports.requestPasswordReset = async (req, res) => {
   }
 };
 
-exports.resetPassword = async (req, res) => {
+exports.verifyPasswordResetOtp = async (req, res) => {
   const email =
     typeof req.body.email === 'string' ? req.body.email.trim().toLowerCase() : '';
   const otp = typeof req.body.otp === 'string' ? req.body.otp.trim() : '';
-  const newPassword =
-    typeof req.body.newPassword === 'string' ? req.body.newPassword : '';
 
-  if (!email || !/^\d{6}$/.test(otp) || newPassword.length < 8 || newPassword.length > 128) {
+  if (!isGucEmail(email) || !/^\d{6}$/.test(otp)) {
     return res.status(400).json({
-      message: 'Enter the 6-digit code and a new password of 8 to 128 characters',
+      message: 'Enter a GUC email address and the 6-digit reset code',
     });
   }
 
@@ -185,7 +218,8 @@ exports.resetPassword = async (req, res) => {
       return invalidOtp(res);
     }
 
-    const passwordHash = await bcrypt.hash(newPassword, 10);
+    const resetToken = crypto.randomBytes(32).toString('hex');
+    const resetGrantHash = hashResetGrant(email, resetToken);
     const result = await User.updateOne(
       {
         _id: user._id,
@@ -194,12 +228,66 @@ exports.resetPassword = async (req, res) => {
         resetOtpAttempts: { $lt: MAX_OTP_ATTEMPTS },
       },
       {
-        $set: { password: passwordHash },
+        $set: {
+          resetGrantHash,
+          resetGrantExpires: new Date(Date.now() + RESET_GRANT_TTL_MS),
+        },
         $unset: {
           resetOtpHash: 1,
           resetOtpExpires: 1,
           resetOtpAttempts: 1,
           resetOtpRequestedAt: 1,
+        },
+      }
+    );
+
+    if (result.modifiedCount !== 1) return invalidOtp(res);
+
+    return res.json({
+      resetToken,
+      message: 'Code verified. Enter your new password.',
+    });
+  } catch (err) {
+    console.error('Reset code verification failed:', err.message);
+    return res.status(500).json({ message: 'Could not verify the reset code' });
+  }
+};
+
+exports.resetPassword = async (req, res) => {
+  const email =
+    typeof req.body.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+  const resetToken =
+    typeof req.body.resetToken === 'string' ? req.body.resetToken.trim() : '';
+  const newPassword =
+    typeof req.body.newPassword === 'string' ? req.body.newPassword : '';
+
+  if (
+    !isGucEmail(email) ||
+    !/^[\da-f]{64}$/i.test(resetToken) ||
+    newPassword.length < 8 ||
+    newPassword.length > 128
+  ) {
+    return res.status(400).json({
+      message: 'Enter a GUC email address, reset token, and a password of 8 to 128 characters',
+    });
+  }
+
+  try {
+    const resetGrantHash = hashResetGrant(email, resetToken);
+    const passwordHash = await bcrypt.hash(newPassword, 10);
+    const result = await User.updateOne(
+      {
+        email,
+        resetGrantHash,
+        resetGrantExpires: { $gt: new Date() },
+        isActive: true,
+      },
+      {
+        $set: { password: passwordHash },
+        $inc: { tokenVersion: 1 },
+        $unset: {
+          resetGrantHash: 1,
+          resetGrantExpires: 1,
         },
       }
     );

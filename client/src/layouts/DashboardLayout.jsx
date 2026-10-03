@@ -1,4 +1,4 @@
-import { NavLink } from 'react-router-dom';
+import { NavLink, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import '../ui/theme.css';
 
@@ -6,6 +6,14 @@ import '../ui/theme.css';
 // nav: [{ to: '/advisor/students', label: 'Students', end?: true }]
 export default function DashboardLayout({ roleLabel, nav, children }) {
   const { user, logout } = useAuth();
+  const navigate = useNavigate();
+
+  const handleLogout = () => {
+    if (!window.confirm('Are you sure you want to log out?')) return;
+    void logout();
+    navigate('/login', { replace: true });
+  };
+
   return (
     <div className="app-shell">
       <aside className="sidebar">
@@ -23,7 +31,7 @@ export default function DashboardLayout({ roleLabel, nav, children }) {
         </nav>
         <div className="sidebar-footer">
           <span>{user?.fullName}</span>
-          <button className="btn btn-ghost" onClick={logout}>Log out</button>
+          <button className="btn btn-ghost" onClick={handleLogout}>Log out</button>
         </div>
       </aside>
       <main className="content">{children}</main>

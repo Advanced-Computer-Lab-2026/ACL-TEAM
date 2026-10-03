@@ -15,10 +15,21 @@ export function AuthProvider({ children }) {
     return data.user;
   };
 
-  const logout = () => {
+  const logout = async () => {
+    const token = localStorage.getItem('token');
     localStorage.removeItem('token');
     localStorage.removeItem('user');
     setUser(null);
+
+    if (token) {
+      try {
+        await api.post('/auth/logout', null, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+      } catch {
+        // The browser session is already cleared; server revocation is best effort.
+      }
+    }
   };
 
   return <AuthContext.Provider value={{ user, login, logout }}>{children}</AuthContext.Provider>;
