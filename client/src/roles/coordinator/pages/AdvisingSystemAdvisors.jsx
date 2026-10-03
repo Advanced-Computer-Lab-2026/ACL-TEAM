@@ -13,6 +13,9 @@ const DD = { margin: 0 };
 
 const formatDate = (value) => (value ? new Date(value).toLocaleDateString() : '—');
 
+// Req 13: the change is saved either way; a warning means the advisor's email was not sent.
+const resultNotice = (data) => ({ kind: data.emailSent === false ? 'warning' : 'success', text: data.message });
+
 function ConfirmRemove({ advisor, saving, onConfirm, onCancel }) {
   return (
     <Alert kind="warning">
@@ -88,7 +91,7 @@ export default function AdvisingSystemAdvisors() {
     try {
       const { data } = await api.post('/advisors', { email: found.email });
       setFound(data.advisor);
-      setNotice({ kind: 'success', text: data.message });
+      setNotice(resultNotice(data));
       await loadAdvisors();
     } catch (err) {
       setError(err.response?.data?.message || 'Could not add the advisor');
@@ -104,7 +107,7 @@ export default function AdvisingSystemAdvisors() {
     try {
       const { data } = await api.delete(`/advisors/${encodeURIComponent(advisor.email)}`);
       if (found && found.email === advisor.email) setFound(data.advisor);
-      setNotice({ kind: 'success', text: data.message });
+      setNotice(resultNotice(data));
       setRemoving(null);
       await loadAdvisors();
     } catch (err) {

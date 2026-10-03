@@ -2,11 +2,15 @@ const request = require('supertest');
 const jwt = require('jsonwebtoken');
 const User = require('../src/models/User');
 const AdvisingSystemAdvisor = require('../src/models/AdvisingSystemAdvisor');
+const email = require('../src/services/advisorEmailService');
 const app = require('../src/app');
 
 jest.mock('../src/models/User', () => ({ findById: jest.fn(), findOne: jest.fn() }));
 jest.mock('../src/models/AdvisingSystemAdvisor', () => ({
   find: jest.fn(), findOne: jest.fn(), updateOne: jest.fn(),
+}));
+jest.mock('../src/services/advisorEmailService', () => ({
+  sendAdvisorAddedEmail: jest.fn(), sendAdvisorRemovedEmail: jest.fn(),
 }));
 
 const COORDINATOR_ID = '64b0000000000000000000c1';
@@ -36,6 +40,8 @@ beforeEach(() => {
   User.findOne.mockResolvedValue(advisor());
   AdvisingSystemAdvisor.findOne.mockResolvedValue(null);
   AdvisingSystemAdvisor.updateOne.mockResolvedValue({ modifiedCount: 1 });
+  email.sendAdvisorAddedEmail.mockResolvedValue();
+  email.sendAdvisorRemovedEmail.mockResolvedValue();
 });
 
 describe('GET /api/advisors/lookup/:email (req 11)', () => {
@@ -157,5 +163,53 @@ describe('DELETE /api/advisors/:email (req 12)', () => {
       .set('Authorization', loginAs('Advisor'));
     expect(res.statusCode).toBe(403);
     expect(AdvisingSystemAdvisor.updateOne).not.toHaveBeenCalled();
+  });
+});
+
+describe('advisor emails (req 13)', () => {
+  const coordinatorName = 'Coordinator User';
+
+  it('emails the advisor when they are added', async () => {
+    const res = await request(app).post('/api/advisors')
+      .set('Authorization', loginAs('Coordinator')).send({ email: 'laila.mansour@guc.edu.eg' });
+
+    expect(res.statusCode).toBe(201);
+    expect(res.body.emailSent).toBe(true);
+    expect(email.sendAdvisorAddedEmail).toHaveBeenCalledWith(
+      expect.objectContaining({ email: 'laila.mansour@guc.edu.eg' }), coordinatorName
+    );
+    expect(email.sendAdvisorRemovedEmail).not.toHaveBeenCalled();
+  });
+
+  it('emails the advisor when they are removed', async () => {
+    const res = await request(app).delete('/api/advisors/laila.mansour@guc.edu.eg')
+      .set('Authorization', loginAs('Coordinator'));
+
+    expect(res.statusCode).toBe(200);
+    expect(res.body.emailSent).toBe(true);
+    expect(email.sendAdvisorRemovedEmail).toHaveBeenCalledWith(
+      expect.objectContaining({ email: 'laila.mansour@guc.edu.eg' }), coordinatorName
+    );
+  });
+
+  it('keeps the change and reports it when the email cannot be sent', async () => {
+    jest.spyOn(console, 'error').mockImplementation(() => {});
+    email.sendAdvisorAddedEmail.mockRejectedValue(new Error('SMTP down'));
+
+    const res = await request(app).post('/api/advisors')
+      .set('Authorization', loginAs('Coordinator')).send({ email: 'laila.mansour@guc.edu.eg' });
+
+    expect(res.statusCode).toBe(201);
+    expect(res.body.emailSent).toBe(false);
+    expect(res.body.message).toMatch(/could not be sent/);
+    expect(AdvisingSystemAdvisor.updateOne).toHaveBeenCalled();
+    console.error.mockRestore();
+  });
+
+  it('sends no email when nothing changed', async () => {
+    AdvisingSystemAdvisor.updateOne.mockResolvedValue({ modifiedCount: 0 });
+    await request(app).delete('/api/advisors/laila.mansour@guc.edu.eg')
+      .set('Authorization', loginAs('Coordinator'));
+    expect(email.sendAdvisorRemovedEmail).not.toHaveBeenCalled();
   });
 });

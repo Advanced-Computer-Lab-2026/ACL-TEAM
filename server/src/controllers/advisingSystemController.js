@@ -1,11 +1,13 @@
 const User = require('../models/User');
 const AdvisingSystemAdvisor = require('../models/AdvisingSystemAdvisor');
 const ROLES = require('../constants/roles');
+const { sendAdvisorAddedEmail, sendAdvisorRemovedEmail } = require('../services/advisorEmailService');
 
 // Req 11, 12 - Coordinator adds or removes advisors from the advising system by GUC email.
 // Advisor accounts already exist (there is no sign-up), so adding only records that the
 // advisor is part of the advising system. Removing flips that record off: the User, their
 // assigned students and their previous actions in the schedule activity history are kept.
+// Req 13 - the advisor is emailed after either change.
 
 const ADVISOR_EMAIL = /^[^\s@]+@guc\.edu\.eg$/;
 
@@ -30,6 +32,20 @@ const toAdvisor = (user, membership) => ({
 });
 
 const noAdvisor = (res) => res.status(404).json({ message: 'No advisor account uses that GUC email' });
+
+// The membership change has already been saved, so a failed email is reported, not rolled back.
+const emailAdvisor = async (send, advisor, coordinator) => {
+  try {
+    await send(advisor, coordinator.fullName);
+    return true;
+  } catch (err) {
+    console.error(`Advising-system email to ${advisor.email} could not be sent:`, err.message);
+    return false;
+  }
+};
+
+const emailNote = (sent, email) =>
+  sent ? ` An email was sent to ${email}.` : ` The email to ${email} could not be sent.`;
 
 // GET /api/advisors - advisors currently in the advising system
 exports.listAdvisors = async (req, res) => {
@@ -101,8 +117,10 @@ exports.addAdvisor = async (req, res) => {
       throw err;
     }
 
+    const emailSent = await emailAdvisor(sendAdvisorAddedEmail, advisor, req.user);
     res.status(201).json({
-      message: `${advisor.fullName} was added to the advising system`,
+      message: `${advisor.fullName} was added to the advising system.${emailNote(emailSent, advisor.email)}`,
+      emailSent,
       advisor: toAdvisor(advisor, { inAdvisingSystem: true, addedAt }),
     });
   } catch (err) {
@@ -131,8 +149,10 @@ exports.removeAdvisor = async (req, res) => {
       return res.status(409).json({ message: `${advisor.fullName} is not in the advising system` });
     }
 
+    const emailSent = await emailAdvisor(sendAdvisorRemovedEmail, advisor, req.user);
     res.json({
-      message: `${advisor.fullName} was removed from the advising system. Their previous actions are kept in the schedule activity history.`,
+      message: `${advisor.fullName} was removed from the advising system. Their previous actions are kept in the schedule activity history.${emailNote(emailSent, advisor.email)}`,
+      emailSent,
       advisor: toAdvisor(advisor, { inAdvisingSystem: false, removedAt }),
     });
   } catch (err) {
