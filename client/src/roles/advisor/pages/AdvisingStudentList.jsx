@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { Alert, Badge, Button, Card, Field, PageHeader, Table } from '../../../ui';
 import api from '../../../api';
 
@@ -19,6 +19,9 @@ const emptyFilterOptions = {
   pendingRequestTypes: [],
 };
 
+const DETAILS_PATH = '/advisor/students';
+const noWrap = { whiteSpace: 'nowrap' };
+
 function displayValue(value, fallback = 'Not provided') {
   return value || fallback;
 }
@@ -30,13 +33,26 @@ function formatDate(value) {
   return new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(date);
 }
 
+// The student's name opens their advising details page. The whole row is clickable too (see onRowClick below).
 const columns = [
   {
     key: 'fullName',
     header: 'Student',
-    render: (student) => <>{student.fullName}<br />{student.email}</>,
+    render: (student) => (
+      <>
+        <Link
+          to={`${DETAILS_PATH}/${student._id}`}
+          onClick={(event) => event.stopPropagation()}
+          aria-label={`View advising details for ${student.fullName}`}
+        >
+          <strong>{student.fullName}</strong>
+        </Link>
+        <br />
+        {student.email}
+      </>
+    ),
   },
-  { key: 'studentId', header: 'Student ID', render: (student) => displayValue(student.studentId) },
+  { key: 'studentId', header: 'Student ID', render: (student) => <span style={noWrap}>{displayValue(student.studentId)}</span> },
   {
     key: 'advisor',
     header: 'Assigned advisor',
@@ -52,7 +68,7 @@ const columns = [
     render: (student) => <Badge>{displayValue(student.workflowStatus)}</Badge>,
   },
   { key: 'blockingStep', header: 'Blocking step', render: (student) => displayValue(student.blockingStep, 'None') },
-  { key: 'updatedAt', header: 'Last updated', render: (student) => formatDate(student.updatedAt) },
+  { key: 'updatedAt', header: 'Last updated', render: (student) => <span style={noWrap}>{formatDate(student.updatedAt)}</span> },
 ];
 
 export default function AdvisingStudentList() {
@@ -65,24 +81,6 @@ export default function AdvisingStudentList() {
   const [filterOptions, setFilterOptions] = useState(emptyFilterOptions);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-
-  // Last column: opens this student's advising details page.
-  const tableColumns = [
-    ...columns,
-    {
-      key: 'details',
-      header: '',
-      render: (student) => (
-        <Button
-          variant="secondary"
-          onClick={() => navigate(`/advisor/students/${student._id}`)}
-          aria-label={`View advising details for ${student.fullName}`}
-        >
-          View details
-        </Button>
-      ),
-    },
-  ];
 
   useEffect(() => {
     let active = true;
@@ -192,7 +190,14 @@ export default function AdvisingStudentList() {
         {error && <Alert kind="error">{error}</Alert>}
         {loading
           ? <Alert>Loading advising students...</Alert>
-          : !error && <Table columns={tableColumns} rows={students} empty="No advising students match these filters." />}
+          : !error && (
+            <Table
+              columns={columns}
+              rows={students}
+              onRowClick={(student) => navigate(`${DETAILS_PATH}/${student._id}`)}
+              empty="No advising students match these filters."
+            />
+          )}
       </Card>
     </>
   );
