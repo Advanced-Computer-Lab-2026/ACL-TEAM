@@ -239,7 +239,7 @@ exports.setPublication = async (req, res) => {
         : { _id: o._id, slots: { $not: { $elemMatch: { assignedCount: { $gt: 0 } } } } };
       const result = await CourseOffering.updateOne(filter, { $set: { published } });
       if (result.modifiedCount) updated.push(o.course.code);
-      else skipped.push({ id: o._id, code: o.course.code, reason: 'students are already scheduled in it' });
+      else skipped.push({ id: o._id, code: o.course.code, reason: 'has students already scheduled in it' });
     }
 
     const action = published ? 'Published' : 'Unpublished';
