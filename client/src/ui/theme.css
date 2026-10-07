@@ -181,4 +181,17 @@ a { color: var(--color-primary); }
   .schedule-meeting { padding: var(--space-1); font-size: 0.7rem; }
 }
 
+@media print {
+  body { background: #fff; }
+  .sidebar, .schedule-print-button { display: none !important; }
+  .content { width: 100% !important; max-width: none !important; margin: 0 !important; padding: 0 !important; }
+  .schedule-page { width: 100% !important; margin: 0 !important; }
+  .schedule-page .card { border: 0; padding: 0; box-shadow: none; }
+  .schedule-student-summary { break-inside: avoid; }
+  .schedule-table-wrap { overflow: visible; }
+  .schedule-calendar { width: 100%; font-size: 9pt; }
+  .schedule-calendar th, .schedule-calendar td { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  .schedule-meeting { break-inside: avoid; }
+}
+
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }

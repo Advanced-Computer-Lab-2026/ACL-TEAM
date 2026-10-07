@@ -82,6 +82,11 @@ export default function Schedule({ studentId: targetStudentId }) {
       <PageHeader
         title={staffView ? 'Student schedule' : 'My schedule'}
         subtitle={staffView && student ? `${student.fullName}${student.studentId ? ` | ${student.studentId}` : ''}` : undefined}
+        actions={!staffView && String(schedule?.status).toLowerCase() === 'processed' ? (
+          <button className="btn btn-primary schedule-print-button" type="button" onClick={() => window.print()}>
+            Print / Save as PDF
+          </button>
+        ) : undefined}
       />
       {error && <Alert kind="error">{error}</Alert>}
       {loading ? <EmptyState>Loading schedule...</EmptyState> : !error && !schedule ? (
