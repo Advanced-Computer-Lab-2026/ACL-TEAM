@@ -1,0 +1,19 @@
+const mongoose = require('mongoose');
+
+// A student's registration in one course offering, plus the lecture / tutorial / lab
+// slots (sub-documents of CourseOffering.slots) the student has been assigned to.
+const courseRegistrationSchema = new mongoose.Schema(
+  {
+    student: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, index: true },
+    offering: { type: mongoose.Schema.Types.ObjectId, ref: 'CourseOffering', required: true },
+    term: { type: mongoose.Schema.Types.ObjectId, ref: 'Term', required: true },
+    // Ids of the slots inside offering.slots this student is assigned to
+    assignedSlots: [{ type: mongoose.Schema.Types.ObjectId }],
+    status: { type: String, enum: ['registered', 'dropped'], default: 'registered' },
+  },
+  { timestamps: true }
+);
+
+courseRegistrationSchema.index({ student: 1, offering: 1 }, { unique: true });
+
+module.exports = mongoose.model('CourseRegistration', courseRegistrationSchema);
