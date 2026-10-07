@@ -34,6 +34,7 @@ const userSchema = new mongoose.Schema(
     advisorHistory: [advisorChangeSchema],
     workflowStatus: String,
     blockingStep: String,
+    walletBalance: { type: Number, default: 0 },
     advisingReason: String,
     scheduleStatus: String,
     pendingRequestType: String,

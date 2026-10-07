@@ -1,6 +1,10 @@
 const router = require('express').Router();
 const c = require('../controllers/walletController');
+const { protect, authorize } = require('../middleware/auth');
+const ROLES = require('../constants/roles');
 
 router.get('/ping', c.ping);
+router.get('/', protect, authorize(ROLES.ADVISING_STUDENT), c.getBalance);
+router.get('/transactions', protect, authorize(ROLES.ADVISING_STUDENT), c.getTransactions);
 
 module.exports = router;
