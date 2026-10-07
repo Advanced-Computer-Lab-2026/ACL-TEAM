@@ -7,6 +7,9 @@ const User = require('./models/User');
 const Course = require('./models/Course');
 const AdvisingSystemAdvisor = require('./models/AdvisingSystemAdvisor');
 const courses = require('./data/courses');
+const Term = require('./models/Term');
+const CourseOffering = require('./models/CourseOffering');
+const CourseRegistration = require('./models/CourseRegistration');
 const { admin, coordinator, advisors, advisingStudents, normalStudents } = require('./data/users');
 
 const PASSWORD = 'Password123!';
@@ -17,9 +20,12 @@ const PASSWORD = 'Password123!';
     User.deleteMany({}),
     Course.deleteMany({}),
     AdvisingSystemAdvisor.deleteMany({}),
+    Term.deleteMany({}),
+    CourseOffering.deleteMany({}),
+    CourseRegistration.deleteMany({}),
   ]);
 
-  await Course.insertMany(courses);
+  const createdCourses = await Course.insertMany(courses);
 
   const createdAdvisors = [];
   for (const u of [admin, coordinator, ...advisors]) {
@@ -32,10 +38,64 @@ const PASSWORD = 'Password123!';
     createdAdvisors.map((a) => ({ advisor: a._id, inAdvisingSystem: true, addedAt: new Date() }))
   );
 
+  const createdStudents = [];
   for (const { advisorIndex, ...s } of advisingStudents) {
-    await User.create({ ...s, password: PASSWORD, advisor: createdAdvisors[advisorIndex]._id });
+    createdStudents.push(await User.create({ ...s, password: PASSWORD, advisor: createdAdvisors[advisorIndex]._id }));
   }
-  for (const s of normalStudents) await User.create({ ...s, password: PASSWORD });
+  for (const s of normalStudents) createdStudents.push(await User.create({ ...s, password: PASSWORD }));
+
+  // One current term, with a published offering (lecture/tutorial/lab slots) for every
+  // course that has a recommended semester.
+  const term = await Term.create({
+    academicYear: '2026/2027', name: 'Winter',
+    termStart: new Date('2026-09-01'), termEnd: new Date('2027-01-31'),
+    teachingStart: new Date('2026-09-20'), teachingEnd: new Date('2027-01-10'),
+    advisingDeadline: new Date('2026-12-31'), swapDeadline: new Date('2026-12-31'),
+  });
+
+  const DAYS = ['Saturday', 'Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday'];
+  const TIMES = [['08:15', '09:45'], ['10:00', '11:30'], ['11:45', '13:15'], ['13:30', '15:00']];
+  const INSTRUCTORS = ['Dr. Ahmed Hassan', 'Dr. Mona Ibrahim', 'Dr. Karim Adel', 'Dr. Sara Nabil'];
+  const offeringByCourse = new Map();
+  let n = 0;
+  for (const course of createdCourses) {
+    if (!course.recommendedSemester) continue;
+    const slots = [];
+    for (const [type, hours] of [['Lecture', course.lectureHours], ['Tutorial', course.tutorialHours], ['Lab', course.labHours]]) {
+      if (!hours) continue;
+      const [startTime, endTime] = TIMES[(n + slots.length) % TIMES.length];
+      slots.push({
+        type, groupNumber: 1, day: DAYS[(n + slots.length * 2) % DAYS.length],
+        startTime, endTime,
+        room: `${type === 'Lab' ? 'Lab' : type === 'Lecture' ? 'H' : 'C'}${3 + (n % 7)}.${10 + (n % 20)}`,
+        maxCapacity: 300, assignedCount: 0,
+      });
+    }
+    n += 1;
+    offeringByCourse.set(String(course._id), await CourseOffering.create({
+      course: course._id, term: term._id, published: true, slots,
+      instructors: [INSTRUCTORS[n % INSTRUCTORS.length], `TA ${INSTRUCTORS[(n + 1) % INSTRUCTORS.length].replace('Dr. ', '')}`],
+      eligibleGroups: (course.majors || []).map((major) => ({ major, semester: course.recommendedSemester })),
+    }));
+  }
+
+  // Register every student in the courses recommended for their major and semester
+  let registrations = 0;
+  for (const student of createdStudents) {
+    for (const course of createdCourses) {
+      const offering = offeringByCourse.get(String(course._id));
+      if (!offering || course.recommendedSemester !== student.currentSemester) continue;
+      if (course.majors?.length && !course.majors.includes(student.major)) continue;
+      await CourseRegistration.create({
+        student: student._id, offering: offering._id, term: term._id,
+        assignedSlots: offering.slots.map((s) => s._id),
+      });
+      offering.slots.forEach((s) => { s.assignedCount += 1; });
+      registrations += 1;
+    }
+  }
+  for (const offering of offeringByCourse.values()) await offering.save();
+  console.log(`Seeded 1 term, ${offeringByCourse.size} published offerings, ${registrations} registrations.`);
 
   console.log(`Seeded ${courses.length} courses, 1 admin, 1 coordinator, ${advisors.length} advisors,`);
   console.log(`${advisingStudents.length} advising students, ${normalStudents.length} normal students.`);
