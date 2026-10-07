@@ -9,6 +9,7 @@ import AdvisingStudentRoutes from './roles/advisingStudent/routes';
 import AdvisorRoutes from './roles/advisor/routes';
 import CoordinatorRoutes from './roles/coordinator/routes';
 import AdministratorRoutes from './roles/administrator/routes';
+//import StudentDetails from './roles/advisor/pages/StudentDetails';
 
 function HomeRedirect() {
   const { user } = useAuth();

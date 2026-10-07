@@ -3,4 +3,18 @@ const c = require('../controllers/offeringController');
 
 router.get('/ping', c.ping);
 
+// Reqs 25, 26, 27 - Member 6: update, delete, publish / unpublish (Administrator only).
+// Wrapped in { } so these names cannot clash with anything else in this file.
+{
+  const manage = require('../controllers/offeringManageController');
+  const auth = require('../middleware/auth');
+  const adminOnly = [auth.protect, auth.authorize(require('../constants/roles').ADMINISTRATOR)];
+  router.get('/manage/term/:termId', adminOnly, manage.listForManagement);
+  router.patch('/publication', adminOnly, manage.setPublication);
+  router.patch('/:id/slots/:slotId', adminOnly, manage.updateSlot);
+  router.delete('/:id/slots/:slotId', adminOnly, manage.deleteSlot);
+  router.patch('/:id', adminOnly, manage.updateOffering);
+  router.delete('/:id', adminOnly, manage.deleteOffering);
+}
+
 module.exports = router;
