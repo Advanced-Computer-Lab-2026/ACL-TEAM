@@ -68,7 +68,7 @@ export function Table({ columns, rows, onRowClick, empty = 'Nothing to show yet.
           {rows.map((row, i) => (
             <tr key={row._id || row.id || i} className={onRowClick ? 'clickable' : undefined}
                 onClick={onRowClick ? () => onRowClick(row) : undefined}>
-              {columns.map((c) => <td key={c.key}>{c.render ? c.render(row) : row[c.key]}</td>)}
+              {columns.map((c) => <td key={c.key} data-label={c.header}>{c.render ? c.render(row) : row[c.key]}</td>)}
             </tr>
           ))}
         </tbody>

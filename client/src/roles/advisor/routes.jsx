@@ -10,6 +10,7 @@ import StudentPreferences from '../shared/pages/StudentPreferences';
 import MandatoryCourses from '../shared/pages/MandatoryCourses';
 import Notifications from '../shared/pages/Notifications';
 import Profile from '../shared/pages/Profile';
+import Schedule from '../shared/pages/Schedule';
 
 export default function AdvisorRoutes() {
   return (
@@ -18,6 +19,7 @@ export default function AdvisorRoutes() {
         <Route index element={<Home />} />
         <Route path="students" element={<AdvisingStudentList />} />
         <Route path="students/:studentId" element={<AdvisingStudentDetails />} />
+        <Route path="students/:studentId/schedule" element={<Schedule />} />
         <Route path="students/:studentId/history" element={<AcademicHistory />} />
         <Route path="students/:studentId/transcript" element={<Transcript />} />
         <Route path="students/:studentId/preferences" element={<StudentPreferences />} />

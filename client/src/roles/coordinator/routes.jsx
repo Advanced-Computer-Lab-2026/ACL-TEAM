@@ -12,6 +12,7 @@ import StudentPreferences from '../shared/pages/StudentPreferences';
 import MandatoryCourses from '../shared/pages/MandatoryCourses';
 import Notifications from '../shared/pages/Notifications';
 import Profile from '../shared/pages/Profile';
+import Schedule from '../shared/pages/Schedule';
 
 export default function CoordinatorRoutes() {
   return (
@@ -20,6 +21,7 @@ export default function CoordinatorRoutes() {
         <Route index element={<Home />} />
         <Route path="students" element={<StudentDirectory />} />
         <Route path="students/:studentId" element={<StudentDetails />} />
+        <Route path="students/:studentId/schedule" element={<Schedule />} />
         <Route path="students/:studentId/history" element={<AcademicHistory />} />
         <Route path="students/:studentId/transcript" element={<Transcript />} />
         <Route path="students/:studentId/preferences" element={<StudentPreferences />} />
