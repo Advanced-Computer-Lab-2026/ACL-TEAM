@@ -9,7 +9,7 @@ const STUDENT_ROLES = [ROLES.NORMAL_STUDENT, ROLES.ADVISING_STUDENT];
 
 const FIELDS =
   'studentId fullName email role faculty major gpa studyGroup currentSemester academicStanding ' +
-  'enrollmentStatus advisor workflowStatus blockingStep isActive updatedAt';
+  'enrollmentStatus advisor workflowStatus blockingStep scheduleStatus standardScheduleGroup isActive updatedAt';
 
 const findStudentDoc = (key) => {
   if (OBJECT_ID.test(key)) return User.findById(key);
@@ -37,11 +37,13 @@ exports.details = async (req, res) => {
       major: s.major,
       gpa: s.gpa,
       studyGroup: s.studyGroup,
+      standardScheduleGroup: s.standardScheduleGroup,
       currentSemester: s.currentSemester,
       academicStanding: s.academicStanding,
       enrollmentStatus: s.enrollmentStatus,
       workflowStatus: s.workflowStatus,
       blockingStep: s.blockingStep,
+      scheduleStatus: s.scheduleStatus,
       accountStatus: s.isActive ? 'active' : 'inactive',
       advisor: s.advisor ? { id: s.advisor._id, fullName: s.advisor.fullName, email: s.advisor.email } : null,
       updatedAt: s.updatedAt,

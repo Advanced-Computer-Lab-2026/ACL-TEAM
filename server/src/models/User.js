@@ -27,6 +27,7 @@ const userSchema = new mongoose.Schema(
     major: { type: String, enum: ['CS', 'DMET'] },
     gpa: Number,
     studyGroup: String, // e.g. "7th" semester
+    standardScheduleGroup: { type: mongoose.Schema.Types.ObjectId, ref: 'StandardScheduleGroup', default: null },
     currentSemester: Number,
     academicStanding: { type: String, enum: ['Probation', 'Good Academic Standing'] },
     enrollmentStatus: { type: String, enum: ['active', 'inactive'], default: 'active' },
