@@ -63,15 +63,24 @@ const PASSWORD = 'Password123!';
   for (const course of createdCourses) {
     if (!course.recommendedSemester) continue;
     const slots = [];
+    let sessionIndex = 0;
     for (const [type, hours] of [['Lecture', course.lectureHours], ['Tutorial', course.tutorialHours], ['Lab', course.labHours]]) {
       if (!hours) continue;
-      const [startTime, endTime] = TIMES[(n + slots.length) % TIMES.length];
+      const [startTime, endTime] = TIMES[(n + sessionIndex) % TIMES.length];
       slots.push({
-        type, groupNumber: 1, day: DAYS[(n + slots.length * 2) % DAYS.length],
+        type, groupNumber: 1, day: DAYS[(n + sessionIndex * 2) % DAYS.length],
         startTime, endTime,
         room: `${type === 'Lab' ? 'Lab' : type === 'Lecture' ? 'H' : 'C'}${3 + (n % 7)}.${10 + (n % 20)}`,
         maxCapacity: 300, assignedCount: 0,
       });
+      const [alternateStart, alternateEnd] = TIMES[(n + sessionIndex + 1) % TIMES.length];
+      slots.push({
+        type, groupNumber: 2, day: DAYS[(n + sessionIndex * 2 + 1) % DAYS.length],
+        startTime: alternateStart, endTime: alternateEnd,
+        room: `${type === 'Lab' ? 'Lab' : type === 'Lecture' ? 'H' : 'C'}${3 + (n % 7)}.${30 + (n % 20)}`,
+        maxCapacity: 300, assignedCount: 0,
+      });
+      sessionIndex += 1;
     }
     n += 1;
     offeringByCourse.set(String(course._id), await CourseOffering.create({
@@ -87,14 +96,24 @@ const PASSWORD = 'Password123!';
   for (const student of createdStudents.filter((item) => item.role === 'Normal Student')) {
     const key = `${student.major}:${student.currentSemester}`;
     if (standardGroups.has(key)) continue;
-    const coursesForGroup = [...offeringByCourse.values()]
+    const coursesForGroup = (groupNumber) => [...offeringByCourse.values()]
       .filter((offering) => offering.eligibleGroups.some((eligible) =>
         eligible.major === student.major && eligible.semester === student.currentSemester))
-      .map((offering) => ({ offering: offering._id, slotIds: offering.slots.map((slot) => slot._id) }));
-    standardGroups.set(key, await StandardScheduleGroup.create({
+      .map((offering) => ({
+        offering: offering._id,
+        slotIds: offering.slots.filter((slot) => slot.groupNumber === groupNumber).map((slot) => slot._id),
+      }));
+    const groupA = await StandardScheduleGroup.create({
       term: term._id, major: student.major, semester: student.currentSemester,
-      name: `${student.major} Semester ${student.currentSemester} A`, published: true, courses: coursesForGroup,
-    }));
+      groupNumber: 1,
+      name: `${student.major} Semester ${student.currentSemester} A`, published: true, courses: coursesForGroup(1),
+    });
+    await StandardScheduleGroup.create({
+      term: term._id, major: student.major, semester: student.currentSemester,
+      groupNumber: 2,
+      name: `${student.major} Semester ${student.currentSemester} B`, published: true, courses: coursesForGroup(2),
+    });
+    standardGroups.set(key, groupA);
   }
 
   // Register every student in the courses recommended for their major and semester
@@ -106,12 +125,12 @@ const PASSWORD = 'Password123!';
       if (course.majors?.length && !course.majors.includes(student.major)) continue;
       await CourseRegistration.create({
         student: student._id, offering: offering._id, term: term._id,
-        assignedSlots: offering.slots.map((s) => s._id),
+        assignedSlots: offering.slots.filter((slot) => slot.groupNumber === 1).map((slot) => slot._id),
         standardScheduleGroup: student.role === 'Normal Student'
           ? standardGroups.get(`${student.major}:${student.currentSemester}`)._id
           : null,
       });
-      offering.slots.forEach((s) => { s.assignedCount += 1; });
+      offering.slots.filter((slot) => slot.groupNumber === 1).forEach((slot) => { slot.assignedCount += 1; });
       registrations += 1;
     }
   }
