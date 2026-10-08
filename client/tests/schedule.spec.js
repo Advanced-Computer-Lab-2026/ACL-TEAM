@@ -25,6 +25,175 @@ async function open(page, { role = 'Advising Student', data = payload(), error, 
 const grid = (page) => page.locator('.schedule-grid');
 const countPdfPages = (bytes) => (bytes.toString('latin1').match(/\/Type\s*\/Page\b/g) || []).length;
 
+async function dismissStartupSidebar(page) {
+  const toggle = page.locator('.sidebar-toggle');
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await page.mouse.move(20, 100);
+  await page.mouse.move(page.viewportSize().width - 20, 100);
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await expect.poll(async () => (await page.locator('.sidebar').boundingBox()).width).toBeLessThan(80);
+}
+
+test('sidebar animates open on load and refresh until hover dismissal or the hamburger is clicked', async ({ page }) => {
+  await page.addInitScript(() => {
+    window.__sidebarOpeningTransitions = 0;
+    document.addEventListener('transitionrun', (event) => {
+      if (event.target.matches('.sidebar') && event.propertyName === 'width') {
+        window.__sidebarOpeningTransitions += 1;
+      }
+    });
+  });
+  await page.mouse.move(page.viewportSize().width - 20, 100);
+  await open(page);
+  const toggle = page.locator('.sidebar-toggle');
+  const sidebar = page.locator('.sidebar');
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await expect.poll(() => page.evaluate(() => window.__sidebarOpeningTransitions)).toBeGreaterThan(0);
+  await sidebar.evaluate(async (element) => {
+    await Promise.all(element.getAnimations({ subtree: true }).map((animation) => animation.finished));
+  });
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+
+  await dismissStartupSidebar(page);
+  await page.reload();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await expect.poll(() => page.evaluate(() => window.__sidebarOpeningTransitions)).toBeGreaterThan(0);
+  await sidebar.evaluate(async (element) => {
+    await Promise.all(element.getAnimations({ subtree: true }).map((animation) => animation.finished));
+  });
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await page.getByRole('button', { name: 'Close sidebar' }).click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await page.mouse.move(page.viewportSize().width - 20, 100);
+  await page.mouse.move(5, 100);
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await page.mouse.move(page.viewportSize().width - 20, 100);
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+});
+
+for (const role of ['Normal Student', 'Advising Student']) {
+  test(`${role}: schedule stays steady when sidebar opens and closes`, async ({ page }) => {
+    await open(page, { role });
+    await page.mouse.move(20, 100);
+    const sidebar = page.locator('.sidebar');
+    const toggle = page.locator('.sidebar-toggle');
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    await expect.poll(async () => (await sidebar.boundingBox()).width).toBeGreaterThan(250);
+    const expandedGrid = await grid(page).boundingBox();
+    expect(expandedGrid.width).toBeGreaterThan(page.viewportSize().width * 0.7);
+    const contentLeft = await page.locator('.content').evaluate((element) =>
+      element.getBoundingClientRect().x + parseFloat(getComputedStyle(element).paddingLeft));
+    const scheduleLeft = (await page.locator('.schedule-page').boundingBox()).x;
+    expect(contentLeft - scheduleLeft).toBeCloseTo(2.5 * 96 / 2.54, 1);
+
+    await page.mouse.move(page.viewportSize().width - 20, 100);
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await expect.poll(async () => (await sidebar.boundingBox()).width).toBeLessThan(80);
+    expect((await grid(page).boundingBox()).width).toBeCloseTo(expandedGrid.width, 0);
+    expect((await grid(page).boundingBox()).x).toBeCloseTo(expandedGrid.x, 0);
+    await expect.poll(async () => {
+      const scheduleBox = await grid(page).boundingBox();
+      const sidebarBox = await sidebar.boundingBox();
+      return scheduleBox.x >= sidebarBox.x + sidebarBox.width;
+    }).toBe(true);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize().width);
+
+    await page.mouse.move(5, 100);
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    await expect.poll(async () => (await grid(page).boundingBox()).width)
+      .toBeCloseTo(expandedGrid.width, 0);
+    await expect(grid(page)).toContainText('Software Engineering');
+  });
+}
+
+test('sidebar hamburger pins the menu open and restores hover mode on the next click', async ({ page }, testInfo) => {
+  await open(page);
+  await dismissStartupSidebar(page);
+  const toggle = page.locator('.sidebar-toggle');
+  const initialContent = await page.locator('.content').boundingBox();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await page.getByRole('button', { name: 'Pin sidebar open' }).click();
+  await page.mouse.move(900, 100);
+  await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  const pinnedContent = await page.locator('.content').boundingBox();
+  expect(pinnedContent.x).toBe(initialContent.x);
+  expect(pinnedContent.width).toBe(initialContent.width);
+  await page.screenshot({ path: testInfo.outputPath('sidebar-pinned.png'), animations: 'disabled' });
+
+  await page.getByRole('button', { name: 'Unpin sidebar' }).click();
+  await page.mouse.move(900, 100);
+  await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  const collapsedContent = await page.locator('.content').boundingBox();
+  expect(collapsedContent.x).toBe(initialContent.x);
+  expect(collapsedContent.width).toBe(initialContent.width);
+  await page.screenshot({ path: testInfo.outputPath('sidebar-collapsed.png'), animations: 'disabled' });
+  await page.mouse.move(5, 100);
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await page.mouse.move(900, 100);
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+});
+
+test('menu search matches the start of item names and logout and can be cleared', async ({ page }) => {
+  await open(page);
+  await dismissStartupSidebar(page);
+  await page.getByRole('button', { name: 'Pin sidebar open' }).click();
+  const search = page.getByRole('textbox', { name: 'Menu search' });
+  await search.fill(' T ');
+  await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link')).toHaveCount(1);
+  await expect(page.getByRole('link', { name: 'Transcript', exact: true })).toBeVisible();
+  await search.fill('courses');
+  await expect(page.getByRole('status')).toHaveText('No menu items found.');
+  await search.fill(' REGISTERED courses ');
+  await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link')).toHaveCount(1);
+  await expect(page.getByRole('link', { name: 'Registered courses' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Log out', exact: true })).toHaveCount(0);
+  await search.fill('log out');
+  await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Log out', exact: true })).toBeVisible();
+  await search.fill('no such menu item');
+  await expect(page.getByRole('status')).toHaveText('No menu items found.');
+  await page.getByRole('button', { name: 'Clear menu search' }).click();
+  await expect(search).toHaveValue('');
+  await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link')).toHaveCount(10);
+  await search.fill('profile');
+  await search.press('Escape');
+  await expect(search).toHaveValue('');
+});
+
+for (const role of Object.keys(ROLE_PATH)) {
+  test(`${role}: collapsed menu retains icons and expanded labels do not overlap`, async ({ page }) => {
+    await open(page, { role });
+    await dismissStartupSidebar(page);
+    const sidebar = page.locator('.sidebar');
+    await expect(page.locator('.sidebar-toggle')).toHaveAttribute('aria-expanded', 'false');
+    const rail = await sidebar.boundingBox();
+    const icons = page.locator('.nav-link .menu-icon');
+    expect(await icons.count()).toBeGreaterThan(0);
+    for (const icon of await icons.all()) {
+      await expect(icon).toBeVisible();
+      const box = await icon.boundingBox();
+      expect(box.x).toBeGreaterThanOrEqual(rail.x);
+      expect(box.x + box.width).toBeLessThanOrEqual(rail.x + rail.width);
+    }
+    await page.getByRole('button', { name: 'Pin sidebar open' }).click();
+    await expect.poll(async () => (await sidebar.boundingBox()).width).toBeGreaterThan(270);
+    const bounds = await sidebar.boundingBox();
+    const brand = await page.locator('.sidebar-brand').boundingBox();
+    const toggle = await page.locator('.sidebar-toggle').boundingBox();
+    expect(brand.x).toBeGreaterThanOrEqual(toggle.x + toggle.width);
+    expect(brand.x + brand.width).toBeLessThanOrEqual(bounds.x + bounds.width);
+    for (const link of await page.locator('.nav-link').all()) {
+      const icon = await link.locator('.sidebar-item-icon').boundingBox();
+      const label = await link.locator('.nav-label').boundingBox();
+      expect(label.x).toBeGreaterThanOrEqual(icon.x + icon.width);
+      expect(label.x + label.width).toBeLessThanOrEqual(bounds.x + bounds.width);
+    }
+  });
+}
+
 for (const role of ['Normal Student', 'Advising Student']) {
   test(`${role}: all course/session details and direct printing`, async ({ page }) => {
     await open(page, { role });
