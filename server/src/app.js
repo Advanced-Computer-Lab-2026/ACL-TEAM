@@ -24,6 +24,7 @@ app.use('/api/preferences', require('./routes/preferences'));
 app.use('/api/advisor-assignments', require('./routes/advisorAssignments'));
 app.use('/api/my-advisor', require('./routes/myAdvisor'));
 app.use('/api/standard-schedule-groups', require('./routes/standardScheduleGroups'));
+app.use('/api/schedule-swaps', require('./routes/scheduleSwaps'));
 app.use((req, res) => res.status(404).json({ message: 'Route not found' }));
 
 module.exports = app;

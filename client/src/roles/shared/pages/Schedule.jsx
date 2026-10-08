@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { Alert, EmptyState, Table } from '../../../ui';
 import api from '../../../api';
+import WeeklySchedule from '../components/WeeklySchedule';
 
 const DAYS = ['Saturday', 'Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'];
 const SLOTS = [
@@ -216,44 +217,7 @@ export default function Schedule() {
         <EmptyState>{data.term ? 'No registered courses in the current term.' : 'There is no current weekly schedule.'}</EmptyState>
       ) : (
         <>
-          <section className="schedule-section" aria-label="Weekly schedule">
-            <div className="schedule-section-heading">
-              <h2>Weekly Schedule</h2>
-            </div>
-            <div className="schedule-grid" style={{ '--schedule-columns': gridColumns }}>
-              <div className="schedule-grid-header schedule-day-heading">Day</div>
-              {slots.map((slot, index) => (
-                <div className="schedule-grid-header schedule-slot-heading" key={slot.key}>
-                  <strong>Slot {index + 1}</strong>
-                  <span>{formatTime(slot.startTime)} - {formatTime(slot.endTime)}</span>
-                </div>
-              ))}
-              {DAYS.map((day) => (
-                <div className="schedule-day-row" key={day}>
-                  <div className="schedule-day-label">{day}</div>
-                  {day === 'Friday' || !sessions.some((session) => session.day === day && scheduleSlotIndex(session) >= 0) ? (
-                    <div className="schedule-day-off">Free</div>
-                  ) : slots.map((slot, index) => {
-                    const items = sessions.filter((session) => session.day === day && scheduleSlotIndex(session) === index);
-                    return (
-                      <div className={`schedule-cell${items.length ? ' has-sessions' : ''}`} key={slot.key}>
-                        <span className="schedule-mobile-slot">Slot {index + 1}</span>
-                        {items.map((item, itemIndex) => (
-                          <article className={`schedule-session session-${item.type.toLowerCase()}`} key={`${item.code}-${item.type}-${itemIndex}`}>
-                            <strong>{item.code}</strong>
-                            <span>{item.name}</span>
-                            <small>{item.type}</small>
-                            <small>{item.room}</small>
-                            <small>Recorded: {formatTime(item.startTime)} - {formatTime(item.endTime)}</small>
-                          </article>
-                        ))}
-                      </div>
-                    );
-                  })}
-                </div>
-              ))}
-            </div>
-          </section>
+          <WeeklySchedule courses={courses} />
 
           <section className="schedule-section schedule-course-section" aria-label="Course list">
             <div className="schedule-section-heading">

@@ -16,6 +16,9 @@ const standardScheduleGroupSchema = new mongoose.Schema(
     term: { type: mongoose.Schema.Types.ObjectId, ref: 'Term', required: true },
     major: { type: String, enum: ['CS', 'DMET'], required: true },
     semester: { type: Number, min: 1, max: 10, required: true },
+    // Shown to students as the destination group number.  Older imported
+    // templates without it remain supported through their display name.
+    groupNumber: { type: Number, min: 1 },
     name: { type: String, required: true, trim: true },
     published: { type: Boolean, default: false },
     courses: {

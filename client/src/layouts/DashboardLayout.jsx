@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { NavLink, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { MenuIcon } from '../ui';
@@ -13,38 +13,16 @@ export default function DashboardLayout({ roleLabel, nav, children }) {
   const [isSidebarPinned, setIsSidebarPinned] = useState(false);
   const [isSidebarHovered, setIsSidebarHovered] = useState(false);
   const [isSidebarFocused, setIsSidebarFocused] = useState(false);
-  const [isSidebarStartupOpen, setIsSidebarStartupOpen] = useState(false);
   const [menuSearch, setMenuSearch] = useState('');
   const searchInput = useRef(null);
-  const hasSidebarInteraction = useRef(false);
-  const isSidebarOpen = isSidebarStartupOpen || isSidebarPinned || isSidebarHovered || isSidebarFocused;
+  const isSidebarOpen = isSidebarPinned || isSidebarHovered || isSidebarFocused;
   const searchPrefix = menuSearch.trim().toLowerCase().replace(/\s+/g, ' ');
   const matchesSearch = (label) => label.toLowerCase().startsWith(searchPrefix);
   const filteredNav = nav.filter((item) => matchesSearch(item.label));
   const showLogout = matchesSearch('Log out');
 
-  useEffect(() => {
-    let openingFrame;
-    // Paint the collapsed rail first so the opening uses the sidebar's transition.
-    const initialFrame = requestAnimationFrame(() => {
-      openingFrame = requestAnimationFrame(() => {
-        if (!hasSidebarInteraction.current) setIsSidebarStartupOpen(true);
-      });
-    });
-    return () => {
-      cancelAnimationFrame(initialFrame);
-      if (openingFrame !== undefined) cancelAnimationFrame(openingFrame);
-    };
-  }, []);
-
   const toggleSidebarPin = () => {
-    hasSidebarInteraction.current = true;
-    if (isSidebarStartupOpen) {
-      setIsSidebarStartupOpen(false);
-      setIsSidebarHovered(false);
-    } else {
-      setIsSidebarPinned((pinned) => !pinned);
-    }
+    setIsSidebarPinned((pinned) => !pinned);
     setIsSidebarFocused(false);
   };
 
@@ -69,8 +47,6 @@ export default function DashboardLayout({ roleLabel, nav, children }) {
         }}
         onPointerLeave={(event) => {
           if (event.pointerType === 'touch') return;
-          hasSidebarInteraction.current = true;
-          setIsSidebarStartupOpen(false);
           setIsSidebarHovered(false);
           setIsSidebarFocused(false);
         }}
@@ -88,11 +64,11 @@ export default function DashboardLayout({ roleLabel, nav, children }) {
           <button
             className="sidebar-toggle"
             type="button"
-            aria-label={isSidebarStartupOpen ? 'Close sidebar' : isSidebarPinned ? 'Unpin sidebar' : 'Pin sidebar open'}
+            aria-label={isSidebarPinned ? 'Unpin sidebar' : 'Pin sidebar open'}
             aria-controls="sidebar-menu"
             aria-expanded={isSidebarOpen}
             aria-pressed={isSidebarPinned}
-            title={isSidebarStartupOpen ? 'Close sidebar' : isSidebarPinned ? 'Return to hover mode' : 'Keep sidebar open'}
+            title={isSidebarPinned ? 'Return to hover mode' : 'Keep sidebar open'}
             onClick={toggleSidebarPin}
           >
             <MenuIcon name="menu" />
