@@ -258,9 +258,9 @@ function OfferingPanel({ offering, onChanged, onDeleted, onClose, onClearMessage
   );
 }
 
-export default function OfferingManagement() {
+export default function OfferingManagement({ initialTermId = '' }) {
   const [terms, setTerms] = useState([]);
-  const [termId, setTermId] = useState('');
+  const [termId, setTermId] = useState(initialTermId);
   const [offerings, setOfferings] = useState([]);
   const [selected, setSelected] = useState([]); // ids ticked for bulk publish
   const [openId, setOpenId] = useState(null);
@@ -277,7 +277,10 @@ export default function OfferingManagement() {
         // Start on the term running today, otherwise the newest one
         const now = new Date();
         const current = data.find((t) => new Date(t.termStart) <= now && now <= new Date(t.termEnd));
-        if (data.length) setTermId((current || data[0])._id);
+        if (data.length) {
+          const requested = data.find((t) => t._id === initialTermId);
+          setTermId((requested || current || data[0])._id);
+        }
       })
       .catch((err) => setError(errorOf(err, 'Could not load academic terms')));
   }, []);
