@@ -92,6 +92,7 @@ export default function StudentDetails() {
           </Card>
 
           <div className="toolbar">
+            <Link className="btn btn-secondary" to={`${base}/students/${student.id}/schedule`}>View current schedule</Link>
             {user.role === 'Administrator' && (
               <Link className="btn btn-primary" to={`${base}/students/${student.id}/account`}>Manage account</Link>
             )}
