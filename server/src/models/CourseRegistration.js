@@ -11,6 +11,14 @@ const courseRegistrationSchema = new mongoose.Schema(
     // Ids of the slots inside offering.slots this student is assigned to
     assignedSlots: [{ type: mongoose.Schema.Types.ObjectId }],
     status: { type: String, enum: ['registered', 'dropped'], default: 'registered' },
+    academicResult: { type: String, enum: ['passed', 'failed', 'unattended'] },
+    grade: { type: String, trim: true },
+    removalApproval: {
+      approved: { type: Boolean, default: false },
+      approvedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+      approvedAt: { type: Date, default: null },
+      reason: { type: String, trim: true, default: '' },
+    },
   },
   { timestamps: true }
 );

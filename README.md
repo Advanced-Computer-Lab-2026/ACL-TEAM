@@ -19,6 +19,13 @@ npm run seed              # creates one demo user per role
 npm run dev               # http://localhost:5000
 ```
 
+For isolated Req 54/61 UI testing, start a local MongoDB instance and run
+`npm run seed:history-fixture` from `server`. This command always writes to the
+dedicated local database `acl-team-req54-61-fixtures`; it ignores `server/.env`
+and never changes the normal seed data. The fixture password is `Fixture123!`.
+To run the app against this fixture database, set `MONGO_URI` to
+`mongodb://127.0.0.1:27017/acl-team-req54-61-fixtures` for the server process.
+
 Password reset email is configured for Gmail SMTP (`smtp.gmail.com`, port 587 with
 STARTTLS). Set `EMAIL_FROM` and `SMTP_USER` to the Gmail address that will send the
 messages, and set `SMTP_PASSWORD` to that account's Google App Password. Google
