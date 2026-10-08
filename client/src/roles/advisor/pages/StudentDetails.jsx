@@ -92,6 +92,7 @@ export default function StudentDetails() {
         subtitle={`${show(student.studentId)} - ${show(student.email)}`}
         actions={(
           <div className="toolbar" style={{ marginBottom: 0 }}>
+            <Link className="btn btn-secondary" to={`${LIST_PATH}/${id}/schedule`}>View current schedule</Link>
             <Link className="btn btn-primary" to={`${LIST_PATH}/${id}/preferences`}>View scheduling preferences</Link>
             {back}
           </div>
