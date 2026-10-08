@@ -8,6 +8,7 @@ app.use(express.json());
 app.get('/api/health', (req, res) => res.json({ status: 'ok' }));
 
 // All route files are registered here up front, so nobody needs to edit this file.
+app.use('/api/transcripts', require('./routes/transcripts'));
 app.use('/api/auth', require('./routes/auth'));
 app.use('/api/users', require('./routes/users'));
 app.use('/api/notifications', require('./routes/notifications'));

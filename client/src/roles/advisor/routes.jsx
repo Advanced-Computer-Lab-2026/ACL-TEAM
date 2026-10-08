@@ -3,7 +3,7 @@ import DashboardLayout from '../../layouts/DashboardLayout';
 import nav from './nav';
 import Home from './pages/Home';
 import AdvisingStudentList from './pages/AdvisingStudentList';
-import StudentDetails from './pages/StudentDetails';
+import StudentDetails from '../shared/pages/StudentDetails';
 import AcademicHistory from '../shared/pages/AcademicHistory';
 import Transcript from '../shared/pages/Transcript';
 import StudentPreferences from '../shared/pages/StudentPreferences';
