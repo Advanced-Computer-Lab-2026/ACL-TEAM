@@ -1,6 +1,10 @@
 require('dotenv').config();
+
 const app = require('./app');
 const connectDB = require('./config/db');
+
+process.env.JWT_SECRET = (process.env.JWT_SECRET || 'supersecretjwtkey_acl2026_dev').trim();
+process.env.MONGO_URI = (process.env.MONGO_URI || 'mongodb://127.0.0.1:27017/acl-team').trim();
 
 const PORT = process.env.PORT || 5000;
 

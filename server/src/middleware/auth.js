@@ -1,6 +1,8 @@
 const jwt = require('jsonwebtoken');
 const User = require('../models/User');
 
+const getJwtSecret = () => (process.env.JWT_SECRET || 'supersecretjwtkey_acl2026_dev').trim();
+
 // Requires a valid Bearer token and an active account. Sets req.user.
 exports.protect = async (req, res, next) => {
   const header = req.headers.authorization || '';
@@ -8,7 +10,7 @@ exports.protect = async (req, res, next) => {
   if (!token) return res.status(401).json({ message: 'Not logged in' });
 
   try {
-    const { id, tokenVersion = 0 } = jwt.verify(token, process.env.JWT_SECRET);
+    const { id, tokenVersion = 0 } = jwt.verify(token, getJwtSecret());
     const user = await User.findById(id).select('+tokenVersion');
     if (
       !user ||
