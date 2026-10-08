@@ -7,6 +7,7 @@ const courseRegistrationSchema = new mongoose.Schema(
     student: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, index: true },
     offering: { type: mongoose.Schema.Types.ObjectId, ref: 'CourseOffering', required: true },
     term: { type: mongoose.Schema.Types.ObjectId, ref: 'Term', required: true },
+    standardScheduleGroup: { type: mongoose.Schema.Types.ObjectId, ref: 'StandardScheduleGroup', default: null },
     // Ids of the slots inside offering.slots this student is assigned to
     assignedSlots: [{ type: mongoose.Schema.Types.ObjectId }],
     status: { type: String, enum: ['registered', 'dropped'], default: 'registered' },

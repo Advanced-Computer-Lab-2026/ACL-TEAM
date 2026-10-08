@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { PageHeader, Card, Alert, Badge } from '../../../ui';
+import { PageHeader, Card, Alert, Badge, Button, Field } from '../../../ui';
 import api from '../../../api';
 import { useAuth } from '../../../context/AuthContext';
 import { ROLE_PATHS } from '../../roleConfig';
@@ -31,6 +31,11 @@ export default function StudentDetails() {
   const [student, setStudent] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [groups, setGroups] = useState([]);
+  const [groupId, setGroupId] = useState('');
+  const [assignmentError, setAssignmentError] = useState('');
+  const [assignmentMessage, setAssignmentMessage] = useState('');
+  const [assigning, setAssigning] = useState(false);
 
   useEffect(() => {
     setLoading(true);
@@ -43,6 +48,37 @@ export default function StudentDetails() {
   }, [studentId]);
 
   const isAdvising = student?.studentType === 'Advising Student';
+  const isNormal = student?.studentType === 'Normal Student';
+
+  useEffect(() => {
+    if (user.role !== 'Coordinator' || !isNormal) return undefined;
+    let cancelled = false;
+    api.get('/standard-schedule-groups', { params: { major: student.major, semester: student.currentSemester } })
+      .then(({ data }) => {
+        if (cancelled) return;
+        setGroups(data.groups || []);
+        setGroupId(student.standardScheduleGroup || '');
+      })
+      .catch((err) => { if (!cancelled) setAssignmentError(err.response?.data?.message || 'Could not load standard schedule groups'); });
+    return () => { cancelled = true; };
+  }, [isNormal, student?.currentSemester, student?.major, student?.standardScheduleGroup, user.role]);
+
+  const assignGroup = async (event) => {
+    event.preventDefault();
+    if (!groupId) return;
+    setAssigning(true);
+    setAssignmentError('');
+    setAssignmentMessage('');
+    try {
+      const { data } = await api.put(`/standard-schedule-groups/${groupId}/students/${student.id}`);
+      setAssignmentMessage(data.message);
+      setStudent((current) => ({ ...current, studyGroup: data.student.studyGroup, standardScheduleGroup: data.student.standardScheduleGroup, scheduleStatus: data.student.scheduleStatus }));
+    } catch (err) {
+      setAssignmentError(err.response?.data?.message || 'Could not assign the standard schedule group');
+    } finally {
+      setAssigning(false);
+    }
+  };
 
   return (
     <>
@@ -90,6 +126,28 @@ export default function StudentDetails() {
               <Row label="Last updated">{student.updatedAt ? new Date(student.updatedAt).toLocaleString() : '—'}</Row>
             </dl>
           </Card>
+
+          {user.role === 'Coordinator' && isNormal && (
+            <Card title="Standard schedule group">
+              {assignmentError && <Alert kind="error">{assignmentError}</Alert>}
+              {assignmentMessage && <Alert kind="success">{assignmentMessage}</Alert>}
+              <form className="toolbar" onSubmit={assignGroup}>
+                <Field as="select" name="standardScheduleGroup" label="Published schedule group" value={groupId}
+                       onChange={(event) => setGroupId(event.target.value)} disabled={!groups.length || assigning}>
+                  <option value="">Choose a group</option>
+                  {groups.map((group) => (
+                    <option key={group._id} value={group._id}>
+                      {group.name} ({group.term?.name} {group.term?.academicYear})
+                    </option>
+                  ))}
+                </Field>
+                <Button type="submit" disabled={!groupId || assigning}>
+                  {assigning ? 'Assigning…' : student.standardScheduleGroup === groupId ? 'Reassign group' : 'Assign group'}
+                </Button>
+              </form>
+              {!groups.length && <p>No published group matches this student&apos;s major and semester.</p>}
+            </Card>
+          )}
 
           <div className="toolbar">
             <Link className="btn btn-secondary" to={`${base}/students/${student.id}/schedule`}>View current schedule</Link>

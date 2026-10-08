@@ -10,6 +10,7 @@ const courses = require('./data/courses');
 const Term = require('./models/Term');
 const CourseOffering = require('./models/CourseOffering');
 const CourseRegistration = require('./models/CourseRegistration');
+const StandardScheduleGroup = require('./models/StandardScheduleGroup');
 const { admin, coordinator, advisors, advisingStudents, normalStudents } = require('./data/users');
 
 const PASSWORD = 'Password123!';
@@ -23,6 +24,7 @@ const PASSWORD = 'Password123!';
     Term.deleteMany({}),
     CourseOffering.deleteMany({}),
     CourseRegistration.deleteMany({}),
+    StandardScheduleGroup.deleteMany({}),
   ]);
 
   const createdCourses = await Course.insertMany(courses);
@@ -79,6 +81,22 @@ const PASSWORD = 'Password123!';
     }));
   }
 
+  // The two normal-student cohorts receive published standard templates.  A
+  // coordinator can later reassign either student through the assignment API.
+  const standardGroups = new Map();
+  for (const student of createdStudents.filter((item) => item.role === 'Normal Student')) {
+    const key = `${student.major}:${student.currentSemester}`;
+    if (standardGroups.has(key)) continue;
+    const coursesForGroup = [...offeringByCourse.values()]
+      .filter((offering) => offering.eligibleGroups.some((eligible) =>
+        eligible.major === student.major && eligible.semester === student.currentSemester))
+      .map((offering) => ({ offering: offering._id, slotIds: offering.slots.map((slot) => slot._id) }));
+    standardGroups.set(key, await StandardScheduleGroup.create({
+      term: term._id, major: student.major, semester: student.currentSemester,
+      name: `${student.major} Semester ${student.currentSemester} A`, published: true, courses: coursesForGroup,
+    }));
+  }
+
   // Register every student in the courses recommended for their major and semester
   let registrations = 0;
   for (const student of createdStudents) {
@@ -89,12 +107,22 @@ const PASSWORD = 'Password123!';
       await CourseRegistration.create({
         student: student._id, offering: offering._id, term: term._id,
         assignedSlots: offering.slots.map((s) => s._id),
+        standardScheduleGroup: student.role === 'Normal Student'
+          ? standardGroups.get(`${student.major}:${student.currentSemester}`)._id
+          : null,
       });
       offering.slots.forEach((s) => { s.assignedCount += 1; });
       registrations += 1;
     }
   }
   for (const offering of offeringByCourse.values()) await offering.save();
+  for (const student of createdStudents.filter((item) => item.role === 'Normal Student')) {
+    const group = standardGroups.get(`${student.major}:${student.currentSemester}`);
+    student.standardScheduleGroup = group._id;
+    student.studyGroup = group.name;
+    student.scheduleStatus = 'Processed';
+    await student.save();
+  }
   console.log(`Seeded 1 term, ${offeringByCourse.size} published offerings, ${registrations} registrations.`);
 
   console.log(`Seeded ${courses.length} courses, 1 admin, 1 coordinator, ${advisors.length} advisors,`);
