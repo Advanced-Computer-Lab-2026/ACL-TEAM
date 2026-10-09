@@ -140,12 +140,14 @@ describe('academic history API', () => {
     ]);
   });
 
-  it('does not allow a normal student to access advising academic history', async () => {
+  it('allows a normal student to read their own academic history', async () => {
     callerRole = 'Normal Student';
+    User.findById.mockImplementation(() => query({ ...student, role: 'Normal Student' }));
     const response = await request(app)
       .get('/api/history/me')
       .set('Authorization', `Bearer ${token()}`);
 
-    expect(response.status).toBe(403);
+    expect(response.status).toBe(200);
+    expect(response.body.completedCourses[0]).toMatchObject({ grade: 'A', numericGrade: 1 });
   });
 });

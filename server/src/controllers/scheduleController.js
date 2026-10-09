@@ -60,7 +60,7 @@ function summarizeStudent(student) {
   };
 }
 
-async function sendSchedule(student, res) {
+async function loadSchedule(student) {
   const now = new Date();
   // Date-only term ends are inclusive for their whole UTC calendar day, as with
   // the project's deadline fields. Precise timestamps retain their exact cutoff.
@@ -70,11 +70,11 @@ async function sendSchedule(student, res) {
     .lean();
 
   if (!term) {
-    return res.json({
+    return {
       student: summarizeStudent(student),
       term: null,
       courses: [],
-    });
+    };
   }
 
   const registrations = await CourseRegistration.find({
@@ -88,12 +88,39 @@ async function sendSchedule(student, res) {
   const courses = registrations
     .filter((registration) => String(registration.offering?.term) === String(term._id))
     .map(buildCourse).filter(Boolean).sort((a, b) => a.code.localeCompare(b.code));
-  return res.json({
+  return {
     student: summarizeStudent(student),
     term: { id: term._id, name: term.name, academicYear: term.academicYear },
     courses,
-  });
+  };
 }
+
+async function sendSchedule(student, res) {
+  return res.json(await loadSchedule(student));
+}
+
+exports.mySchedulePdf = async (req, res) => {
+  try {
+    const schedule = await loadSchedule(req.user);
+    const hasSessions = schedule.courses.some((course) => Object.values(course.schedule)
+      .some((slots) => slots.some((slot) => slot.day !== 'Friday')));
+    const status = String(schedule.student.scheduleStatus || '').trim().toLowerCase();
+    if (!hasSessions || (status && status !== 'processed')) {
+      return res.status(409).json({ message: 'A processed schedule with assigned sessions is required to download.' });
+    }
+    const createSchedulePdf = require('../utils/createSchedulePdf');
+    const buffer = await createSchedulePdf(schedule);
+    const filename = `schedule-${schedule.student.studentId || 'student'}-${schedule.term.name}-${schedule.term.academicYear}`
+      .replace(/[^a-zA-Z0-9_-]/g, '-');
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}.pdf"`);
+    res.setHeader('Cache-Control', 'private, no-store');
+    return res.send(buffer);
+  } catch (err) {
+    console.error('Could not create the schedule PDF:', err.message);
+    return res.status(500).json({ message: 'Could not download the schedule PDF' });
+  }
+};
 
 exports.mySchedule = async (req, res) => {
   try {

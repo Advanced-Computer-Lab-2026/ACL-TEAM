@@ -90,7 +90,7 @@ const PASSWORD = 'Password123!';
     }));
   }
 
-  // The two normal-student cohorts receive published standard templates.  A
+  // Normal-student cohorts receive published standard templates. A
   // coordinator can later reassign either student through the assignment API.
   const standardGroups = new Map();
   for (const student of createdStudents.filter((item) => item.role === 'Normal Student')) {

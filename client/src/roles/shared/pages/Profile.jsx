@@ -64,7 +64,7 @@ export default function Profile() {
               <><dt style={{ fontWeight: 500 }}>Major</dt><dd style={{ margin: 0 }}>{profile.major}</dd></>
             )}
             {profile.gpa != null && (
-              <><dt style={{ fontWeight: 500 }}>GPA</dt><dd style={{ margin: 0 }}>{profile.gpa}</dd></>
+              <><dt style={{ fontWeight: 500 }}>GPA (0.7 best, 5.0 worst)</dt><dd style={{ margin: 0 }}>{profile.gpa}</dd></>
             )}
             {profile.studyGroup && (
               <><dt style={{ fontWeight: 500 }}>Study group</dt><dd style={{ margin: 0 }}>{profile.studyGroup}</dd></>

@@ -1,19 +1,25 @@
 const User = require('../models/User');
 const Term = require('../models/Term');
+const CourseRegistration = require('../models/CourseRegistration');
+require('../models/CourseOffering');
+require('../models/Course');
 
 const ROLES = require('../constants/roles');
+const { isStudentRole, numericGrade } = require('../constants/grading');
 
 // Transcript: results per academic year, grouped by Winter / Spring / Summer, with first and
 // second makeup results where they exist.
 // Access rules (enforced here, not only in the page):
-//   - an Advising Student can only ever see their own transcript
-//   - an Advisor or Coordinator names an advising student (database id, student ID or email)
+//   - a student can only ever see their own transcript
+//   - an Advisor or Coordinator names a student (database id, student ID or email)
 //   - everyone else is refused
 
 const OBJECT_ID = /^[a-f0-9]{24}$/i;
 const ACADEMIC_YEAR = /^\d{4}\/\d{4}$/;
 const SEASONS = ['Winter', 'Spring', 'Summer'];
 const STUDENT_FIELDS = 'fullName studentId major role';
+const RESULTS = ['passed', 'failed', 'unattended'];
+const RESULT_LABELS = { passed: 'Passed', failed: 'Failed', unattended: 'Unattended' };
 
 const findByKey = (key) => {
   if (OBJECT_ID.test(key)) return User.findById(key);
@@ -23,12 +29,23 @@ const findByKey = (key) => {
 
 const toStudent = (s) => ({ id: s._id, fullName: s.fullName, studentId: s.studentId, major: s.major });
 
+// Academic history and transcripts use the same recorded registration outcomes.
+// In-progress registrations have no academicResult and are not transcript results.
+async function loadResults(studentId, termIds) {
+  const results = await CourseRegistration.find({
+    student: studentId,
+    academicResult: { $in: RESULTS },
+    ...(termIds ? { term: { $in: termIds } } : {}),
+  })
+    .populate({ path: 'offering', populate: { path: 'course', select: 'code name creditHours' } })
+    .lean();
+  return results.filter((result) => result.offering?.course);
+}
+
 // Shared by the JSON endpoint and the PDF download.
 async function loadTerms(studentId, year) {
   const terms = await Term.find({ academicYear: year }).select('name academicYear').lean();
-  const results = await CourseResult.find({ student: studentId, term: { $in: terms.map((t) => t._id) } })
-    .populate('course', 'code name creditHours')
-    .lean();
+  const results = await loadResults(studentId, terms.map((t) => t._id));
 
   return terms
     .filter((t) => results.some((r) => String(r.term) === String(t._id)))
@@ -37,14 +54,17 @@ async function loadTerms(studentId, year) {
       id: t._id,
       name: t.name,
       courses: results
-        .filter((r) => String(r.term) === String(t._id) && r.course)
+        .filter((r) => String(r.term) === String(t._id))
         .map((r) => ({
-          code: r.course.code,
-          name: r.course.name,
-          creditHours: r.course.creditHours,
-          grade: r.grade,
-          firstMakeupGrade: r.firstMakeupGrade || null,
-          secondMakeupGrade: r.secondMakeupGrade || null,
+          code: r.offering.course.code,
+          name: r.offering.course.name,
+          creditHours: r.offering.course.creditHours,
+          result: r.academicResult,
+          grade: r.grade || null,
+          numericGrade: numericGrade(r.grade),
+          // Makeup grades are not currently stored in academic-history registrations.
+          firstMakeupGrade: null,
+          secondMakeupGrade: null,
         }))
         .sort((a, b) => a.code.localeCompare(b.code)),
     }));
@@ -58,7 +78,7 @@ async function resolveStudent(req, res) {
   const role = req.user && req.user.role;
   const key = typeof req.query.student === 'string' ? req.query.student.trim() : '';
 
-  if (role === ROLES.ADVISING_STUDENT) {
+  if (isStudentRole(role)) {
     if (key) {
       const target = await findByKey(key).select('_id').lean();
       if (!target || String(target._id) !== String(req.user._id)) {
@@ -75,8 +95,8 @@ async function resolveStudent(req, res) {
       return null;
     }
     const student = await findByKey(key).select(STUDENT_FIELDS).lean();
-    if (!student || student.role !== ROLES.ADVISING_STUDENT) {
-      res.status(404).json({ message: 'No advising student matches that ID or email' });
+    if (!student || !isStudentRole(student.role)) {
+      res.status(404).json({ message: 'No student matches that ID or email' });
       return null;
     }
     return student;
@@ -93,7 +113,8 @@ exports.years = async (req, res) => {
     const student = await resolveStudent(req, res);
     if (!student) return;
 
-    const termIds = await CourseResult.distinct('term', { student: student._id });
+    const results = await loadResults(student._id);
+    const termIds = [...new Set(results.map((result) => String(result.term)))];
     const terms = await Term.find({ _id: { $in: termIds } }).select('academicYear').lean();
     const years = [...new Set(terms.map((t) => t.academicYear))].sort().reverse();
 
@@ -152,10 +173,11 @@ exports.pdf = async (req, res) => {
     doc.pipe(res);
 
     const COLS = [
-      { header: 'Code', width: 70 },
-      { header: 'Course', width: 185 },
-      { header: 'Credit hours', width: 60 },
-      { header: 'Grade', width: 60 },
+      { header: 'Code', width: 65 },
+      { header: 'Course', width: 130 },
+      { header: 'Credits', width: 40 },
+      { header: 'Result', width: 60 },
+      { header: 'Grade / numeric', width: 80 },
       { header: 'First makeup', width: 70 },
       { header: 'Second makeup', width: 70 },
     ];
@@ -194,7 +216,8 @@ exports.pdf = async (req, res) => {
           drawRow(COLS.map((col) => col.header), y, true);
           y += ROW;
         }
-        drawRow([c.code, c.name, c.creditHours, c.grade, c.firstMakeupGrade, c.secondMakeupGrade], y, false);
+        const grade = c.numericGrade == null ? c.grade : `${c.grade} (${c.numericGrade.toFixed(1)})`;
+        drawRow([c.code, c.name, c.creditHours, RESULT_LABELS[c.result], grade, c.firstMakeupGrade, c.secondMakeupGrade], y, false);
         y += ROW;
       });
 

@@ -30,10 +30,10 @@ const FIXTURE_ACCOUNTS = {
     studentId: '26-99999',
     faculty: 'MET',
     major: 'CS',
-    gpa: 2.75,
+    gpa: 3.75,
     studyGroup: '5th',
     currentSemester: 5,
-    academicStanding: 'Good Academic Standing',
+    academicStanding: 'Probation',
     enrollmentStatus: 'active',
   },
 };

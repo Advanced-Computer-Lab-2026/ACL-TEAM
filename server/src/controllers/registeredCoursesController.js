@@ -1,11 +1,28 @@
 const CourseRegistration = require('../models/CourseRegistration');
+const Term = require('../models/Term');
 
 const SLOT_KEYS = { Lecture: 'lecture', Tutorial: 'tutorial', Lab: 'lab' };
 
 // Reqs 32, 33 - registered courses, credit hours, and lecture/tutorial/lab details
 exports.myRegisteredCourses = async (req, res) => {
   try {
-    const registrations = await CourseRegistration.find({ student: req.user._id, status: 'registered' })
+    const now = new Date();
+    // Match the weekly schedule's active term, including date-only term end dates.
+    const today = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+    const term = await Term.findOne({
+      termStart: { $lte: now },
+      $or: [{ termEnd: { $gte: now } }, { termEnd: today }],
+    }).sort({ termStart: -1 }).lean();
+
+    if (!term) return res.json({ term: null, courses: [], totalRegisteredCreditHours: 0 });
+
+    const registrations = await CourseRegistration.find({
+      student: req.user._id,
+      term: term._id,
+      status: 'registered',
+      // Equality to null includes legacy records with no academicResult field.
+      academicResult: null,
+    })
       .populate({ path: 'offering', populate: { path: 'course' } })
       .populate('term', 'academicYear name')
       .lean();
@@ -13,7 +30,7 @@ exports.myRegisteredCourses = async (req, res) => {
     const courses = [];
     for (const reg of registrations) {
       const offering = reg.offering;
-      if (!offering || !offering.course) continue;
+      if (!offering?.course || String(offering.term) !== String(term._id)) continue;
       const assigned = new Set((reg.assignedSlots || []).map(String));
       const schedule = { lecture: [], tutorial: [], lab: [] };
       for (const slot of offering.slots || []) {
@@ -41,7 +58,11 @@ exports.myRegisteredCourses = async (req, res) => {
 
     courses.sort((a, b) => a.code.localeCompare(b.code));
     const totalRegisteredCreditHours = courses.reduce((sum, c) => sum + (c.creditHours || 0), 0);
-    return res.json({ courses, totalRegisteredCreditHours });
+    return res.json({
+      term: { id: term._id, name: term.name, academicYear: term.academicYear },
+      courses,
+      totalRegisteredCreditHours,
+    });
   } catch (err) {
     console.error('Could not load registered courses:', err.message);
     return res.status(500).json({ message: 'Could not load registered courses' });

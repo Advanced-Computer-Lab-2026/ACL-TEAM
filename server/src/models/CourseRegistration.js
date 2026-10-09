@@ -1,4 +1,5 @@
 const mongoose = require('mongoose');
+const { validGrade } = require('../constants/grading');
 
 // A student's registration in one course offering, plus the lecture / tutorial / lab
 // slots (sub-documents of CourseOffering.slots) the student has been assigned to.
@@ -12,7 +13,7 @@ const courseRegistrationSchema = new mongoose.Schema(
     assignedSlots: [{ type: mongoose.Schema.Types.ObjectId }],
     status: { type: String, enum: ['registered', 'dropped'], default: 'registered' },
     academicResult: { type: String, enum: ['passed', 'failed', 'unattended'] },
-    grade: { type: String, trim: true },
+    grade: { type: String, trim: true, uppercase: true, validate: { validator: validGrade, message: 'Use a grade from the German scale (A+ through F, 0.7 through 5.0)' } },
     removalApproval: {
       approved: { type: Boolean, default: false },
       approvedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
