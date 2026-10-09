@@ -14,6 +14,7 @@ import MandatoryCourses from '../shared/pages/MandatoryCourses';
 import Notifications from '../shared/pages/Notifications';
 import Profile from '../shared/pages/Profile';
 
+
 export default function CoordinatorRoutes() {
   return (
     <DashboardLayout roleLabel="Coordinator" nav={nav}>
