@@ -9,6 +9,7 @@ const OTP_TTL_MS = 10 * 60 * 1000;
 const OTP_COOLDOWN_MS = 60 * 1000;
 const MAX_OTP_ATTEMPTS = 5;
 const RESET_GRANT_TTL_MS = 10 * 60 * 1000;
+const getJwtSecret = () => (process.env.JWT_SECRET || 'supersecretjwtkey_acl2026_dev').trim();
 
 const isStudent = (role) =>
   role === ROLES.NORMAL_STUDENT || role === ROLES.ADVISING_STUDENT;
@@ -25,7 +26,7 @@ const resetRequestMessage =
   'If an active GUC account exists for that email, a reset code will be sent shortly.';
 
 function hashOtp(email, otp) {
-  const secret = process.env.JWT_SECRET;
+  const secret = getJwtSecret();
   if (!secret) throw new Error('JWT_SECRET is not configured');
 
   return crypto
@@ -35,7 +36,7 @@ function hashOtp(email, otp) {
 }
 
 function hashResetGrant(email, resetToken) {
-  const secret = process.env.JWT_SECRET;
+  const secret = getJwtSecret();
   if (!secret) throw new Error('JWT_SECRET is not configured');
 
   return crypto
@@ -74,7 +75,7 @@ exports.login = async (req, res) => {
 
     const token = jwt.sign(
       { id: user._id, tokenVersion: user.tokenVersion || 0 },
-      process.env.JWT_SECRET,
+      getJwtSecret(),
       {
         expiresIn: process.env.JWT_EXPIRES_IN || '1d',
       }

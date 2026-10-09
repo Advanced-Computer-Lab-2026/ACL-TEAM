@@ -1,0 +1,151 @@
+const request = require('supertest');
+const jwt = require('jsonwebtoken');
+const User = require('../src/models/User');
+const Course = require('../src/models/Course');
+const CourseRegistration = require('../src/models/CourseRegistration');
+const app = require('../src/app');
+
+jest.mock('../src/models/User', () => ({ findById: jest.fn(), findOne: jest.fn() }));
+jest.mock('../src/models/Course', () => ({ find: jest.fn() }));
+jest.mock('../src/models/CourseRegistration', () => ({ find: jest.fn() }));
+
+const STUDENT_ID = '64b0000000000000000000bb';
+const ADVISOR_ID = '64b0000000000000000000aa';
+
+function query(value) {
+  const result = typeof value === 'function' ? value : () => value;
+  const chain = {
+    select: () => chain,
+    populate: () => chain,
+    lean: () => chain,
+    then: (resolve, reject) => Promise.resolve().then(result).then(resolve, reject),
+  };
+  return chain;
+}
+
+const student = {
+  _id: STUDENT_ID,
+  studentId: '64-20001',
+  fullName: 'Omar Hassan',
+  role: 'Advising Student',
+  advisor: { _id: ADVISOR_ID, fullName: 'Dr. Laila Mansour', email: 'laila@guc.edu.eg' },
+  major: 'CS',
+  faculty: 'MET',
+  gpa: 2.5,
+  currentSemester: 5,
+  isActive: true,
+  tokenVersion: 0,
+};
+
+const course = (code, extra = {}) => ({
+  _id: code,
+  code,
+  name: `${code} course`,
+  creditHours: 3,
+  ...extra,
+});
+
+function registration(code, result, extra = {}) {
+  const now = Date.now();
+  return {
+    _id: `${code}-${result || 'current'}`,
+    student: STUDENT_ID,
+    status: 'registered',
+    academicResult: result,
+    grade: result === 'passed' ? 'A' : null,
+    offering: { course: course(code) },
+    term: {
+      name: 'Winter',
+      academicYear: '2026/2027',
+      termStart: result ? new Date(now - 1000 * 60 * 60 * 24 * 200) : new Date(now - 1000 * 60 * 60 * 24),
+      termEnd: result ? new Date(now - 1000 * 60 * 60 * 24 * 100) : new Date(now + 1000 * 60 * 60 * 24),
+    },
+    ...extra,
+  };
+}
+
+let callerRole;
+let registrations;
+let catalog;
+
+const token = () => jwt.sign(
+  { id: callerRole === 'Advising Student' ? STUDENT_ID : ADVISOR_ID },
+  process.env.JWT_SECRET
+);
+
+beforeEach(() => {
+  process.env.JWT_SECRET = 'history-test-secret';
+  callerRole = 'Advising Student';
+  registrations = [
+    registration('CSEN 102', 'passed'),
+    registration('CSEN 201', 'failed'),
+    registration('CSEN 301', 'unattended'),
+    registration('CSEN 401', 'failed', { removalApproval: { approved: true } }),
+    registration('CSEN 501', null),
+  ];
+  catalog = [
+    course('CSEN 102', { type: 'core', prerequisites: [], offeringSeason: ['Winter'] }),
+    course('CSEN 201', { type: 'core', prerequisites: ['CSEN 102'], offeringSeason: ['Spring'] }),
+    course('CSEN 301', { type: 'core', prerequisites: ['CSEN 201'], offeringSeason: ['Winter'] }),
+    course('CSEN 401', { type: 'core', prerequisites: [], offeringSeason: ['Spring'] }),
+    course('CSEN 501', { type: 'core', prerequisites: [], offeringSeason: ['Winter'] }),
+    course('ELEC 901', { type: 'elective', prerequisites: [], offeringSeason: ['Summer'] }),
+  ];
+
+  User.findById.mockImplementation((id) => query(() => (
+    String(id) === STUDENT_ID
+      ? student
+      : { _id: ADVISOR_ID, role: callerRole, isActive: true, tokenVersion: 0 }
+  )));
+  User.findOne.mockImplementation(() => query(student));
+  CourseRegistration.find.mockImplementation(() => query(registrations));
+  Course.find.mockImplementation(() => query(catalog));
+});
+
+describe('academic history API', () => {
+  it('returns real registration outcomes and curriculum-derived remaining courses for the student', async () => {
+    const response = await request(app)
+      .get('/api/history/me')
+      .set('Authorization', `Bearer ${token()}`);
+
+    expect(response.status).toBe(200);
+    expect(response.body.student).toMatchObject({
+      studentId: '64-20001',
+      advisor: { fullName: 'Dr. Laila Mansour' },
+      major: 'CS',
+      gpa: 2.5,
+      completedHours: 3,
+      currentSemester: 5,
+    });
+    expect(response.body.completedCourses).toEqual([
+      expect.objectContaining({ code: 'CSEN 102', grade: 'A', term: 'Winter 2026/2027' }),
+    ]);
+    expect(response.body.currentCourses).toEqual([
+      expect.objectContaining({ code: 'CSEN 501' }),
+    ]);
+    expect(response.body.remainingCourses.map(({ code }) => code)).toEqual(['CSEN 201', 'CSEN 301']);
+    expect(response.body.electiveOptions.map(({ code }) => code)).toEqual(['ELEC 901']);
+  });
+
+  it('returns only unresolved failed or unattended course candidates and excludes approved removals', async () => {
+    callerRole = 'Coordinator';
+    const response = await request(app)
+      .get(`/api/history/student/${STUDENT_ID}/mandatory-courses`)
+      .set('Authorization', `Bearer ${token()}`);
+
+    expect(response.status).toBe(200);
+    expect(response.body.courses.map(({ code, status }) => ({ code, status }))).toEqual([
+      { code: 'CSEN 201', status: 'failed' },
+      { code: 'CSEN 301', status: 'unattended' },
+    ]);
+  });
+
+  it('does not allow a normal student to access advising academic history', async () => {
+    callerRole = 'Normal Student';
+    const response = await request(app)
+      .get('/api/history/me')
+      .set('Authorization', `Bearer ${token()}`);
+
+    expect(response.status).toBe(403);
+  });
+});
