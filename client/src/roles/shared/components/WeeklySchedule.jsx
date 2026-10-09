@@ -69,11 +69,12 @@ export default function WeeklySchedule({ courses, title = 'Weekly schedule', ari
                   <span className="schedule-mobile-slot">Slot {index + 1}</span>
                   {items.map((item, itemIndex) => (
                     <article className={`schedule-session session-${item.type.toLowerCase()}`} key={`${item.code}-${item.type}-${itemIndex}`}>
-                      <strong>{item.code}</strong>
-                      <span>{item.name}</span>
-                      <small>{item.type}</small>
-                      <small>{item.room}</small>
-                      <small>Recorded: {formatTime(item.startTime)} - {formatTime(item.endTime)}</small>
+                      <strong className="schedule-session-code">{item.code}</strong>
+                      <span className="schedule-session-name">{item.name}</span>
+                      <div className="schedule-session-details">
+                        <span className="schedule-session-type">{item.type}</span>
+                        <span className="schedule-session-room">{item.room}</span>
+                      </div>
                     </article>
                   ))}
                 </div>

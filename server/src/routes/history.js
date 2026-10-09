@@ -4,7 +4,7 @@ const { protect, authorize } = require('../middleware/auth');
 const ROLES = require('../constants/roles');
 
 router.get('/ping', c.ping);
-router.get('/me', protect, authorize(ROLES.ADVISING_STUDENT), c.myAcademicHistory);
+router.get('/me', protect, authorize(ROLES.ADVISING_STUDENT, ROLES.NORMAL_STUDENT), c.myAcademicHistory);
 router.get(
   '/student/:studentId',
   protect,

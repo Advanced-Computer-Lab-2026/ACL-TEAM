@@ -103,7 +103,7 @@ export default function StudentDetails() {
               <Row label="Major">{show(student.major)}</Row>
               <Row label="Current semester">{show(student.currentSemester)}</Row>
               <Row label="Study group">{show(student.studyGroup)}</Row>
-              <Row label="GPA">{show(student.gpa)}</Row>
+              <Row label="GPA (0.7 best, 5.0 worst)">{show(student.gpa)}</Row>
               <Row label="Academic standing">
                 {student.academicStanding
                   ? <Badge tone={student.academicStanding === 'Probation' ? 'warning' : 'success'}>{student.academicStanding}</Badge>
@@ -154,10 +154,14 @@ export default function StudentDetails() {
             {user.role === 'Administrator' && (
               <Link className="btn btn-primary" to={`${base}/students/${student.id}/account`}>Manage account</Link>
             )}
-            {user.role === 'Coordinator' && isAdvising && (
+            {user.role === 'Coordinator' && (
               <>
                 <Link className="btn btn-secondary" to={`${base}/students/${student.id}/history`}>Academic history</Link>
                 <Link className="btn btn-secondary" to={`${base}/students/${student.id}/transcript`}>Transcript</Link>
+              </>
+            )}
+            {user.role === 'Coordinator' && isAdvising && (
+              <>
                 <Link className="btn btn-secondary" to={`${base}/students/${student.id}/preferences`}>Scheduling preferences</Link>
                 <Link className="btn btn-secondary" to={`${base}/students/${student.id}/mandatory-courses`}>Mandatory courses</Link>
               </>

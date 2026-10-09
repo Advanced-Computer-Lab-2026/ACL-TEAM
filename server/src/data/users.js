@@ -1,4 +1,5 @@
 const ROLES = require('../constants/roles');
+const { classifyGpa } = require('../constants/grading');
 
 const staff = (fullName, email, role) => ({ fullName, email, role, faculty: 'MET' });
 
@@ -15,7 +16,8 @@ const advisors = [
 
 const P = 'Probation';
 const G = 'Good Academic Standing';
-// [studentId, name, email prefix, gpa (4.0 scale, assumption), major, standing, study group, status]
+// Existing GPA numbers are retained on the German scale (0.7 best, 5.0 worst).
+// Role and standing are derived from GPA below; legacy standing values are ignored.
 const rows = [
   ['64-20001', 'Omar Hassan', 'omar.hassan', 1.6, 'CS', P, '5th', 'active'],
   ['64-20002', 'Salma Adel', 'salma.adel', 3.4, 'CS', G, '7th', 'active'],
@@ -30,14 +32,17 @@ const rows = [
 ];
 
 // advisorIndex spreads the students over the 5 advisors (2 each)
-const advisingStudents = rows.map(([studentId, fullName, prefix, gpa, major, academicStanding, studyGroup, enrollmentStatus], i) => ({
-  studentId, fullName, email: `${prefix}@student.guc.edu.eg`, role: ROLES.ADVISING_STUDENT,
-  faculty: 'MET', major, gpa, academicStanding, studyGroup,
+const students = rows.map(([studentId, fullName, prefix, gpa, major, _legacyStanding, studyGroup, enrollmentStatus], i) => ({
+  studentId, fullName, email: `${prefix}@student.guc.edu.eg`, ...classifyGpa(gpa),
+  faculty: 'MET', major, gpa, studyGroup,
   currentSemester: parseInt(studyGroup, 10), enrollmentStatus, advisorIndex: i % advisors.length,
 }));
+const advisingStudents = students.filter((student) => student.role === ROLES.ADVISING_STUDENT);
 
 // Extra, optional: normal students for testing (not required by the evaluation sheet)
 const normalStudents = [
+  ...students.filter((student) => student.role === ROLES.NORMAL_STUDENT)
+    .map(({ advisorIndex, ...student }) => student),
   { studentId: '64-30001', fullName: 'Rana Khaled', email: 'rana.khaled@student.guc.edu.eg', role: ROLES.NORMAL_STUDENT,
     faculty: 'MET', major: 'CS', gpa: 3.2, academicStanding: G, studyGroup: '3rd', currentSemester: 3, enrollmentStatus: 'active' },
   { studentId: '64-30002', fullName: 'Ziad Amr', email: 'ziad.amr@student.guc.edu.eg', role: ROLES.NORMAL_STUDENT,

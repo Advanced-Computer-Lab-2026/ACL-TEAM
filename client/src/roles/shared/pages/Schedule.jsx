@@ -32,8 +32,7 @@ function formatTime(time) {
 function scheduleSlotIndex(session) {
   const exact = SLOTS.findIndex((slot) => slot.startTime === session.startTime && slot.endTime === session.endTime);
   if (exact !== -1) return exact;
-  // Keep legacy offerings visible in the nearest standard period; the course list
-  // and session card retain the actual stored time.
+  // Keep legacy offerings visible in the nearest standard period.
   let nearest = -1;
   let distance = Infinity;
   SLOTS.forEach((slot, index) => {
@@ -60,6 +59,8 @@ export default function Schedule() {
   const { studentId } = useParams();
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
+  const [downloading, setDownloading] = useState(false);
+  const [downloadError, setDownloadError] = useState('');
   const printView = useRef(null);
 
   useEffect(() => {
@@ -120,7 +121,7 @@ export default function Schedule() {
   const title = studentId ? 'Student schedule' : 'My schedule';
   const termLabel = data?.term ? `${data.term.name} ${data.term.academicYear}` : 'No active academic term';
   const gridColumns = `minmax(6rem, 0.5fr) repeat(${Math.max(slots.length, 1)}, minmax(0, 1fr))`;
-  const courseRows = sessions.map((session, index) => ({ ...session, id: `${session.code}-${session.type}-${session.day}-${index}` }));
+  const courseRows = courses.map((course) => ({ ...course, id: course.registrationId || course.offeringId || course.code }));
   const printRows = DAYS.map((day) => {
     const daySessions = sessions.filter((session) => session.day === day && scheduleSlotIndex(session) >= 0);
     return {
@@ -138,6 +139,41 @@ export default function Schedule() {
   const explicitStatus = String(student.scheduleStatus || '').trim();
   const status = explicitStatus || (hasAssignedSessions ? 'Processed' : 'Not set');
   const hasPrintableSchedule = hasAssignedSessions && (!explicitStatus || explicitStatus.toLowerCase() === 'processed');
+
+  const downloadSchedule = async () => {
+    if (downloading || !hasPrintableSchedule) return;
+    setDownloading(true);
+    setDownloadError('');
+    try {
+      const response = await api.get('/schedules/me/pdf', { responseType: 'blob' });
+      const url = URL.createObjectURL(response.data);
+      const link = document.createElement('a');
+      const filename = `schedule-${student.studentId || 'student'}-${data.term?.name || 'current'}-${data.term?.academicYear || ''}`
+        .replace(/[^a-zA-Z0-9_-]/g, '-');
+      link.href = url;
+      link.download = `${filename}.pdf`;
+      document.body.appendChild(link);
+      try {
+        link.click();
+      } finally {
+        link.remove();
+        // Allow the browser to start reading the file before releasing its URL.
+        window.setTimeout(() => URL.revokeObjectURL(url), 60000);
+      }
+    } catch (err) {
+      let message = 'Could not download the schedule PDF. Please try again.';
+      if (err.response?.data instanceof Blob) {
+        try {
+          const details = JSON.parse(await err.response.data.text());
+          message = details.message || message;
+        } catch { /* Keep the fallback for non-JSON errors. */ }
+      }
+      setDownloadError(message);
+    } finally {
+      setDownloading(false);
+    }
+  };
+
   return (
     <main className="schedule-page">
       <section ref={printView} className="schedule-print-view" aria-label="Printable weekly schedule">
@@ -175,7 +211,6 @@ export default function Schedule() {
                         <strong>{item.code}</strong>
                         <span>{item.name}</span>
                         <small>{item.type} · {item.room}</small>
-                        <small>{formatTime(item.startTime)} - {formatTime(item.endTime)}</small>
                       </div>
                     ))}
                   </td>
@@ -188,17 +223,30 @@ export default function Schedule() {
       <div className="schedule-page-heading">
         <h1 className="schedule-page-title">{title}</h1>
         {!studentId && (
-          <button
-            className="btn btn-primary schedule-print-button"
-            type="button"
-            onClick={() => window.print()}
-            disabled={!hasPrintableSchedule}
-            title={hasPrintableSchedule ? 'Print your current schedule' : hasAssignedSessions ? 'Your schedule has not been processed yet' : 'There are no assigned sessions to print'}
-          >
-            Print schedule
-          </button>
+          <div className="schedule-actions">
+            <button
+              className="btn btn-primary schedule-print-button"
+              type="button"
+              onClick={() => window.print()}
+              disabled={!hasPrintableSchedule}
+              title={hasPrintableSchedule ? 'Print your current schedule' : hasAssignedSessions ? 'Your schedule has not been processed yet' : 'There are no assigned sessions to print'}
+            >
+              Print schedule
+            </button>
+            <button
+              className="btn btn-secondary schedule-print-button"
+              type="button"
+              onClick={downloadSchedule}
+              disabled={!hasPrintableSchedule || downloading}
+              aria-busy={downloading}
+              title={hasPrintableSchedule ? 'Download your current schedule as a PDF' : hasAssignedSessions ? 'Your schedule has not been processed yet' : 'There are no assigned sessions to download'}
+            >
+              {downloading ? 'Downloading…' : 'Download schedule'}
+            </button>
+          </div>
         )}
       </div>
+      {downloadError && <Alert kind="error">{downloadError}</Alert>}
       <section className="schedule-overview" aria-labelledby="schedule-title">
         <div className="schedule-overview-identity">
           <div>
@@ -231,10 +279,6 @@ export default function Schedule() {
                 columns={[
                   { key: 'code', header: 'Course code' },
                   { key: 'name', header: 'Course name' },
-                  { key: 'type', header: 'Session' },
-                  { key: 'day', header: 'Day' },
-                  { key: 'time', header: 'Time', render: (session) => `${formatTime(session.startTime)} - ${formatTime(session.endTime)}` },
-                  { key: 'room', header: 'Location' },
                 ]}
               />
             </div>

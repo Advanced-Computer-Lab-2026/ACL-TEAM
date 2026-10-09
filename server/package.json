@@ -7,6 +7,8 @@
     "dev": "node --watch src/index.js",
     "seed": "node src/seed.js",
     "seed:history-fixture": "node scripts/seedAcademicHistoryFixture.js",
+    "migrate:gpa": "node scripts/migrateGermanGpa.js",
+    "recalculate:gpa": "node scripts/migrateGermanGpa.js --recalculate",
     "test": "jest"
   },
   "dependencies": {

@@ -19,6 +19,7 @@ const completedColumns = [
   { key: 'name', header: 'Course name' },
   { key: 'term', header: 'Term' },
   { key: 'grade', header: 'Grade', render: (course) => show(course.grade) },
+  { key: 'numericGrade', header: 'Numeric grade', render: (course) => show(course.numericGrade?.toFixed(1)) },
   { key: 'creditHours', header: 'Credit hours' },
 ];
 
@@ -50,7 +51,7 @@ export default function AcademicHistory() {
   const { studentId } = useParams();
   const { user } = useAuth();
   const base = ROLE_PATHS[user.role];
-  const isAdvisingStudent = user.role === 'Advising Student';
+  const isStudent = ['Normal Student', 'Advising Student'].includes(user.role);
   const [history, setHistory] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -61,7 +62,7 @@ export default function AcademicHistory() {
     setError('');
     setHistory(null);
 
-    const request = isAdvisingStudent
+    const request = isStudent
       ? api.get('/history/me')
       : api.get(`/history/student/${encodeURIComponent(studentId)}`);
 
@@ -77,9 +78,9 @@ export default function AcademicHistory() {
       });
 
     return () => { active = false; };
-  }, [isAdvisingStudent, studentId]);
+  }, [isStudent, studentId]);
 
-  const backLink = isAdvisingStudent ? base : `${base}/students/${studentId}`;
+  const backLink = isStudent ? base : `${base}/students/${studentId}`;
   const student = history?.student;
 
   return (
@@ -101,7 +102,7 @@ export default function AcademicHistory() {
               <dd>{student.advisor?.fullName || 'No advisor assigned'}</dd>
               <dt>Major</dt>
               <dd>{show(student.major)}</dd>
-              <dt>GPA</dt>
+              <dt>GPA (German scale)</dt>
               <dd>{show(student.gpa)}</dd>
               <dt>Completed credit hours</dt>
               <dd>{student.completedHours}</dd>

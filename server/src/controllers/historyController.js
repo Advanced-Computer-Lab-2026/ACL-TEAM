@@ -3,6 +3,7 @@ const User = require('../models/User');
 const Course = require('../models/Course');
 const CourseRegistration = require('../models/CourseRegistration');
 const ROLES = require('../constants/roles');
+const { isStudentRole, numericGrade } = require('../constants/grading');
 
 const STUDENT_ID = /^\d{2}-\d{5}$/;
 const OBJECT_ID = /^[a-f\d]{24}$/i;
@@ -24,6 +25,7 @@ function courseFromRegistration(registration) {
     termStart: term?.termStart || null,
     result: registration.academicResult || null,
     grade: registration.grade || null,
+    numericGrade: numericGrade(registration.grade),
   };
 }
 
@@ -132,7 +134,7 @@ async function loadHistory(student) {
   };
 }
 
-async function findAdvisingStudent(key) {
+async function findStudent(key) {
   const value = String(key || '').trim();
   let query;
   if (OBJECT_ID.test(value) && mongoose.Types.ObjectId.isValid(value)) {
@@ -152,9 +154,9 @@ async function findAdvisingStudent(key) {
 
 exports.myAcademicHistory = async (req, res) => {
   try {
-    const student = await findAdvisingStudent(req.user._id);
-    if (!student || student.role !== ROLES.ADVISING_STUDENT) {
-      return res.status(404).json({ message: 'Advising student not found' });
+    const student = await findStudent(req.user._id);
+    if (!student || !isStudentRole(student.role)) {
+      return res.status(404).json({ message: 'Student not found' });
     }
     const history = await loadHistory(student);
     return res.json(history);
@@ -166,9 +168,9 @@ exports.myAcademicHistory = async (req, res) => {
 
 exports.studentAcademicHistory = async (req, res) => {
   try {
-    const student = await findAdvisingStudent(req.params.studentId);
-    if (!student || student.role !== ROLES.ADVISING_STUDENT) {
-      return res.status(404).json({ message: 'Advising student not found' });
+    const student = await findStudent(req.params.studentId);
+    if (!student || !isStudentRole(student.role)) {
+      return res.status(404).json({ message: 'Student not found' });
     }
     const history = await loadHistory(student);
     return res.json(history);
@@ -180,7 +182,7 @@ exports.studentAcademicHistory = async (req, res) => {
 
 exports.mandatoryCourses = async (req, res) => {
   try {
-    const student = await findAdvisingStudent(req.params.studentId);
+    const student = await findStudent(req.params.studentId);
     if (!student || student.role !== ROLES.ADVISING_STUDENT) {
       return res.status(404).json({ message: 'Advising student not found' });
     }

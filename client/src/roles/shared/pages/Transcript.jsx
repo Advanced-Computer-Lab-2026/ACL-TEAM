@@ -1,18 +1,27 @@
 import { useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
-// TODO: confirm these paths/exports match your project (they were not in the conflicted file)
 import { PageHeader, EmptyState, Card, Field, Button, Alert, Table } from '../../../ui';
 import { useAuth } from '../../../context/AuthContext';
 import api from '../../../api';
 
-// TODO: define the real columns for your course rows (was not in the conflicted file)
-const columns = [];
+const errMsg = (err, fallback) => err.response?.data?.message || fallback;
+const resultLabels = { passed: 'Passed', failed: 'Failed', unattended: 'Unattended' };
+const columns = [
+  { key: 'code', header: 'Course' },
+  { key: 'name', header: 'Course name' },
+  { key: 'creditHours', header: 'Credit hours' },
+  { key: 'result', header: 'Result', render: (course) => resultLabels[course.result] || 'Not recorded' },
+  { key: 'grade', header: 'Grade', render: (course) => course.grade || 'Not recorded' },
+  { key: 'numericGrade', header: 'Numeric grade', render: (course) => course.numericGrade?.toFixed(1) ?? 'Not recorded' },
+  { key: 'firstMakeupGrade', header: 'First makeup', render: (course) => course.firstMakeupGrade || '—' },
+  { key: 'secondMakeupGrade', header: 'Second makeup', render: (course) => course.secondMakeupGrade || '—' },
+];
 
 // Req 55, 56 - Advising Student, Advisor, Coordinator
 export default function Transcript() {
   const { user } = useAuth();
   const { studentId: paramKey } = useParams(); // advisor / coordinator route
-  const isStudent = user.role === 'Advising Student';
+  const isStudent = ['Normal Student', 'Advising Student'].includes(user.role);
 
   const [lookup, setLookup] = useState('');
   const [key, setKey] = useState(paramKey || '');
@@ -33,6 +42,7 @@ export default function Transcript() {
     (async () => {
       setError('');
       setTranscript(null);
+      setStudent(null);
       setYears([]);
       setYear('');
       setLoading(true);
@@ -62,6 +72,7 @@ export default function Transcript() {
     let cancelled = false;
     (async () => {
       setError('');
+      setTranscript(null);
       setLoading(true);
       try {
         const { data } = await api.get('/transcripts', {
