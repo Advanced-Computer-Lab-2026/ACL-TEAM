@@ -1,13 +1,15 @@
-import { PageHeader, EmptyState } from '../../../ui';
+import { useEffect, useState } from 'react';
+import { useParams } from 'react-router-dom';
+// TODO: confirm these paths/exports match your project (they were not in the conflicted file)
+import { PageHeader, EmptyState, Card, Field, Button, Alert, Table } from '../../../ui';
+import { useAuth } from '../../../context/AuthContext';
+import api from '../../../api';
+
+// TODO: define the real columns for your course rows (was not in the conflicted file)
+const columns = [];
 
 // Req 55, 56 - Advising Student, Advisor, Coordinator
 export default function Transcript() {
-<<<<<<< Updated upstream
-  return (
-    <>
-      <PageHeader title="Transcript" />
-      <EmptyState>Not built yet.</EmptyState>
-=======
   const { user } = useAuth();
   const { studentId: paramKey } = useParams(); // advisor / coordinator route
   const isStudent = user.role === 'Advising Student';
@@ -20,7 +22,8 @@ export default function Transcript() {
   const [transcript, setTranscript] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const [downloading, setDownloading] = useState(false); 
+  const [downloading, setDownloading] = useState(false);
+
   useEffect(() => { if (paramKey) setKey(paramKey); }, [paramKey]);
 
   // Load the attended years. Students send no "student" parameter: the server uses the logged-in user.
@@ -80,39 +83,41 @@ export default function Transcript() {
     e.preventDefault();
     if (lookup.trim()) setKey(lookup.trim());
   };
+
   const downloadPdf = async () => {
-  setError('');
-  setDownloading(true);
-  try {
-    const res = await api.get('/transcripts/pdf', {
-      params: { academicYear: year, ...(isStudent ? {} : { student: student.id }) },
-      responseType: 'blob',
-    });
-    const url = URL.createObjectURL(res.data);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `transcript-${student?.studentId || 'student'}-${year.replace('/', '-')}.pdf`;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    URL.revokeObjectURL(url);
-  } catch (err) {
-    setError('Could not download the transcript PDF');
-  } finally {
-    setDownloading(false);
-  }
-};
+    setError('');
+    setDownloading(true);
+    try {
+      const res = await api.get('/transcripts/pdf', {
+        params: { academicYear: year, ...(isStudent ? {} : { student: student.id }) },
+        responseType: 'blob',
+      });
+      const url = URL.createObjectURL(res.data);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `transcript-${student?.studentId || 'student'}-${year.replace('/', '-')}.pdf`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      setError('Could not download the transcript PDF');
+    } finally {
+      setDownloading(false);
+    }
+  };
+
   return (
     <>
       <PageHeader
-  title="Transcript"
-  subtitle={student ? `${student.fullName} (${student.studentId}) · ${student.major}` : undefined}
-  actions={transcript && (
-    <Button onClick={downloadPdf} disabled={downloading}>
-      {downloading ? 'Preparing…' : 'Download PDF'}
-    </Button>
-  )}
-/>
+        title="Transcript"
+        subtitle={student ? `${student.fullName} (${student.studentId}) · ${student.major}` : undefined}
+        actions={transcript && (
+          <Button onClick={downloadPdf} disabled={downloading}>
+            {downloading ? 'Preparing…' : 'Download PDF'}
+          </Button>
+        )}
+      />
 
       {!isStudent && !paramKey && (
         <Card>
@@ -154,7 +159,6 @@ export default function Transcript() {
       {!loading && !error && !student && isStudent && (
         <EmptyState>No transcript available.</EmptyState>
       )}
->>>>>>> Stashed changes
     </>
   );
 }
