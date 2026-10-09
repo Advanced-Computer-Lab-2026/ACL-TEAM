@@ -1,3 +1,4 @@
+const PDFDocument = require('pdfkit');
 const User = require('../models/User');
 const Term = require('../models/Term');
 const CourseResult = require('../models/CourseResult');
@@ -56,6 +57,37 @@ async function resolveStudent(req, res) {
   return null;
 }
 
+// Shared by the JSON and PDF endpoints: the terms of one academic year that have results,
+// in Winter / Spring / Summer order, each with its courses sorted by code.
+async function loadTranscriptTerms(student, year) {
+  const terms = await Term.find({ academicYear: year }).select('name academicYear').lean();
+  const results = await CourseResult.find({ student: student._id, term: { $in: terms.map((t) => t._id) } })
+    .populate('course', 'code name creditHours')
+    .lean();
+
+  return terms
+    .filter((t) => results.some((r) => String(r.term) === String(t._id)))
+    .sort((a, b) => SEASONS.indexOf(a.name) - SEASONS.indexOf(b.name))
+    .map((t) => ({
+      id: t._id,
+      name: t.name,
+      courses: results
+        .filter((r) => String(r.term) === String(t._id) && r.course)
+        .map((r) => ({
+          code: r.course.code,
+          name: r.course.name,
+          creditHours: r.course.creditHours,
+          grade: r.grade,
+          firstMakeupGrade: r.firstMakeupGrade || null,
+          secondMakeupGrade: r.secondMakeupGrade || null,
+        }))
+        .sort((a, b) => a.code.localeCompare(b.code)),
+    }));
+}
+
+const readYear = (req) =>
+  typeof req.query.academicYear === 'string' ? req.query.academicYear.trim() : '';
+
 // GET /api/transcripts/years?student=<id|studentId|email>
 // The academic years this student attended (years that have at least one result), newest first.
 exports.years = async (req, res) => {
@@ -76,7 +108,7 @@ exports.years = async (req, res) => {
 
 // GET /api/transcripts?academicYear=2025/2026&student=<id|studentId|email>
 exports.transcript = async (req, res) => {
-  const year = typeof req.query.academicYear === 'string' ? req.query.academicYear.trim() : '';
+  const year = readYear(req);
   if (!ACADEMIC_YEAR.test(year)) {
     return res.status(400).json({ message: 'Choose an academic year such as 2025/2026' });
   }
@@ -85,37 +117,64 @@ exports.transcript = async (req, res) => {
     const student = await resolveStudent(req, res);
     if (!student) return;
 
-    const terms = await Term.find({ academicYear: year }).select('name academicYear').lean();
-    const results = await CourseResult.find({ student: student._id, term: { $in: terms.map((t) => t._id) } })
-      .populate('course', 'code name creditHours')
-      .lean();
-
-    if (results.length === 0) {
+    const terms = await loadTranscriptTerms(student, year);
+    if (terms.length === 0) {
       return res.status(404).json({ message: `No transcript results for ${year}` });
     }
 
-    const termsWithResults = terms
-      .filter((t) => results.some((r) => String(r.term) === String(t._id)))
-      .sort((a, b) => SEASONS.indexOf(a.name) - SEASONS.indexOf(b.name))
-      .map((t) => ({
-        id: t._id,
-        name: t.name,
-        courses: results
-          .filter((r) => String(r.term) === String(t._id) && r.course)
-          .map((r) => ({
-            code: r.course.code,
-            name: r.course.name,
-            creditHours: r.course.creditHours,
-            grade: r.grade,
-            firstMakeupGrade: r.firstMakeupGrade || null,
-            secondMakeupGrade: r.secondMakeupGrade || null,
-          }))
-          .sort((a, b) => a.code.localeCompare(b.code)),
-      }));
-
-    res.json({ student: toStudent(student), academicYear: year, terms: termsWithResults });
+    res.json({ student: toStudent(student), academicYear: year, terms });
   } catch (err) {
     console.error('Could not load the transcript:', err.message);
     res.status(500).json({ message: 'Could not load the transcript' });
+  }
+};
+
+// GET /api/transcripts/pdf?academicYear=2025/2026&student=<id|studentId|email>
+exports.pdf = async (req, res) => {
+  const year = readYear(req);
+  if (!ACADEMIC_YEAR.test(year)) {
+    return res.status(400).json({ message: 'Choose an academic year such as 2025/2026' });
+  }
+
+  try {
+    const student = await resolveStudent(req, res);
+    if (!student) return;
+
+    const terms = await loadTranscriptTerms(student, year);
+    if (terms.length === 0) {
+      return res.status(404).json({ message: `No transcript results for ${year}` });
+    }
+
+    const fileName = `transcript-${student.studentId || 'student'}-${year.replace('/', '-')}.pdf`;
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
+
+    const doc = new PDFDocument({ margin: 50 });
+    doc.pipe(res);
+
+    doc.fontSize(18).text('Academic Transcript', { align: 'center' });
+    doc.moveDown();
+    doc
+      .fontSize(11)
+      .text(`Name: ${student.fullName}`)
+      .text(`Student ID: ${student.studentId || '-'}`)
+      .text(`Major: ${student.major || '-'}`)
+      .text(`Academic year: ${year}`);
+
+    for (const term of terms) {
+      doc.moveDown().fontSize(13).text(term.name, { underline: true });
+      doc.fontSize(10);
+      for (const c of term.courses) {
+        let line = `${c.code}  ${c.name}  (${c.creditHours} cr)  Grade: ${c.grade ?? '-'}`;
+        if (c.firstMakeupGrade) line += `  | 1st makeup: ${c.firstMakeupGrade}`;
+        if (c.secondMakeupGrade) line += `  | 2nd makeup: ${c.secondMakeupGrade}`;
+        doc.text(line);
+      }
+    }
+
+    doc.end();
+  } catch (err) {
+    console.error('Could not create the transcript PDF:', err.message);
+    if (!res.headersSent) res.status(500).json({ message: 'Could not create the transcript PDF' });
   }
 };

@@ -4,6 +4,8 @@ import { PageHeader, Card, Field, Button, Table, Alert, EmptyState } from '../..
 import api from '../../../api';
 import { useAuth } from '../../../context/AuthContext';
 
+// Req 55, 56 - Advising Student, Advisor, Coordinator
+
 const errMsg = (err, fallback) => err.response?.data?.message || fallback;
 const dash = (v) => v ?? '—';
 
@@ -29,6 +31,7 @@ export default function Transcript() {
   const [transcript, setTranscript] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [downloading, setDownloading] = useState(false);
 
   useEffect(() => { if (paramKey) setKey(paramKey); }, [paramKey]);
 
@@ -90,6 +93,38 @@ export default function Transcript() {
     if (lookup.trim()) setKey(lookup.trim());
   };
 
+  // Req 56: download the displayed transcript as a PDF.
+  const downloadPdf = async () => {
+    setError('');
+    setDownloading(true);
+    try {
+      const res = await api.get('/transcripts/pdf', {
+        params: { academicYear: year, ...(isStudent ? {} : { student: student.id }) },
+        responseType: 'blob',
+      });
+      const url = URL.createObjectURL(res.data);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `transcript-${student?.studentId || 'student'}-${year.replace('/', '-')}.pdf`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      // With responseType 'blob' the server's JSON error arrives as a Blob, so read it as text.
+      let message = 'Could not download the transcript PDF';
+      try {
+        const body = JSON.parse(await err.response.data.text());
+        if (body.message) message = body.message;
+      } catch {
+        /* keep the generic message */
+      }
+      setError(message);
+    } finally {
+      setDownloading(false);
+    }
+  };
+
   return (
     <>
       <PageHeader
@@ -125,6 +160,9 @@ export default function Transcript() {
           >
             {years.map((y) => <option key={y} value={y}>{y}</option>)}
           </Field>
+          <Button onClick={downloadPdf} disabled={!year || downloading}>
+            {downloading ? 'Preparing…' : 'Download PDF'}
+          </Button>
         </Card>
       )}
 

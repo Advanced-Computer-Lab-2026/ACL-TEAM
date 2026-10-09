@@ -20,6 +20,7 @@ export default function AdvisorRoutes() {
         <Route path="students/:studentId" element={<StudentDetails />} />
         <Route path="students/:studentId/history" element={<AcademicHistory />} />
         <Route path="students/:studentId/transcript" element={<Transcript />} />
+        <Route path="transcript" element={<Transcript />} />
         <Route path="students/:studentId/preferences" element={<StudentPreferences />} />
         <Route path="students/:studentId/mandatory-courses" element={<MandatoryCourses />} />
         <Route path="notifications" element={<Notifications />} />
