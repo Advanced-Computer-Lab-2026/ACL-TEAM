@@ -32,6 +32,7 @@ async function migrate() {
         student: { $in: users.map((user) => user._id) },
         academicResult: { $in: ['passed', 'failed', 'unattended'] },
       }).session(session)
+        .populate('term', 'termStart')
         .populate({ path: 'offering', populate: { path: 'course', select: 'code creditHours' } })
         .lean();
       for (const record of records) {

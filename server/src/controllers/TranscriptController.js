@@ -7,8 +7,8 @@ require('../models/Course');
 const ROLES = require('../constants/roles');
 const { isStudentRole, numericGrade } = require('../constants/grading');
 
-// Transcript: results per academic year, grouped by Winter / Spring / Summer, with first and
-// second makeup results where they exist.
+// Transcript: completed results and enrolled courses per academic year, grouped by
+// Winter / Spring / Summer, with first and second makeup results where they exist.
 // Access rules (enforced here, not only in the page):
 //   - a student can only ever see their own transcript
 //   - an Advisor or Coordinator names a student (database id, student ID or email)
@@ -19,7 +19,7 @@ const ACADEMIC_YEAR = /^\d{4}\/\d{4}$/;
 const SEASONS = ['Winter', 'Spring', 'Summer'];
 const STUDENT_FIELDS = 'fullName studentId major role';
 const RESULTS = ['passed', 'failed', 'unattended'];
-const RESULT_LABELS = { passed: 'Passed', failed: 'Failed', unattended: 'Unattended' };
+const RESULT_LABELS = { passed: 'Passed', failed: 'Failed', unattended: 'Unattended', in_progress: 'In progress' };
 
 const findByKey = (key) => {
   if (OBJECT_ID.test(key)) return User.findById(key);
@@ -29,43 +29,49 @@ const findByKey = (key) => {
 
 const toStudent = (s) => ({ id: s._id, fullName: s.fullName, studentId: s.studentId, major: s.major });
 
-// Academic history and transcripts use the same recorded registration outcomes.
-// In-progress registrations have no academicResult and are not transcript results.
-async function loadResults(studentId, termIds) {
-  const results = await CourseRegistration.find({
+// Show recorded outcomes and enrolled courses in their attended academic years.
+// In-progress courses have no final grade and do not contribute to GPA.
+async function loadRecords(studentId, termIds) {
+  const records = await CourseRegistration.find({
     student: studentId,
-    academicResult: { $in: RESULTS },
+    $or: [
+      { academicResult: { $in: RESULTS } },
+      { status: 'registered', academicResult: null },
+    ],
     ...(termIds ? { term: { $in: termIds } } : {}),
   })
     .populate({ path: 'offering', populate: { path: 'course', select: 'code name creditHours' } })
     .lean();
-  return results.filter((result) => result.offering?.course);
+  return records.filter((record) => record.offering?.course);
 }
 
 // Shared by the JSON endpoint and the PDF download.
 async function loadTerms(studentId, year) {
   const terms = await Term.find({ academicYear: year }).select('name academicYear').lean();
-  const results = await loadResults(studentId, terms.map((t) => t._id));
+  const records = await loadRecords(studentId, terms.map((t) => t._id));
 
   return terms
-    .filter((t) => results.some((r) => String(r.term) === String(t._id)))
+    .filter((t) => records.some((r) => String(r.term) === String(t._id)))
     .sort((a, b) => SEASONS.indexOf(a.name) - SEASONS.indexOf(b.name))
     .map((t) => ({
       id: t._id,
       name: t.name,
-      courses: results
+      courses: records
         .filter((r) => String(r.term) === String(t._id))
-        .map((r) => ({
-          code: r.offering.course.code,
-          name: r.offering.course.name,
-          creditHours: r.offering.course.creditHours,
-          result: r.academicResult,
-          grade: r.grade || null,
-          numericGrade: numericGrade(r.grade),
-          // Makeup grades are not currently stored in academic-history registrations.
-          firstMakeupGrade: null,
-          secondMakeupGrade: null,
-        }))
+        .map((r) => {
+          const inProgress = !RESULTS.includes(r.academicResult);
+          return {
+            code: r.offering.course.code,
+            name: r.offering.course.name,
+            creditHours: r.offering.course.creditHours,
+            result: inProgress ? 'in_progress' : r.academicResult,
+            grade: inProgress ? null : r.grade || null,
+            numericGrade: inProgress ? null : numericGrade(r.grade),
+            // Makeup grades are not currently stored in academic-history registrations.
+            firstMakeupGrade: null,
+            secondMakeupGrade: null,
+          };
+        })
         .sort((a, b) => a.code.localeCompare(b.code)),
     }));
 }
@@ -107,14 +113,14 @@ async function resolveStudent(req, res) {
 }
 
 // GET /api/transcripts/years?student=<id|studentId|email>
-// The academic years this student attended (years that have at least one result), newest first.
+// The academic years with recorded outcomes or enrolled courses, newest first.
 exports.years = async (req, res) => {
   try {
     const student = await resolveStudent(req, res);
     if (!student) return;
 
-    const results = await loadResults(student._id);
-    const termIds = [...new Set(results.map((result) => String(result.term)))];
+    const records = await loadRecords(student._id);
+    const termIds = [...new Set(records.map((record) => String(record.term)))];
     const terms = await Term.find({ _id: { $in: termIds } }).select('academicYear').lean();
     const years = [...new Set(terms.map((t) => t.academicYear))].sort().reverse();
 
@@ -138,7 +144,7 @@ exports.transcript = async (req, res) => {
 
     const terms = await loadTerms(student._id, year);
     if (terms.length === 0) {
-      return res.status(404).json({ message: `No transcript results for ${year}` });
+      return res.status(404).json({ message: `No transcript courses for ${year}` });
     }
 
     res.json({ student: toStudent(student), academicYear: year, terms });
@@ -162,7 +168,7 @@ exports.pdf = async (req, res) => {
 
     const terms = await loadTerms(student._id, year);
     if (terms.length === 0) {
-      return res.status(404).json({ message: `No transcript results for ${year}` });
+      return res.status(404).json({ message: `No transcript courses for ${year}` });
     }
 
     const PDFDocument = require('pdfkit');
@@ -216,7 +222,8 @@ exports.pdf = async (req, res) => {
           drawRow(COLS.map((col) => col.header), y, true);
           y += ROW;
         }
-        const grade = c.numericGrade == null ? c.grade : `${c.grade} (${c.numericGrade.toFixed(1)})`;
+        const grade = c.result === 'in_progress' ? 'Pending'
+          : c.numericGrade == null ? c.grade : `${c.grade} (${c.numericGrade.toFixed(1)})`;
         drawRow([c.code, c.name, c.creditHours, RESULT_LABELS[c.result], grade, c.firstMakeupGrade, c.secondMakeupGrade], y, false);
         y += ROW;
       });

@@ -1,5 +1,5 @@
-// Fills MongoDB with the data the evaluation requires. Run with: npm run seed
-// WARNING: wipes the users, courses and advising-system membership collections first.
+// Fills MongoDB with the demo data. Run with: npm run seed
+// WARNING: replaces users, courses, terms, offerings and registrations.
 require('dotenv').config();
 const mongoose = require('mongoose');
 const connectDB = require('./config/db');
@@ -12,10 +12,51 @@ const CourseOffering = require('./models/CourseOffering');
 const CourseRegistration = require('./models/CourseRegistration');
 const StandardScheduleGroup = require('./models/StandardScheduleGroup');
 const { admin, coordinator, advisors, advisingStudents, normalStudents } = require('./data/users');
+const { calculateGpa } = require('./utils/calculateGpa');
+const { CURRENT_ACADEMIC_YEAR_START, courseSemester, coursesForSemester, termDetails, buildAcademicHistory } = require('./data/academicHistory');
 
 const PASSWORD = 'Password123!';
+// Set each student's starting wallet balance here before running the seed.
+// Keys are student IDs; students without an entry default to 0.
+const STUDENT_WALLET_BALANCES = {
+  '64-20001': 0, // Omar Hassan
+  '64-20002': 0, // Salma Adel
+  '64-20003': 0, // Youssef Nabil
+  '64-20004': 0, // Mariam Sherif
+  '64-20005': 0, // Ahmed Tarek
+  '64-20006': 0, // Nour Ibrahim
+  '64-20007': 2200, // Karim Mostafa
+  '64-20008': 0, // Farah Emad
+  '64-20009': 0, // Hana Wael
+  '64-20010': 0, // Mostafa Saeed
+  '64-30001': 0, // Rana Khaled
+  '64-30002': 0, // Ziad Amr
+};
 
-(async () => {
+function previewSeed() {
+  const students = [...advisingStudents, ...normalStudents];
+  console.table(students.map((student) => {
+    const results = buildAcademicHistory(student, courses);
+    const completedYears = new Set(results.map((result) => result.term.academicYear));
+    const passedCodes = new Set(results.filter((result) => result.academicResult === 'passed')
+      .map((result) => result.offering.course.code));
+    return {
+      studentId: student.studentId,
+      student: student.fullName,
+      semester: student.currentSemester,
+      gpa: calculateGpa(results).gpa.toFixed(1),
+      role: student.role,
+      attendedYears: completedYears.size + 1,
+      completedResults: results.length,
+      mandatoryCourses: [...new Set(results.filter((result) => result.grade === 'F'
+        && !passedCodes.has(result.offering.course.code)).map((result) => result.offering.course.code))].join(', '),
+      currentCourses: coursesForSemester(student, student.currentSemester, courses).length,
+      walletBalance: STUDENT_WALLET_BALANCES[student.studentId] ?? 0,
+    };
+  }));
+}
+
+async function seed() {
   await connectDB();
   await Promise.all([
     User.deleteMany({}),
@@ -42,15 +83,66 @@ const PASSWORD = 'Password123!';
 
   const createdStudents = [];
   for (const { advisorIndex, ...s } of advisingStudents) {
-    createdStudents.push(await User.create({ ...s, password: PASSWORD, advisor: createdAdvisors[advisorIndex]._id }));
+    createdStudents.push(await User.create({
+      ...s,
+      password: PASSWORD,
+      advisor: createdAdvisors[advisorIndex]._id,
+      walletBalance: STUDENT_WALLET_BALANCES[s.studentId] ?? 0,
+    }));
   }
-  for (const s of normalStudents) createdStudents.push(await User.create({ ...s, password: PASSWORD }));
+  for (const s of normalStudents) {
+    createdStudents.push(await User.create({
+      ...s,
+      password: PASSWORD,
+      walletBalance: STUDENT_WALLET_BALANCES[s.studentId] ?? 0,
+    }));
+  }
+
+  // Each cohort's entry year is derived from its current semester, ending in
+  // the current 2026/2027 year. Current enrollments remain ungraded.
+  const historyTerms = new Map();
+  const historyOfferings = new Map();
+  let historyRegistrations = 0;
+  for (const student of createdStudents) {
+    const results = buildAcademicHistory(student, createdCourses);
+    for (const result of results) {
+      const details = result.term;
+      const termKey = `${details.academicYear}:${details.name}`;
+      if (!historyTerms.has(termKey)) {
+        historyTerms.set(termKey, await Term.create(details));
+      }
+      const historyTerm = historyTerms.get(termKey);
+      const course = result.offering.course;
+      const offeringKey = `${termKey}:${course._id}`;
+      if (!historyOfferings.has(offeringKey)) {
+        historyOfferings.set(offeringKey, await CourseOffering.create({
+          course: course._id,
+          term: historyTerm._id,
+          published: false,
+          eligibleGroups: (course.majors || []).map((major) => ({
+            major,
+            semester: courseSemester(course, major),
+          })),
+          instructors: ['Historical course offering'],
+        }));
+      }
+      await CourseRegistration.create({
+        student: student._id,
+        offering: historyOfferings.get(offeringKey)._id,
+        term: historyTerm._id,
+        academicResult: result.academicResult,
+        grade: result.grade,
+      });
+      historyRegistrations += 1;
+    }
+    student.gpa = calculateGpa(results).gpa;
+    await student.save();
+  }
 
   // One current term, with a published offering (lecture/tutorial/lab slots) for every
   // course that has a recommended semester.
   const term = await Term.create({
-    academicYear: '2026/2027', name: 'Winter',
-    termStart: new Date('2026-09-01'), termEnd: new Date('2027-01-31'),
+    ...termDetails(CURRENT_ACADEMIC_YEAR_START, 'Winter'),
     teachingStart: new Date('2026-09-20'), teachingEnd: new Date('2027-01-10'),
     advisingDeadline: new Date('2026-12-31'), swapDeadline: new Date('2026-12-31'),
   });
@@ -86,7 +178,9 @@ const PASSWORD = 'Password123!';
     offeringByCourse.set(String(course._id), await CourseOffering.create({
       course: course._id, term: term._id, published: true, slots,
       instructors: [INSTRUCTORS[n % INSTRUCTORS.length], `TA ${INSTRUCTORS[(n + 1) % INSTRUCTORS.length].replace('Dr. ', '')}`],
-      eligibleGroups: (course.majors || []).map((major) => ({ major, semester: course.recommendedSemester })),
+      eligibleGroups: (course.majors || []).flatMap((major) => course.type === 'elective'
+        ? [{ major, semester: 9 }, { major, semester: 10 }]
+        : [{ major, semester: courseSemester(course, major) }]),
     }));
   }
 
@@ -99,6 +193,8 @@ const PASSWORD = 'Password123!';
     const coursesForGroup = (groupNumber) => [...offeringByCourse.values()]
       .filter((offering) => offering.eligibleGroups.some((eligible) =>
         eligible.major === student.major && eligible.semester === student.currentSemester))
+      .filter((offering) => createdCourses.find((course) =>
+        String(course._id) === String(offering.course))?.type !== 'elective')
       .map((offering) => ({
         offering: offering._id,
         slotIds: offering.slots.filter((slot) => slot.groupNumber === groupNumber).map((slot) => slot._id),
@@ -119,9 +215,10 @@ const PASSWORD = 'Password123!';
   // Register every student in the courses recommended for their major and semester
   let registrations = 0;
   for (const student of createdStudents) {
-    for (const course of createdCourses) {
+    const currentCourses = coursesForSemester(student, student.currentSemester, createdCourses);
+    for (const course of currentCourses) {
       const offering = offeringByCourse.get(String(course._id));
-      if (!offering || course.recommendedSemester !== student.currentSemester) continue;
+      if (!offering) continue;
       if (course.majors?.length && !course.majors.includes(student.major)) continue;
       await CourseRegistration.create({
         student: student._id, offering: offering._id, term: term._id,
@@ -142,10 +239,20 @@ const PASSWORD = 'Password123!';
     student.scheduleStatus = 'Processed';
     await student.save();
   }
-  console.log(`Seeded 1 term, ${offeringByCourse.size} published offerings, ${registrations} registrations.`);
+  console.log(`Seeded ${historyTerms.size} history terms and ${historyRegistrations} completed course results (including failures).`);
+  console.log(`Seeded 1 current term, ${offeringByCourse.size} published offerings, ${registrations} current registrations.`);
 
   console.log(`Seeded ${courses.length} courses, 1 admin, 1 coordinator, ${advisors.length} advisors,`);
   console.log(`${advisingStudents.length} advising students, ${normalStudents.length} normal students.`);
   console.log(`Password for every account: ${PASSWORD}`);
-  await mongoose.disconnect();
-})();
+}
+
+if (require.main === module) {
+  if (process.argv.includes('--preview')) previewSeed();
+  else seed().catch((err) => {
+    console.error(`Seed failed (${err.name}).`);
+    process.exitCode = 1;
+  }).finally(() => mongoose.disconnect());
+}
+
+module.exports = { seed, previewSeed };

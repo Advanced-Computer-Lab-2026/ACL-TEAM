@@ -16,11 +16,12 @@ const student = {
 const terms = [
   { _id: 'spring', name: 'Spring', academicYear: '2023/2024' },
   { _id: 'winter', name: 'Winter', academicYear: '2023/2024' },
+  { _id: 'middle', name: 'Winter', academicYear: '2024/2025' },
   { _id: 'later', name: 'Winter', academicYear: '2025/2026' },
   { _id: 'current', name: 'Winter', academicYear: '2026/2027' },
 ];
 const record = (term, code, academicResult, grade) => ({
-  student: student._id, term, academicResult, grade,
+  student: student._id, term, academicResult, grade, status: 'registered',
   offering: { course: { code, name: `${code} course`, creditHours: 3 } },
 });
 
@@ -57,18 +58,32 @@ beforeEach(() => {
     && (!filter._id || filter._id.$in.includes(term._id))
   ))));
   CourseRegistration.find.mockImplementation((filter) => query(records.filter((r) => (
-    r.student === filter.student && filter.academicResult.$in.includes(r.academicResult)
+    r.student === filter.student && (
+      filter.$or[0].academicResult.$in.includes(r.academicResult)
+      || (r.status === filter.$or[1].status && r.academicResult == null)
+    )
     && (!filter.term || filter.term.$in.includes(r.term))
   ))));
 });
 
-it('lists only years with academic-history results, including passes without grades', async () => {
+it('lists attended years with completed results and current enrollment, including passes without grades', async () => {
   const res = await get('/api/transcripts/years');
   expect(res.status).toBe(200);
-  expect(res.body.years).toEqual(['2025/2026', '2023/2024']);
+  expect(res.body.years).toEqual(['2026/2027', '2025/2026', '2023/2024']);
   expect(CourseRegistration.find).toHaveBeenCalledWith({
-    student: student._id, academicResult: { $in: ['passed', 'failed', 'unattended'] },
+    student: student._id,
+    $or: [
+      { academicResult: { $in: ['passed', 'failed', 'unattended'] } },
+      { status: 'registered', academicResult: null },
+    ],
   });
+});
+
+it('shows three completed academic years and the current fourth year', async () => {
+  records.push(record('middle', 'CSEN 403', 'passed', 'B+'));
+  const res = await get('/api/transcripts/years');
+  expect(res.status).toBe(200);
+  expect(res.body.years).toEqual(['2026/2027', '2025/2026', '2024/2025', '2023/2024']);
 });
 
 it('groups registration outcomes by term and preserves missing grades', async () => {
@@ -85,16 +100,30 @@ it('groups registration outcomes by term and preserves missing grades', async ()
   ]);
 });
 
-it('does not turn current registrations or missing course links into transcript results', async () => {
+it('shows current enrollment without a final grade and excludes missing course links or dropped enrollments', async () => {
   records.push({ ...record('current', 'missing', 'passed'), offering: null });
+  records.push({ ...record('middle', 'CSEN 403'), status: 'dropped' });
+  records.find((r) => r.term === 'current' && r.offering?.course?.code === 'CSEN 701').grade = 'F';
   const years = await get('/api/transcripts/years');
-  expect(years.body.years).not.toContain('2026/2027');
+  expect(years.body.years).toContain('2026/2027');
+  expect(years.body.years).not.toContain('2024/2025');
   const res = await get('/api/transcripts?academicYear=2026/2027');
-  expect(res.status).toBe(404);
+  expect(res.status).toBe(200);
+  expect(res.body.terms).toHaveLength(1);
+  expect(res.body.terms[0].courses).toEqual([
+    expect.objectContaining({ code: 'CSEN 701', result: 'in_progress', grade: null, numericGrade: null }),
+  ]);
 });
 
 it('downloads a PDF using registration results without requiring grades', async () => {
   const res = await get('/api/transcripts/pdf?academicYear=2025/2026');
+  expect(res.status).toBe(200);
+  expect(res.headers['content-type']).toMatch(/application\/pdf/);
+  expect(res.body.subarray(0, 5).toString()).toBe('%PDF-');
+});
+
+it('downloads a PDF for the current year with enrolled courses', async () => {
+  const res = await get('/api/transcripts/pdf?academicYear=2026/2027');
   expect(res.status).toBe(200);
   expect(res.headers['content-type']).toMatch(/application\/pdf/);
   expect(res.body.subarray(0, 5).toString()).toBe('%PDF-');

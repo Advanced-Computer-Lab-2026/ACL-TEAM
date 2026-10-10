@@ -83,7 +83,7 @@ export default function Profile() {
               {profile.studentId && <Row label="Student ID">{profile.studentId}</Row>}
               {profile.faculty && <Row label="Faculty">{profile.faculty}</Row>}
               {profile.major && <Row label="Major">{profile.major}</Row>}
-              {profile.gpa != null && <Row label="GPA (0.7 best, 5.0 worst)">{profile.gpa}</Row>}
+              {profile.gpa != null && <Row label="GPA (0.7 best, 5.0 worst)">{profile.gpa.toFixed(1)}</Row>}
               {profile.studyGroup && <Row label="Study group">{profile.studyGroup}</Row>}
               {profile.currentSemester != null && <Row label="Current semester">{profile.currentSemester}</Row>}
               {profile.academicStanding && (
