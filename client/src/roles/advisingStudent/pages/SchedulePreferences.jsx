@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { PageHeader, Card, Field, Button, Table, Alert } from '../../../ui';
-import api from '../../../api';
+import api, { getErrorMessage } from '../../../api';
+import { useToast } from '../../../feedback/ToastContext';
 import {
   DAYS, GROUP_TYPES, DAY_TYPES, TIME_TYPES, TYPE_LABELS, describePreference,
 } from '../../shared/preferenceFormat';
@@ -38,7 +39,8 @@ export default function SchedulePreferences() {
   const [dirty, setDirty] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [notice, setNotice] = useState(null); // { kind, text }
+  const [notice, setNotice] = useState(null); // { kind, text } - load errors only
+  const toast = useToast();
 
   useEffect(() => {
     api.get('/preferences/me')
@@ -82,9 +84,9 @@ export default function SchedulePreferences() {
       setSavedAt(data.preferences.updatedAt);
       setDeadline(data.deadline);
       setDirty(false);
-      setNotice({ kind: 'success', text: data.message });
+      toast.success(data.message);
     } catch (err) {
-      setNotice({ kind: 'error', text: err.response?.data?.message || 'Could not save your preferences' });
+      toast.error(getErrorMessage(err, 'Could not save your preferences'));
     } finally {
       setSaving(false);
     }
@@ -98,7 +100,7 @@ export default function SchedulePreferences() {
     {
       key: 'actions', header: '',
       render: (r) => (
-        <div className="toolbar" style={{ marginBottom: 0 }}>
+        <div className="toolbar is-flush">
           <Button variant="secondary" aria-label={`Move ${describePreference(r)} up`}
                   disabled={locked || r.index === 0} onClick={() => move(r.index, -1)}>Up</Button>
           <Button variant="secondary" aria-label={`Move ${describePreference(r)} down`}
@@ -176,16 +178,16 @@ export default function SchedulePreferences() {
 
       <Card title="Your preferences (most important first)">
         <Table columns={columns} rows={rows} empty="You have not added any preferences. You will still receive a schedule." />
-        <div style={{ marginTop: 'var(--space-3)' }}>
+        <div className="mt-3">
           <Field as="textarea" name="note" label="Note for your advisor (optional)" rows={3} maxLength={500}
                  value={note} disabled={locked} hint={`${note.length}/500`}
                  onChange={(e) => { setNote(e.target.value); setDirty(true); setNotice(null); }} />
         </div>
-        <div className="toolbar" style={{ marginBottom: 0 }}>
+        <div className="toolbar is-flush">
           <Button onClick={save} disabled={locked || saving || !dirty}>
             {saving ? 'Saving…' : 'Save preferences'}
           </Button>
-          {savedAt && <span style={{ color: 'var(--color-muted)' }}>Last saved {new Date(savedAt).toLocaleString()}</span>}
+          {savedAt && <span className="text-muted">Last saved {new Date(savedAt).toLocaleString()}</span>}
         </div>
       </Card>
     </>

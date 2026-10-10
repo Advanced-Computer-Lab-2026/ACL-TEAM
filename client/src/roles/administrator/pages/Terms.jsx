@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { PageHeader, Card, Button, Field, Table, Alert, Badge } from '../../../ui';
-import api from '../../../api';
+import api, { getErrorMessage } from '../../../api';
+import { useToast } from '../../../feedback/ToastContext';
 
 // Req 16, 17 - Administrator (Member 6)
 const EMPTY = {
@@ -12,8 +13,6 @@ const DAY_FIELDS = ['termStart', 'termEnd', 'teachingStart', 'teachingEnd'];
 const DEADLINE_FIELDS = ['advisingDeadline', 'swapDeadline'];
 
 // Keep fields in a row lined up when one of them shows a hint or an error
-const ROW = { alignItems: 'flex-start' };
-const SECTION = { fontSize: '1rem', margin: '0 0 var(--space-2)' };
 
 // Term dates are whole days (stored as UTC midnight); deadlines are an exact local date and time.
 const toDayInput = (iso) => (iso ? iso.slice(0, 10) : '');
@@ -50,13 +49,12 @@ export default function Terms() {
   const [terms, setTerms] = useState([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
-  const [notice, setNotice] = useState('');
+  const toast = useToast();
 
   // editing: null = form closed, 'new' = creating, otherwise the term being updated
   const [editing, setEditing] = useState(null);
   const [form, setForm] = useState(EMPTY);
   const [fieldErrors, setFieldErrors] = useState({});
-  const [formError, setFormError] = useState('');
   const [saving, setSaving] = useState(false);
 
   const loadTerms = async () => {
@@ -74,9 +72,7 @@ export default function Terms() {
   useEffect(() => { loadTerms(); }, []);
 
   const openForm = (term) => {
-    setNotice('');
     setFieldErrors({});
-    setFormError('');
     if (term === 'new') {
       setForm(EMPTY);
     } else {
@@ -100,7 +96,6 @@ export default function Terms() {
   const onSubmit = async (e) => {
     e.preventDefault();
     setSaving(true);
-    setFormError('');
     setFieldErrors({});
 
     const body = { ...form };
@@ -111,12 +106,12 @@ export default function Terms() {
       const { data } = isNew
         ? await api.post('/terms', body)
         : await api.put(`/terms/${editing._id}`, body);
-      setNotice(`${termLabel(data)} was ${isNew ? 'created' : 'updated'}.`);
+      toast.success(`Academic term '${termLabel(data)}' ${isNew ? 'created' : 'updated'}`);
       setEditing(null);
       await loadTerms();
     } catch (err) {
       setFieldErrors(err.response?.data?.errors || {});
-      setFormError(err.response?.data?.message || 'Could not save the academic term');
+      toast.error(getErrorMessage(err, 'Could not save the academic term'));
     } finally {
       setSaving(false);
     }
@@ -150,14 +145,12 @@ export default function Terms() {
         actions={!editing && <Button onClick={() => openForm('new')}>New term</Button>}
       />
 
-      {notice && <Alert kind="success">{notice}</Alert>}
 
       {editing && (
         <Card title={editing === 'new' ? 'Create academic term' : `Update ${termLabel(editing)}`}>
           <form onSubmit={onSubmit} noValidate>
-            {formError && <Alert kind="error">{formError}</Alert>}
 
-            <div className="toolbar" style={ROW}>
+            <div className="toolbar align-start">
               <Field as="select" name="name" label="Season" value={form.name} onChange={onChange}
                      error={fieldErrors.name} required>
                 <option value="Winter">Winter</option>
@@ -167,20 +160,20 @@ export default function Terms() {
               {field('academicYear', 'Academic year', 'text', 'Format: 2026/2027')}
             </div>
 
-            <h3 style={SECTION}>Term period</h3>
-            <div className="toolbar" style={ROW}>
+            <h3 className="section-title">Term period</h3>
+            <div className="toolbar align-start">
               {field('termStart', 'Term start', 'date')}
               {field('termEnd', 'Term end', 'date')}
             </div>
 
-            <h3 style={SECTION}>Teaching period</h3>
-            <div className="toolbar" style={ROW}>
+            <h3 className="section-title">Teaching period</h3>
+            <div className="toolbar align-start">
               {field('teachingStart', 'Teaching start', 'date', 'Within the term period')}
               {field('teachingEnd', 'Teaching end', 'date', 'Within the term period')}
             </div>
 
-            <h3 style={SECTION}>Deadlines</h3>
-            <div className="toolbar" style={ROW}>
+            <h3 className="section-title">Deadlines</h3>
+            <div className="toolbar align-start">
               {field('advisingDeadline', 'Advising deadline', 'datetime-local',
                 'Advising schedule changes and preferences close after this')}
               {field('swapDeadline', 'Whole-schedule swap deadline', 'datetime-local',

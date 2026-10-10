@@ -1,16 +1,27 @@
-import { useState, useEffect } from 'react';
-import { PageHeader, Card, Alert, Badge } from '../../../ui';
+import { useState, useEffect, useCallback } from 'react';
+import { PageHeader, DetailCard, Alert, Badge, Button, WorkflowBadge } from '../../../ui';
 import api from '../../../api';
-import { useAuth } from '../../../context/AuthContext';
 
 // Req 4 - all roles
+// Read-only: the server only offers GET /users/profile.
+
+function Row({ label, children }) {
+  return (
+    <>
+      <dt>{label}</dt>
+      <dd>{children}</dd>
+    </>
+  );
+}
+
 export default function Profile() {
-  const { user: authUser } = useAuth();
   const [profile, setProfile] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
-  useEffect(() => {
+  const load = useCallback(() => {
+    setLoading(true);
+    setError('');
     api
       .get('/users/profile')
       .then(({ data }) => setProfile(data))
@@ -18,106 +29,105 @@ export default function Profile() {
       .finally(() => setLoading(false));
   }, []);
 
-  if (loading) return <PageHeader title="Profile" subtitle="Loading…" />;
-  if (error) return <><PageHeader title="Profile" /><Alert kind="error">{error}</Alert></>;
+  useEffect(() => { load(); }, [load]);
+
+  if (loading && !profile) {
+    return <><PageHeader title="Profile" /><Alert>Loading profile…</Alert></>;
+  }
+  if (error) {
+    return (
+      <>
+        <PageHeader title="Profile" />
+        <Alert kind="error">{error}</Alert>
+        <Button variant="secondary" onClick={load}>Try again</Button>
+      </>
+    );
+  }
 
   const isStudent =
     profile.role === 'Normal Student' || profile.role === 'Advising Student';
 
   return (
     <>
-      <PageHeader title="Profile" subtitle={profile.role} />
-
-      <Card title="Account information">
-        <dl style={{ display: 'grid', gridTemplateColumns: 'max-content 1fr', gap: '0.5rem 1.5rem', margin: 0 }}>
-          <dt style={{ fontWeight: 500 }}>Full name</dt>
-          <dd style={{ margin: 0 }}>{profile.fullName}</dd>
-
-          <dt style={{ fontWeight: 500 }}>Email</dt>
-          <dd style={{ margin: 0 }}>{profile.email}</dd>
-
-          <dt style={{ fontWeight: 500 }}>Role</dt>
-          <dd style={{ margin: 0 }}><Badge>{profile.role}</Badge></dd>
-
-          <dt style={{ fontWeight: 500 }}>Status</dt>
-          <dd style={{ margin: 0 }}>
+      <PageHeader
+        title={profile.fullName}
+        subtitle={profile.email}
+        meta={(
+          <>
+            <Badge tone="info">{profile.role}</Badge>
             <Badge tone={profile.isActive ? 'success' : 'danger'}>
               {profile.isActive ? 'Active' : 'Inactive'}
             </Badge>
-          </dd>
+          </>
+        )}
+      />
 
-          <dt style={{ fontWeight: 500 }}>Member since</dt>
-          <dd style={{ margin: 0 }}>{new Date(profile.createdAt).toLocaleDateString()}</dd>
-        </dl>
-      </Card>
+      <div className="card-grid">
+        <DetailCard title="Account information">
+          <dl className="details-list">
+            <Row label="Full name">{profile.fullName}</Row>
+            <Row label="Email">{profile.email}</Row>
+            <Row label="Role"><Badge>{profile.role}</Badge></Row>
+            <Row label="Status">
+              <Badge tone={profile.isActive ? 'success' : 'danger'}>
+                {profile.isActive ? 'Active' : 'Inactive'}
+              </Badge>
+            </Row>
+            <Row label="Member since">{new Date(profile.createdAt).toLocaleDateString()}</Row>
+          </dl>
+        </DetailCard>
 
-      {isStudent && (
-        <Card title="Academic information">
-          <dl style={{ display: 'grid', gridTemplateColumns: 'max-content 1fr', gap: '0.5rem 1.5rem', margin: 0 }}>
-            {profile.studentId && (
-              <><dt style={{ fontWeight: 500 }}>Student ID</dt><dd style={{ margin: 0 }}>{profile.studentId}</dd></>
-            )}
-            {profile.faculty && (
-              <><dt style={{ fontWeight: 500 }}>Faculty</dt><dd style={{ margin: 0 }}>{profile.faculty}</dd></>
-            )}
-            {profile.major && (
-              <><dt style={{ fontWeight: 500 }}>Major</dt><dd style={{ margin: 0 }}>{profile.major}</dd></>
-            )}
-            {profile.gpa != null && (
-              <><dt style={{ fontWeight: 500 }}>GPA (0.7 best, 5.0 worst)</dt><dd style={{ margin: 0 }}>{profile.gpa}</dd></>
-            )}
-            {profile.studyGroup && (
-              <><dt style={{ fontWeight: 500 }}>Study group</dt><dd style={{ margin: 0 }}>{profile.studyGroup}</dd></>
-            )}
-            {profile.currentSemester != null && (
-              <><dt style={{ fontWeight: 500 }}>Current semester</dt><dd style={{ margin: 0 }}>{profile.currentSemester}</dd></>
-            )}
-            {profile.academicStanding && (
-              <>
-                <dt style={{ fontWeight: 500 }}>Academic standing</dt>
-                <dd style={{ margin: 0 }}>
+        {isStudent && (
+          <DetailCard title="Academic information">
+            <dl className="details-list">
+              {profile.studentId && <Row label="Student ID">{profile.studentId}</Row>}
+              {profile.faculty && <Row label="Faculty">{profile.faculty}</Row>}
+              {profile.major && <Row label="Major">{profile.major}</Row>}
+              {profile.gpa != null && <Row label="GPA (0.7 best, 5.0 worst)">{profile.gpa}</Row>}
+              {profile.studyGroup && <Row label="Study group">{profile.studyGroup}</Row>}
+              {profile.currentSemester != null && <Row label="Current semester">{profile.currentSemester}</Row>}
+              {profile.academicStanding && (
+                <Row label="Academic standing">
                   <Badge tone={profile.academicStanding === 'Good Academic Standing' ? 'success' : 'warning'}>
                     {profile.academicStanding}
                   </Badge>
-                </dd>
-              </>
-            )}
-            {profile.enrollmentStatus && (
-              <>
-                <dt style={{ fontWeight: 500 }}>Enrollment</dt>
-                <dd style={{ margin: 0 }}>
+                </Row>
+              )}
+              {profile.enrollmentStatus && (
+                <Row label="Enrollment">
                   <Badge tone={profile.enrollmentStatus === 'active' ? 'success' : 'warning'}>
                     {profile.enrollmentStatus}
                   </Badge>
-                </dd>
-              </>
-            )}
-            {profile.advisor && (
-              <>
-                <dt style={{ fontWeight: 500 }}>Advisor</dt>
-                <dd style={{ margin: 0 }}>{profile.advisor.fullName} ({profile.advisor.email})</dd>
-              </>
-            )}
-            {profile.workflowStatus && (
-              <><dt style={{ fontWeight: 500 }}>Workflow status</dt><dd style={{ margin: 0 }}>{profile.workflowStatus}</dd></>
-            )}
-            {profile.blockingStep && (
-              <><dt style={{ fontWeight: 500 }}>Blocking step</dt><dd style={{ margin: 0 }}>{profile.blockingStep}</dd></>
-            )}
-          </dl>
-        </Card>
-      )}
+                </Row>
+              )}
+            </dl>
+          </DetailCard>
+        )}
 
-      {profile.role === 'Advising Student' && profile.walletBalance != null && (
-        <Card title="Wallet">
-          <dl style={{ display: 'grid', gridTemplateColumns: 'max-content 1fr', gap: '0.5rem 1.5rem', margin: 0 }}>
-            <dt style={{ fontWeight: 500 }}>Balance</dt>
-            <dd style={{ margin: 0, fontSize: '1.25rem', fontWeight: 600 }}>
-              {profile.walletBalance.toLocaleString()} EGP
-            </dd>
-          </dl>
-        </Card>
-      )}
+        {isStudent && (profile.advisor || profile.workflowStatus || profile.blockingStep) && (
+          <DetailCard title="Advisor and workflow">
+            <dl className="details-list">
+              {profile.advisor && (
+                <Row label="Advisor">{profile.advisor.fullName} ({profile.advisor.email})</Row>
+              )}
+              {profile.workflowStatus && (
+                <Row label="Workflow status"><WorkflowBadge status={profile.workflowStatus} /></Row>
+              )}
+              {profile.blockingStep && <Row label="Blocking step">{profile.blockingStep}</Row>}
+            </dl>
+          </DetailCard>
+        )}
+
+        {profile.role === 'Advising Student' && profile.walletBalance != null && (
+          <DetailCard title="Wallet">
+            <dl className="details-list">
+              <Row label="Balance">
+                <span className="text-emphasis">{profile.walletBalance.toLocaleString()} EGP</span>
+              </Row>
+            </dl>
+          </DetailCard>
+        )}
+      </div>
     </>
   );
 }

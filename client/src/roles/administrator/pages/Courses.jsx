@@ -1,6 +1,8 @@
-import { useEffect, useMemo, useState } from 'react';
-import { PageHeader, Card, Button, Field, Table, Alert, Badge } from '../../../ui';
-import api from '../../../api';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useLocation } from 'react-router-dom';
+import { PageHeader, Card, Button, Field, Table, Alert, Badge, ConfirmDialog } from '../../../ui';
+import api, { getErrorMessage } from '../../../api';
+import { useToast } from '../../../feedback/ToastContext';
 import CourseImport from './CourseImport';
 
 // Req 18, 19, 20, 21 - Administrator (create/edit by Member 7; CSV import and delete added)
@@ -11,8 +13,6 @@ const EMPTY = {
   recommendedSemester: '', offeringSeason: 'Winter', prerequisites: '',
 };
 
-const ROW = { alignItems: 'flex-start' };
-const SECTION = { fontSize: '1rem', margin: '0 0 var(--space-2)' };
 const commaList = (value) => value.split(',').map((item) => item.trim()).filter(Boolean);
 const displayList = (items) => (items?.length ? items.join(', ') : '—');
 const courseLabel = (course) => `${course.code} — ${course.name}`;
@@ -36,19 +36,20 @@ export default function Courses() {
   const [courses, setCourses] = useState([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
-  const [notice, setNotice] = useState('');
-  const [actionError, setActionError] = useState('');
+  const toast = useToast();
 
   // editing: null = closed, 'new' = creating, otherwise the course being updated.
   const [editing, setEditing] = useState(null);
   const [form, setForm] = useState(EMPTY);
   const [fieldErrors, setFieldErrors] = useState({});
-  const [formError, setFormError] = useState('');
   const [saving, setSaving] = useState(false);
 
   // CSV import and delete
-  const [importing, setImporting] = useState(false);
+  // The old /courses/import URL redirects here with the import panel open.
+  const location = useLocation();
+  const [importing, setImporting] = useState(Boolean(location.state?.openImport));
   const [deletingId, setDeletingId] = useState(null);
+  const [pendingDelete, setPendingDelete] = useState(null); // course waiting for confirmation in the dialog
 
   const loadCourses = async () => {
     setLoadError('');
@@ -67,21 +68,17 @@ export default function Courses() {
   const existingCodes = useMemo(() => new Set(courses.map((c) => c.code)), [courses]);
 
   const openForm = (course) => {
-    setNotice('');
-    setActionError('');
     setImporting(false);
     setFieldErrors({});
-    setFormError('');
     setForm(course === 'new' ? { ...EMPTY } : formFromCourse(course));
     setEditing(course);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const closeForm = () => setEditing(null);
+  const closeDeleteDialog = useCallback(() => setPendingDelete(null), []);
 
   const openImport = () => {
-    setNotice('');
-    setActionError('');
     setImporting(true);
   };
 
@@ -94,7 +91,6 @@ export default function Courses() {
   const onSubmit = async (event) => {
     event.preventDefault();
     setSaving(true);
-    setFormError('');
     setFieldErrors({});
 
     const body = {
@@ -110,12 +106,12 @@ export default function Courses() {
       const { data } = isNew
         ? await api.post('/courses', body)
         : await api.put(`/courses/${editing._id}`, body);
-      setNotice(`${courseLabel(data)} was ${isNew ? 'created' : 'updated'}.`);
+      toast.success(`Course '${courseLabel(data)}' ${isNew ? 'created' : 'updated'}`);
       setEditing(null);
       await loadCourses();
     } catch (err) {
       setFieldErrors(err.response?.data?.errors || {});
-      setFormError(err.response?.data?.message || 'Could not save the course');
+      toast.error(getErrorMessage(err, 'Could not save the course'));
     } finally {
       setSaving(false);
     }
@@ -127,25 +123,26 @@ export default function Courses() {
       const { data } = await api.post('/courses/import', { csv });
       await loadCourses();
       setImporting(false);
-      setNotice(`Import complete: ${data.created} created, ${data.updated} updated.`);
+      toast.success(`Courses imported: ${data.created} created, ${data.updated} updated`);
     } catch (err) {
-      throw new Error(err.response?.data?.message || 'Could not import the courses. Nothing was saved.');
+      const message = getErrorMessage(err, 'Could not import the courses. Nothing was saved.');
+      toast.error(message);
+      throw new Error(message);
     }
   };
 
-  const handleDelete = async (course) => {
-    if (!window.confirm(`Delete ${courseLabel(course)}? This cannot be undone.`)) return;
-    setNotice('');
-    setActionError('');
+  const handleDelete = async () => {
+    const course = pendingDelete;
     setDeletingId(course._id);
     try {
       await api.delete(`/courses/${course._id}`);
       await loadCourses();
-      setNotice(`${course.code} was deleted.`);
+      toast.success(`Course '${course.code}' deleted`);
     } catch (err) {
-      setActionError(err.response?.data?.message || 'Could not delete the course');
+      toast.error(getErrorMessage(err, 'Could not delete the course'));
     } finally {
       setDeletingId(null);
+      setPendingDelete(null);
     }
   };
 
@@ -179,10 +176,10 @@ export default function Courses() {
     {
       key: 'actions', header: '',
       render: (course) => (
-        <div className="toolbar" style={{ marginBottom: 0 }}>
+        <div className="toolbar is-flush">
           <Button variant="secondary" onClick={() => openForm(course)} disabled={saving || deletingId === course._id}
                   aria-label={`Edit ${courseLabel(course)}`}>Edit</Button>
-          <Button variant="danger" onClick={() => handleDelete(course)} disabled={saving || deletingId === course._id}
+          <Button variant="danger" onClick={() => setPendingDelete(course)} disabled={saving || deletingId === course._id}
                   aria-label={`Delete ${courseLabel(course)}`}>
             {deletingId === course._id ? 'Deleting…' : 'Delete'}
           </Button>
@@ -204,8 +201,6 @@ export default function Courses() {
         )}
       />
 
-      {notice && <Alert kind="success">{notice}</Alert>}
-      {actionError && <Alert kind="error">{actionError}</Alert>}
 
       {importing && (
         <CourseImport
@@ -218,10 +213,9 @@ export default function Courses() {
       {editing && (
         <Card title={editing === 'new' ? 'Create course' : `Update ${courseLabel(editing)}`}>
           <form onSubmit={onSubmit} noValidate>
-            {formError && <Alert kind="error">{formError}</Alert>}
 
-            <h3 style={SECTION}>Course identity</h3>
-            <div className="toolbar" style={ROW}>
+            <h3 className="section-title">Course identity</h3>
+            <div className="toolbar align-start">
               {field('code', 'Course code', 'text', 'Example: CSEN 704', true)}
               {field('name', 'Course name', 'text', undefined, true)}
               {field('faculty', 'Faculty', 'text', undefined, true)}
@@ -233,16 +227,16 @@ export default function Courses() {
               </Field>
             </div>
 
-            <h3 style={SECTION}>Hours</h3>
-            <div className="toolbar" style={ROW}>
+            <h3 className="section-title">Hours</h3>
+            <div className="toolbar align-start">
               {field('creditHours', 'Credit hours', 'number', undefined, true, { min: '0', step: '0.5' })}
               {field('lectureHours', 'Lecture hours', 'number', undefined, false, { min: '0', step: '0.5' })}
               {field('tutorialHours', 'Tutorial hours', 'number', undefined, false, { min: '0', step: '0.5' })}
               {field('labHours', 'Lab hours', 'number', undefined, false, { min: '0', step: '0.5' })}
             </div>
 
-            <h3 style={SECTION}>Curriculum placement</h3>
-            <div className="toolbar" style={ROW}>
+            <h3 className="section-title">Curriculum placement</h3>
+            <div className="toolbar align-start">
               <Field as="select" name="majors" label="Majors" value={form.majors}
                      onChange={onChange} error={fieldErrors.majors}>
                 <option value="">Not specified</option>
@@ -274,6 +268,17 @@ export default function Courses() {
         <Table columns={columns} rows={courses}
                empty="No courses yet. Use “New course” to create the first one, or import a CSV file." />
       )}
+
+      <ConfirmDialog
+        open={Boolean(pendingDelete)}
+        title="Delete course?"
+        message={pendingDelete && `Delete ${courseLabel(pendingDelete)}? This cannot be undone.`}
+        confirmLabel="Delete"
+        busyLabel="Deleting…"
+        busy={Boolean(deletingId)}
+        onConfirm={handleDelete}
+        onCancel={closeDeleteDialog}
+      />
     </>
   );
 }

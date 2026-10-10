@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Alert, Badge, Button, Card, Field, PageHeader, Table } from '../../../ui';
 import api from '../../../api';
 
@@ -20,7 +20,6 @@ const emptyFilterOptions = {
 };
 
 const DETAILS_PATH = '/advisor/students';
-const noWrap = { whiteSpace: 'nowrap' };
 
 function displayValue(value, fallback = 'Not provided') {
   return value || fallback;
@@ -52,7 +51,7 @@ const columns = [
       </>
     ),
   },
-  { key: 'studentId', header: 'Student ID', render: (student) => <span style={noWrap}>{displayValue(student.studentId)}</span> },
+  { key: 'studentId', header: 'Student ID', render: (student) => <span className="nowrap">{displayValue(student.studentId)}</span> },
   {
     key: 'advisor',
     header: 'Assigned advisor',
@@ -68,15 +67,18 @@ const columns = [
     render: (student) => <Badge>{displayValue(student.workflowStatus)}</Badge>,
   },
   { key: 'blockingStep', header: 'Blocking step', render: (student) => displayValue(student.blockingStep, 'None') },
-  { key: 'updatedAt', header: 'Last updated', render: (student) => <span style={noWrap}>{formatDate(student.updatedAt)}</span> },
+  { key: 'updatedAt', header: 'Last updated', render: (student) => <span className="nowrap">{formatDate(student.updatedAt)}</span> },
 ];
 
 export default function AdvisingStudentList() {
   const navigate = useNavigate();
   const [draftSearch, setDraftSearch] = useState('');
   const [search, setSearch] = useState('');
-  const [draftFilters, setDraftFilters] = useState(emptyFilters);
-  const [filters, setFilters] = useState(emptyFilters);
+  // ?advisor=mine (the home page shortcut) opens the list on "My assigned students".
+  const [searchParams] = useSearchParams();
+  const initialFilters = searchParams.get('advisor') === 'mine' ? { ...emptyFilters, advisor: 'mine' } : emptyFilters;
+  const [draftFilters, setDraftFilters] = useState(initialFilters);
+  const [filters, setFilters] = useState(initialFilters);
   const [students, setStudents] = useState([]);
   const [filterOptions, setFilterOptions] = useState(emptyFilterOptions);
   const [loading, setLoading] = useState(true);

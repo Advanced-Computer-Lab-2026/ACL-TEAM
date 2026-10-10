@@ -1,12 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Card, Button, Field, Table, Alert, Badge, EmptyState } from '../../../ui';
 import WeeklySchedule from '../../shared/components/WeeklySchedule';
-import api from '../../../api';
+import api, { getErrorMessage } from '../../../api';
+import { useToast } from '../../../feedback/ToastContext';
 
 // Req 28, 29 - Coordinator: the create / edit form for one standard schedule template.
 const TYPES = ['Lecture', 'Tutorial', 'Lab'];
-const ROW = { alignItems: 'flex-start' };
-const SECTION = { fontSize: '1rem', margin: 'var(--space-3) 0 var(--space-2)' };
 
 const termLabel = (t) => `${t.name} ${t.academicYear}`;
 const toMinutes = (time) => {
@@ -46,7 +45,8 @@ export default function TemplateForm({ template, terms, onSaved, onCancel }) {
   const [order, setOrder] = useState((template?.courses || []).map((c) => String(c.offering)));
   const [selections, setSelections] = useState({});
   const [addOffering, setAddOffering] = useState('');
-  const [errors, setErrors] = useState([]);
+  const [errors, setErrors] = useState([]); // validation problems listed with the form
+  const toast = useToast();
   const [saving, setSaving] = useState(false);
 
   const offeringsById = useMemo(() => new Map(offerings.map((o) => [String(o._id), o])), [offerings]);
@@ -160,10 +160,10 @@ export default function TemplateForm({ template, terms, onSaved, onCancel }) {
       const { data } = isEdit
         ? await api.put(`/standard-schedule-groups/templates/${template._id}`, payload)
         : await api.post('/standard-schedule-groups/templates', payload);
-      onSaved(data.template, data.message);
+      onSaved(data.template, `Schedule template '${data.template.name}' ${isEdit ? 'updated' : 'created'}`);
     } catch (err) {
-      const body = err.response?.data;
-      setErrors(body?.errors?.length ? body.errors : [body?.message || 'Could not save the template']);
+      setErrors(err.response?.data?.errors || []);
+      toast.error(getErrorMessage(err, 'Could not save the template'));
     } finally {
       setSaving(false);
     }
@@ -212,7 +212,7 @@ export default function TemplateForm({ template, terms, onSaved, onCancel }) {
   return (
     <form onSubmit={submit} noValidate>
       <Card title={isEdit ? `Edit ${template.name}` : 'New schedule template'}>
-        <div className="toolbar" style={ROW}>
+        <div className="toolbar align-start">
           <Field label="Academic term" as="select" name="term" value={header.term} onChange={changeHeader}>
             {terms.map((t) => <option key={t._id} value={t._id}>{termLabel(t)}</option>)}
           </Field>
@@ -229,14 +229,14 @@ export default function TemplateForm({ template, terms, onSaved, onCancel }) {
           </Field>
         </div>
 
-        <h3 style={SECTION}>Courses</h3>
+        <h3 className="section-title">Courses</h3>
         {offeringsError && <Alert kind="error">{offeringsError}</Alert>}
         {missing.length > 0 && (
           <Alert kind="warning">
             {missing.length} saved course(s) are no longer published in this term. Remove them or re-publish the offering before saving.
           </Alert>
         )}
-        <div className="toolbar" style={ROW}>
+        <div className="toolbar align-start">
           <Field label="Add a published course offering" as="select" name="addOffering" value={addOffering}
                  onChange={(e) => setAddOffering(e.target.value)} disabled={loadingOfferings || !available.length}
                  hint={loadingOfferings ? 'Loading offerings…' : (!offerings.length ? 'No published offerings in this term yet' : undefined)}>
@@ -259,12 +259,12 @@ export default function TemplateForm({ template, terms, onSaved, onCancel }) {
         {errors.length > 0 && (
           <Alert kind="error">
             {errors.length === 1 ? errors[0] : (
-              <ul style={{ margin: 0, paddingLeft: 'var(--space-3)' }}>{errors.map((m) => <li key={m}>{m}</li>)}</ul>
+              <ul className="list-compact">{errors.map((m) => <li key={m}>{m}</li>)}</ul>
             )}
           </Alert>
         )}
 
-        <div className="confirm-dialog-actions" style={{ marginTop: 'var(--space-3)' }}>
+        <div className="confirm-dialog-actions mt-3">
           <Button variant="secondary" onClick={onCancel} disabled={saving}>Cancel</Button>
           <Button type="submit" disabled={saving}>{saving ? 'Saving…' : (isEdit ? 'Save changes' : 'Create template')}</Button>
         </div>

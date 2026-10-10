@@ -15,6 +15,18 @@ exports.list = async (req, res) => {
   }
 };
 
+// GET /api/notifications/unread-count – how many of the authenticated user's
+// notifications are unread. Cheap enough for the header badge to poll.
+exports.unreadCount = async (req, res) => {
+  try {
+    const count = await Notification.countDocuments({ user: req.user._id, read: false });
+    return res.json({ count });
+  } catch (err) {
+    console.error('Count unread notifications failed:', err.message);
+    return res.status(500).json({ message: 'Could not load notifications' });
+  }
+};
+
 // PATCH /api/notifications/:id/read – mark a single notification as read.
 exports.markRead = async (req, res) => {
   try {

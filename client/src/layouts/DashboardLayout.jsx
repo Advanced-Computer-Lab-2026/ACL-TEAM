@@ -1,12 +1,26 @@
 import { useRef, useState } from 'react';
-import { NavLink, useNavigate } from 'react-router-dom';
+import { Link, NavLink, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { MenuIcon } from '../ui';
+import { ROLE_PATHS } from '../roles/roleConfig';
+import { NotificationsProvider } from '../notifications/NotificationsContext';
+import NotificationBell from '../notifications/NotificationBell';
 import '../ui/theme.css';
 
-// Every role uses this same layout, so the whole site looks the same.
+// Every authenticated page uses this same layout (sidebar, header, content), so the whole site looks the same.
 // nav: [{ to: '/advisor/students', label: 'Students', end?: true }]
-export default function DashboardLayout({ roleLabel, nav, children }) {
+// Notifications live as long as the signed-in shell: they start after login and are torn
+// down (timers, requests, listeners) on logout. Keyed by user so a new login starts fresh.
+export default function DashboardLayout(props) {
+  const { user } = useAuth();
+  return (
+    <NotificationsProvider key={user?.id}>
+      <DashboardShell {...props} />
+    </NotificationsProvider>
+  );
+}
+
+function DashboardShell({ roleLabel, nav, children }) {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
   const [isLogoutDialogOpen, setIsLogoutDialogOpen] = useState(false);
@@ -36,6 +50,8 @@ export default function DashboardLayout({ roleLabel, nav, children }) {
   };
 
   const dismissLogoutDialog = () => setIsLogoutDialogOpen(false);
+
+  const home = ROLE_PATHS[user?.role] || '';
 
   return (
     <div className={`app-shell${isSidebarOpen ? '' : ' sidebar-collapsed'}`}>
@@ -124,7 +140,19 @@ export default function DashboardLayout({ roleLabel, nav, children }) {
           </button>}
         </div>
       </aside>
-      <main className="content">{children}</main>
+      <div className="content">
+        <header className="app-header">
+          <span className="app-header-role">{roleLabel}</span>
+          <div className="app-header-actions">
+            <NotificationBell allNotificationsPath={`${home}/notifications`} />
+            <Link className="app-header-user" to={`${home}/profile`} title="View your profile">
+              <MenuIcon name="profile" />
+              <span>{user?.fullName}</span>
+            </Link>
+          </div>
+        </header>
+        <main>{children}</main>
+      </div>
       {isLogoutDialogOpen && (
         <div className="dialog-backdrop" onMouseDown={(event) => {
           if (event.target === event.currentTarget) dismissLogoutDialog();

@@ -58,7 +58,7 @@ export default function Wallet() {
       key: 'amount',
       header: 'Amount',
       render: (r) => (
-        <span style={{ fontWeight: 500, color: r.type === 'refund' ? 'var(--color-success)' : 'var(--color-danger)' }}>
+        <span className={r.type === 'refund' ? 'amount-credit' : 'amount-debit'}>
           {r.type === 'refund' ? '+' : '−'}{r.amount.toLocaleString()} EGP
         </span>
       ),
@@ -80,7 +80,7 @@ export default function Wallet() {
       <PageHeader title="Wallet" subtitle="View your balance and transaction history" />
 
       <Card title="Current balance">
-        <p style={{ fontSize: '2rem', fontWeight: 700, margin: 0, color: 'var(--color-primary)' }}>
+        <p className="stat-value is-primary">
           {balance != null ? `${balance.toLocaleString()} EGP` : '—'}
         </p>
       </Card>
@@ -92,7 +92,7 @@ export default function Wallet() {
           empty="No transactions yet."
         />
         {totalPages > 1 && (
-          <div style={{ display: 'flex', justifyContent: 'center', gap: '0.5rem', marginTop: '1rem' }}>
+          <div className="pager">
             <Button
               variant="secondary"
               disabled={page <= 1 || loading}
@@ -100,7 +100,7 @@ export default function Wallet() {
             >
               ← Previous
             </Button>
-            <span style={{ display: 'flex', alignItems: 'center', fontSize: '0.875rem', color: 'var(--color-muted)' }}>
+            <span className="text-small text-muted">
               Page {page} of {totalPages}
             </span>
             <Button

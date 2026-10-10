@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Card, Button, Field, Table, Alert, Badge, EmptyState } from '../../../ui';
-import api from '../../../api';
+import api, { getErrorMessage } from '../../../api';
+import { useToast } from '../../../feedback/ToastContext';
 
 // Reqs 25, 26, 27 - Administrator (Member 6): update, delete, publish and unpublish
 // course offerings and their lecture / tutorial / lab slots.
@@ -8,20 +9,20 @@ import api from '../../../api';
 
 const DAYS = ['Saturday', 'Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday'];
 const TYPES = ['Lecture', 'Tutorial', 'Lab'];
-const ROW = { alignItems: 'flex-start' };
-const SECTION = { fontSize: '1rem', margin: 'var(--space-4) 0 var(--space-2)' };
 
 const groupsLabel = (groups) => groups.map((g) => `${g.major} ${g.semester}`).join(', ') || '—';
-const errorOf = (err, fallback) => err.response?.data?.message || fallback;
+const errorOf = getErrorMessage;
+// Failed saves: the message goes to a toast; field errors and timetable clashes stay with the form.
+const formProblem = (err) => ({ errors: err.response?.data?.errors, clashes: err.response?.data?.clashes });
 
 // Shows the clash list returned with a 409 timetable conflict
 function Problem({ error }) {
-  if (!error) return null;
+  if (!error?.clashes?.length) return null;
   return (
     <Alert kind="error">
-      {error.message}
+      Timetable clashes:
       {error.clashes?.length > 0 && (
-        <ul style={{ margin: 'var(--space-2) 0 0' }}>{error.clashes.map((c) => <li key={c}>{c}</li>)}</ul>
+        <ul className="mt-2 mb-0">{error.clashes.map((c) => <li key={c}>{c}</li>)}</ul>
       )}
     </Alert>
   );
@@ -31,8 +32,8 @@ function Problem({ error }) {
 function Confirm({ text, confirmLabel, onConfirm, onCancel, busy }) {
   return (
     <Alert kind="warning">
-      <p style={{ marginTop: 0 }}>{text}</p>
-      <div className="toolbar" style={{ marginBottom: 0 }}>
+      <p className="mt-0">{text}</p>
+      <div className="toolbar is-flush">
         <Button variant="danger" onClick={onConfirm} disabled={busy}>{busy ? 'Working…' : confirmLabel}</Button>
         <Button variant="secondary" onClick={onCancel} disabled={busy}>Cancel</Button>
       </div>
@@ -42,6 +43,7 @@ function Confirm({ text, confirmLabel, onConfirm, onCancel, busy }) {
 
 // Req 25: instructors and eligible major/semester groups of one offering
 function OfferingDetailsForm({ offering, onSaved, onStart }) {
+  const toast = useToast();
   const [instructors, setInstructors] = useState(offering.instructors.join(', '));
   const [groups, setGroups] = useState(offering.eligibleGroups.map((g) => ({ ...g })));
   const [error, setError] = useState(null);
@@ -59,9 +61,10 @@ function OfferingDetailsForm({ offering, onSaved, onStart }) {
         instructors: instructors.split(','),
         eligibleGroups: groups.map((g) => ({ major: g.major, semester: Number(g.semester) })),
       });
-      onSaved(data, 'Offering details saved.');
+      onSaved(data, `Offering '${offering.course.code}' updated`);
     } catch (err) {
-      setError(err.response?.data || { message: 'Could not save the offering' });
+      setError(formProblem(err));
+      toast.error(errorOf(err, 'Could not save the offering'));
     } finally {
       setSaving(false);
     }
@@ -71,11 +74,11 @@ function OfferingDetailsForm({ offering, onSaved, onStart }) {
     <form onSubmit={save}>
       <Problem error={error} />
       <Field name="instructors" label="Instructors" value={instructors} onChange={(e) => setInstructors(e.target.value)}
-             hint="Separate names with commas" error={error?.errors?.instructors} style={{ width: '28rem', maxWidth: '100%' }} />
+             hint="Separate names with commas" error={error?.errors?.instructors} className="input-lg" />
 
-      <p style={{ fontWeight: 500, margin: '0 0 var(--space-1)' }}>Eligible major / semester groups</p>
+      <p className="field-label">Eligible major / semester groups</p>
       {groups.map((g, i) => (
-        <div className="toolbar" key={i} style={{ marginBottom: 'var(--space-2)' }}>
+        <div className="toolbar mb-2" key={i}>
           <Field as="select" name={`major-${i}`} label="Major" value={g.major} onChange={(e) => setGroup(i, 'major', e.target.value)}>
             <option value="CS">CS</option>
             <option value="DMET">DMET</option>
@@ -115,9 +118,10 @@ function SlotForm({ offering, slot, onSaved, onCancel }) {
       const { data } = await api.patch(`/offerings/${offering._id}/slots/${slot._id}`, {
         ...values, groupNumber: Number(values.groupNumber), maxCapacity: Number(values.maxCapacity),
       });
-      onSaved(data, `${values.type} group ${values.groupNumber} saved.`);
+      onSaved(data, `${values.type} group ${values.groupNumber} of '${offering.course.code}' updated`);
     } catch (err) {
-      setError(err.response?.data || { message: 'Could not save the slot' });
+      setError(formProblem(err));
+      toast.error(errorOf(err, 'Could not save the slot'));
     } finally {
       setSaving(false);
     }
@@ -127,7 +131,7 @@ function SlotForm({ offering, slot, onSaved, onCancel }) {
     <Card title={`Edit ${slot.type} group ${slot.groupNumber}`}>
       <form onSubmit={save}>
         <Problem error={error} />
-        <div className="toolbar" style={ROW}>
+        <div className="toolbar align-start">
           <Field as="select" name="type" label="Type" value={values.type} onChange={onChange} error={fe.type}>
             {TYPES.map((t) => <option key={t}>{t}</option>)}
           </Field>
@@ -137,7 +141,7 @@ function SlotForm({ offering, slot, onSaved, onCancel }) {
             {DAYS.map((d) => <option key={d}>{d}</option>)}
           </Field>
         </div>
-        <div className="toolbar" style={ROW}>
+        <div className="toolbar align-start">
           <Field name="startTime" label="Start" type="time" value={values.startTime} onChange={onChange} error={fe.startTime} />
           <Field name="endTime" label="End" type="time" value={values.endTime} onChange={onChange} error={fe.endTime} />
           <Field name="room" label="Room" value={values.room} onChange={onChange} error={fe.room} />
@@ -156,10 +160,10 @@ function SlotForm({ offering, slot, onSaved, onCancel }) {
 
 // Everything the Administrator can change on one offering
 function OfferingPanel({ offering, onChanged, onDeleted, onClose, onClearMessages }) {
+  const toast = useToast();
   const [editingSlot, setEditingSlot] = useState(null);
   const [confirm, setConfirm] = useState(null); // { kind: 'slot' | 'offering' | 'unpublish', slot? }
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
   const code = offering.course.code;
 
   const saved = (data, message) => {
@@ -168,16 +172,15 @@ function OfferingPanel({ offering, onChanged, onDeleted, onClose, onClearMessage
   };
 
   // Starting something new hides the previous success message
-  const start = (next) => { onClearMessages(); setError(''); next(); };
+  const start = (next) => { onClearMessages(); next(); };
 
   const run = async (action) => {
     setBusy(true);
-    setError('');
     try {
       await action();
       setConfirm(null);
     } catch (err) {
-      setError(errorOf(err, 'Something went wrong'));
+      toast.error(errorOf(err, `Could not update the ${code} offering`));
       setConfirm(null);
     } finally {
       setBusy(false);
@@ -186,16 +189,16 @@ function OfferingPanel({ offering, onChanged, onDeleted, onClose, onClearMessage
 
   const deleteSlot = (slot) => run(async () => {
     const { data } = await api.delete(`/offerings/${offering._id}/slots/${slot._id}`);
-    onChanged(data, `${slot.type} group ${slot.groupNumber} deleted.`);
+    onChanged(data, `${slot.type} group ${slot.groupNumber} of '${code}' deleted`);
   });
   const deleteOffering = () => run(async () => {
     const { data } = await api.delete(`/offerings/${offering._id}`);
-    onDeleted(data.message);
+    onDeleted(`Offering '${code}' deleted`);
   });
   const setPublished = (published) => run(async () => {
     const { data } = await api.patch('/offerings/publication', { ids: [offering._id], published });
     if (data.skipped.length) throw { response: { data: { message: `${code} ${data.skipped[0].reason}.` } } };
-    onChanged({ ...offering, published }, data.message + '.');
+    onChanged({ ...offering, published }, `Offering '${code}' ${published ? 'published' : 'unpublished'}`);
   });
 
   const slotColumns = [
@@ -209,7 +212,7 @@ function OfferingPanel({ offering, onChanged, onDeleted, onClose, onClearMessage
     {
       key: 'actions', header: '',
       render: (s) => (
-        <div className="toolbar" style={{ marginBottom: 0, flexWrap: 'nowrap' }}>
+        <div className="toolbar is-flush no-wrap">
           <Button variant="secondary" onClick={() => start(() => { setConfirm(null); setEditingSlot(s); })}
                   aria-label={`Edit ${s.type} group ${s.groupNumber}`}>Edit</Button>
           <Button variant="secondary" onClick={() => start(() => { setEditingSlot(null); setConfirm({ kind: 'slot', slot: s }); })}
@@ -221,7 +224,7 @@ function OfferingPanel({ offering, onChanged, onDeleted, onClose, onClearMessage
 
   return (
     <Card title={`${code} – ${offering.course.name}`}>
-      <div className="toolbar" style={{ alignItems: 'center' }}>
+      <div className="toolbar align-center">
         <Badge tone={offering.published ? 'success' : 'warning'}>{offering.published ? 'Published' : 'Draft (unpublished)'}</Badge>
         {offering.published
           ? <Button variant="secondary" onClick={() => start(() => setConfirm({ kind: 'unpublish' }))} disabled={busy}>Unpublish</Button>
@@ -230,7 +233,6 @@ function OfferingPanel({ offering, onChanged, onDeleted, onClose, onClearMessage
         <Button variant="secondary" onClick={onClose}>Back to all offerings</Button>
       </div>
 
-      {error && <Alert kind="error">{error}</Alert>}
       {confirm?.kind === 'offering' && (
         <Confirm text={`Delete the ${code} offering and all of its slots? This cannot be undone. It is refused if students are assigned.`}
                  confirmLabel="Yes, delete offering" onConfirm={deleteOffering} onCancel={() => setConfirm(null)} busy={busy} />
@@ -240,17 +242,17 @@ function OfferingPanel({ offering, onChanged, onDeleted, onClose, onClearMessage
                  confirmLabel="Yes, unpublish" onConfirm={() => setPublished(false)} onCancel={() => setConfirm(null)} busy={busy} />
       )}
 
-      <h3 style={SECTION}>Details</h3>
+      <h3 className="section-title">Details</h3>
       <OfferingDetailsForm key={offering.updatedAt} offering={offering} onSaved={saved} onStart={onClearMessages} />
 
-      <h3 style={SECTION}>Lecture, tutorial and lab slots</h3>
+      <h3 className="section-title">Lecture, tutorial and lab slots</h3>
       {confirm?.kind === 'slot' && (
         <Confirm text={`Delete ${confirm.slot.type} group ${confirm.slot.groupNumber}? It is refused if students are assigned to it.`}
                  confirmLabel="Yes, delete slot" onConfirm={() => deleteSlot(confirm.slot)} onCancel={() => setConfirm(null)} busy={busy} />
       )}
       <Table columns={slotColumns} rows={offering.slots} empty="This offering has no slots yet." />
       {editingSlot && (
-        <div style={{ marginTop: 'var(--space-3)' }}>
+        <div className="mt-3">
           <SlotForm key={editingSlot._id} offering={offering} slot={editingSlot} onSaved={saved} onCancel={() => setEditingSlot(null)} />
         </div>
       )}
@@ -259,13 +261,13 @@ function OfferingPanel({ offering, onChanged, onDeleted, onClose, onClearMessage
 }
 
 export default function OfferingManagement({ initialTermId = '' }) {
+  const toast = useToast();
   const [terms, setTerms] = useState([]);
   const [termId, setTermId] = useState(initialTermId);
   const [offerings, setOfferings] = useState([]);
   const [selected, setSelected] = useState([]); // ids ticked for bulk publish
   const [openId, setOpenId] = useState(null);
   const [loading, setLoading] = useState(false);
-  const [notice, setNotice] = useState('');
   const [problems, setProblems] = useState([]);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -305,19 +307,19 @@ export default function OfferingManagement({ initialTermId = '' }) {
     load(termId);
   }, [termId]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const clearMessages = () => { setNotice(''); setProblems([]); setError(''); };
+  const clearMessages = () => { setProblems([]); setError(''); };
 
   const publish = async (ids, published) => {
     clearMessages();
     setBusy(true);
     try {
       const { data } = await api.patch('/offerings/publication', { ids, published });
-      setNotice(data.message + '.');
+      toast.success(data.message);
       setProblems(data.skipped.map((s) => `${s.code} was not ${published ? 'published' : 'unpublished'}: it ${s.reason}.`));
       setSelected([]);
       await load();
     } catch (err) {
-      setError(errorOf(err, 'Could not change the publication status'));
+      toast.error(errorOf(err, 'Could not change the publication status'));
     } finally {
       setBusy(false);
     }
@@ -357,19 +359,18 @@ export default function OfferingManagement({ initialTermId = '' }) {
   return (
     <>
       <Card title="Manage offerings">
-        <div className="toolbar" style={ROW}>
+        <div className="toolbar align-start">
           <Field as="select" name="term" label="Academic term" value={termId} onChange={(e) => { clearMessages(); setTermId(e.target.value); }}>
             {terms.length === 0 && <option value="">No terms yet</option>}
             {terms.map((t) => <option key={t._id} value={t._id}>{t.name} {t.academicYear}</option>)}
           </Field>
         </div>
-        <p className="field-hint" style={{ marginBottom: 'var(--space-3)' }}>
+        <p className="field-hint mb-3">
           Only published offerings can be used for scheduling. Offerings with students assigned cannot be deleted or unpublished.
         </p>
 
-        {notice && <Alert kind="success">{notice}</Alert>}
         {problems.length > 0 && (
-          <Alert kind="warning"><ul style={{ margin: 0 }}>{problems.map((p) => <li key={p}>{p}</li>)}</ul></Alert>
+          <Alert kind="warning"><ul className="m-0">{problems.map((p) => <li key={p}>{p}</li>)}</ul></Alert>
         )}
         {error && <Alert kind="error">{error}</Alert>}
 
@@ -380,7 +381,7 @@ export default function OfferingManagement({ initialTermId = '' }) {
         ) : (
           <>
             <Table columns={columns} rows={offerings} />
-            <div className="toolbar" style={{ marginTop: 'var(--space-3)', marginBottom: 0 }}>
+            <div className="toolbar mt-3 is-flush">
               <Button onClick={() => publish(selected, true)} disabled={busy || !selected.length}>
                 Publish selected ({selected.length})
               </Button>
@@ -399,10 +400,10 @@ export default function OfferingManagement({ initialTermId = '' }) {
           onClose={() => setOpenId(null)}
           onClearMessages={clearMessages}
           onChanged={(data, message) => {
-            setNotice(message);
+            toast.success(message);
             setOfferings((list) => list.map((o) => (o._id === data._id ? data : o)));
           }}
-          onDeleted={(message) => { setOpenId(null); setNotice(message + '.'); load(); }}
+          onDeleted={(message) => { setOpenId(null); toast.success(message); load(); }}
         />
       )}
     </>

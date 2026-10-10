@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { COLUMNS, TEMPLATE_CSV, validateCourseCsv } from './courseCsv';
+import { COLUMNS, TEMPLATE_CSV, validateCourseCsv } from './CourseCsv';
 
 // CSV import panel shown inside the course catalogue.
 // onImport(csvText) must resolve when saved, or throw an Error with a message to show.
