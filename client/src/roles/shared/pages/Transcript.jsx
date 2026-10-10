@@ -5,14 +5,14 @@ import { useAuth } from '../../../context/AuthContext';
 import api from '../../../api';
 
 const errMsg = (err, fallback) => err.response?.data?.message || fallback;
-const resultLabels = { passed: 'Passed', failed: 'Failed', unattended: 'Unattended' };
+const resultLabels = { passed: 'Passed', failed: 'Failed', unattended: 'Unattended', in_progress: 'In progress' };
 const columns = [
   { key: 'code', header: 'Course' },
   { key: 'name', header: 'Course name' },
   { key: 'creditHours', header: 'Credit hours' },
   { key: 'result', header: 'Result', render: (course) => resultLabels[course.result] || 'Not recorded' },
-  { key: 'grade', header: 'Grade', render: (course) => course.grade || 'Not recorded' },
-  { key: 'numericGrade', header: 'Numeric grade', render: (course) => course.numericGrade?.toFixed(1) ?? 'Not recorded' },
+  { key: 'grade', header: 'Grade', render: (course) => course.result === 'in_progress' ? 'Pending' : course.grade || 'Not recorded' },
+  { key: 'numericGrade', header: 'Numeric grade', render: (course) => course.result === 'in_progress' ? 'Pending' : course.numericGrade?.toFixed(1) ?? 'Not recorded' },
   { key: 'firstMakeupGrade', header: 'First makeup', render: (course) => course.firstMakeupGrade || '—' },
   { key: 'secondMakeupGrade', header: 'Second makeup', render: (course) => course.secondMakeupGrade || '—' },
 ];
@@ -54,7 +54,7 @@ export default function Transcript() {
         setStudent(data.student);
         setYears(data.years);
         if (data.years.length) setYear(data.years[0]);
-        else setError('This student has no results yet.');
+        else setError('This student has no recorded courses yet.');
       } catch (err) {
         if (cancelled) return;
         setStudent(null);
@@ -163,7 +163,7 @@ export default function Transcript() {
 
       {transcript?.terms.map((term) => (
         <Card key={term.id} title={term.name}>
-          <Table columns={columns} rows={term.courses} empty="No results for this term." />
+          <Table columns={columns} rows={term.courses} empty="No courses for this term." />
         </Card>
       ))}
 

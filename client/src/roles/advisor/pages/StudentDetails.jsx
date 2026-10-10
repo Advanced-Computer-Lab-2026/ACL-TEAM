@@ -117,7 +117,7 @@ export default function StudentDetails() {
 
         <Card title="Academic record">
           <dl className="details-list">
-            <Row label="GPA">{show(student.gpa)}</Row>
+            <Row label="GPA">{show(student.gpa?.toFixed(1))}</Row>
             <Row label="Academic standing">
               {student.academicStanding
                 ? <Badge tone={standingTone(student.academicStanding)}>{student.academicStanding}</Badge>

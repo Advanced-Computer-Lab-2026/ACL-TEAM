@@ -6,6 +6,8 @@
     "start": "node src/index.js",
     "dev": "node --watch src/index.js",
     "seed": "node src/seed.js",
+    "seed:preview": "node src/seed.js --preview",
+    "seed:student-history": "node scripts/seedStudentAcademicHistory.js",
     "seed:history-fixture": "node scripts/seedAcademicHistoryFixture.js",
     "migrate:gpa": "node scripts/migrateGermanGpa.js",
     "recalculate:gpa": "node scripts/migrateGermanGpa.js --recalculate",

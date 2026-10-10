@@ -12,8 +12,11 @@ const c = (code, name, l, t, lab, sem, majors, prereqs = [], type = 'core') => (
   totalHours: l + t + lab,
   creditHours: l + t + lab, // ASSUMPTION: credit hours = total contact hours
   type, faculty: 'MET', majors,
-  recommendedSemester: sem,
-  offeringSeason: seasonOf(sem),
+  recommendedSemester: typeof sem === 'number' ? sem : Math.min(...Object.values(sem)),
+  recommendedSemesterByMajor: typeof sem === 'number' ? undefined : sem,
+  offeringSeason: typeof sem === 'number'
+    ? seasonOf(sem)
+    : [...new Set(Object.values(sem).flatMap(seasonOf))],
   prerequisites: prereqs,
 });
 
@@ -51,9 +54,8 @@ const core = [
   c('CSEN 503', 'Introduction to Communication Networks', 2, 2, 0, 5, ALL, ['CSEN 301']),
   c('CSEN 605', 'Digital System Design', 2, 2, 0, 5, ALL),
   c('CSEN 502', 'Theory of Computation', 4, 2, 0, 5, CS, ['CSEN 202']),
-  // DMET 502 is semester 5 for DMET and semester 7 for CS. Stored once (unique code), semester 5.
-  // The sheet shows total hours 0 for it in semester 5 (typo); computed from 2+2+2 here.
-  c('DMET 502', 'Computer Graphics', 2, 2, 2, 5, ALL, ['CSEN 202', 'CSEN 301']),
+  // DMET 502 is semester 5 for DMET and semester 7 for CS.
+  c('DMET 502', 'Computer Graphics', 2, 2, 2, { CS: 7, DMET: 5 }, ALL, ['CSEN 202', 'CSEN 301']),
   // 6th semester
   c('CSEN 601', 'Computer System Architecture', 2, 2, 2, 6, ALL, ['ELCT 201', 'CSIS 402']),
   c('CSEN 602', 'Operating Systems', 2, 2, 0, 6, ALL, ['CSEN 301']),
@@ -72,6 +74,11 @@ const core = [
   c('DMET 703', 'Video and Audio Technology', 2, 2, 0, 7, DM, ['DMET 603']),
   c('DMET 704', 'Multimedia & Networking', 2, 2, 0, 7, DM, ['CSEN 503']),
   c('DMET 706', 'Advanced Media Lab', 0, 0, 4, 7, DM),
+  // The sheet reserves semester 8 for bachelor projects but supplies no code.
+  // BACH 800 is a demo code. The 15-credit thesis weight follows the MET
+  // accreditation report (2018), p. 19; it has no weekly classroom sessions.
+  // https://backend.deqar.eu/reports/ACQUIN/20210810_1253-Kairo_GUC_Accreditation_Report_IET_MET_BSc_MSc.pdf
+  { ...c('BACH 800', 'Bachelor Project', 0, 0, 0, 8, ALL), creditHours: 15 },
   // 9th semester
   c('DMET 901', 'Computer Vision', 2, 2, 0, 9, ALL, ['DMET 502']),
   c('CSEN 901', 'Artificial Intelligence', 2, 2, 0, 9, CS, ['CSEN 301']),
@@ -89,16 +96,16 @@ const core = [
   c('DMET 1003', 'Audio and Acoustics', 2, 2, 0, 10, DM, ['DMET 603', 'COMM 401']),
 ];
 
-// English / German (assigned in semesters 1-4). Hours from the sheet are stored as lecture hours.
+// The sheet says these are usually assigned during semesters 1-4; distribute them across those terms.
 const languages = [
-  c('AS 102', 'English for Academic Purposes', 2, 0, 0, null, ALL, [], 'huma'),
-  c('SM 101', 'Scientific Methods', 2, 0, 0, null, ALL, [], 'huma'),
-  c('CPS 402', 'Communication and Presentation Skills', 2, 0, 0, null, ALL, [], 'huma'),
-  c('RPW 401', 'Research Paper Writing', 2, 0, 0, null, ALL, [], 'huma'),
-  c('DE 101', 'German 1', 4, 0, 0, null, ALL, [], 'huma'),
-  c('DE 202', 'German 2', 4, 0, 0, null, ALL, [], 'huma'),
-  c('DE 303', 'German 3', 4, 0, 0, null, ALL, [], 'huma'),
-  c('DE 404', 'German 4', 4, 0, 0, null, ALL, [], 'huma'),
+  c('AS 102', 'English for Academic Purposes', 2, 0, 0, 1, ALL, [], 'huma'),
+  c('DE 101', 'German 1', 4, 0, 0, 1, ALL, [], 'huma'),
+  c('SM 101', 'Scientific Methods', 2, 0, 0, 2, ALL, [], 'huma'),
+  c('DE 202', 'German 2', 4, 0, 0, 2, ALL, [], 'huma'),
+  c('CPS 402', 'Communication and Presentation Skills', 2, 0, 0, 3, ALL, [], 'huma'),
+  c('DE 303', 'German 3', 4, 0, 0, 3, ALL, [], 'huma'),
+  c('RPW 401', 'Research Paper Writing', 2, 0, 0, 4, ALL, [], 'huma'),
+  c('DE 404', 'German 4', 4, 0, 0, 4, ALL, [], 'huma'),
 ];
 
 // PLACEHOLDER electives (the sheet only says "Elective I/II"). Replace names/codes with your own.
@@ -107,6 +114,9 @@ const electiveNames = [
   'Cryptography', 'Data Mining', 'Game Development', 'Human-Computer Interaction',
   'Distributed Systems', 'Natural Language Processing',
 ];
-const electives = electiveNames.map((n, i) => c(`ELEC ${901 + i}`, n, 2, 2, 0, 9, ALL, [], 'elective'));
+const electives = electiveNames.map((n, i) => ({
+  ...c(`ELEC ${901 + i}`, n, 2, 2, 0, 9, ALL, [], 'elective'),
+  offeringSeason: ['Winter', 'Spring'],
+}));
 
 module.exports = [...core, ...languages, ...electives];

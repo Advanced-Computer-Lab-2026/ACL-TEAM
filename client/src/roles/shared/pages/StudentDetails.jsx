@@ -120,7 +120,7 @@ export default function StudentDetails() {
                 <Row label="Major">{show(student.major)}</Row>
                 <Row label="Current semester">{show(student.currentSemester)}</Row>
                 <Row label="Study group">{show(student.studyGroup)}</Row>
-                <Row label="GPA (0.7 best, 5.0 worst)">{show(student.gpa)}</Row>
+                <Row label="GPA (0.7 best, 5.0 worst)">{show(student.gpa?.toFixed(1))}</Row>
                 <Row label="Academic standing">
                   {student.academicStanding ? <Badge tone={standingTone}>{student.academicStanding}</Badge> : '—'}
                 </Row>

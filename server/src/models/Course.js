@@ -14,6 +14,10 @@ const courseSchema = new mongoose.Schema(
     faculty: { type: String, default: 'MET' },
     majors: [{ type: String, enum: ['CS', 'DMET'] }],
     recommendedSemester: Number,
+    recommendedSemesterByMajor: {
+      CS: { type: Number, min: 1, max: 10 },
+      DMET: { type: Number, min: 1, max: 10 },
+    },
     offeringSeason: [{ type: String, enum: ['Winter', 'Spring', 'Summer'] }],
     prerequisites: [String], // course codes
   },

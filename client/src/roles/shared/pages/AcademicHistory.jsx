@@ -97,7 +97,7 @@ export default function AcademicHistory() {
               <dt>Major</dt>
               <dd>{show(student.major)}</dd>
               <dt>GPA (German scale)</dt>
-              <dd>{show(student.gpa)}</dd>
+              <dd>{show(student.gpa?.toFixed(1))}</dd>
               <dt>Completed credit hours</dt>
               <dd>{student.completedHours}</dd>
               <dt>Current semester</dt>

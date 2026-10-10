@@ -169,7 +169,9 @@ export default function Courses() {
     {
       key: 'schedule', header: 'Recommended',
       render: (course) => (
-        <>Semester {course.recommendedSemester ?? '—'}<br />{displayList(course.offeringSeason)}</>
+        <>{course.recommendedSemesterByMajor
+          ? `CS ${course.recommendedSemesterByMajor.CS ?? '—'} · DMET ${course.recommendedSemesterByMajor.DMET ?? '—'}`
+          : `Semester ${course.recommendedSemester ?? '—'}`}<br />{displayList(course.offeringSeason)}</>
       ),
     },
     { key: 'prerequisites', header: 'Prerequisites', render: (course) => displayList(course.prerequisites) },

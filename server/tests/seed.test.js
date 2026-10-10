@@ -1,0 +1,168 @@
+// Exercise the full seed with real Mongoose validation and in-memory writes.
+// No connection is opened and no real database is read or changed.
+jest.mock('../src/config/db', () => jest.fn());
+const User = require('../src/models/User');
+const Course = require('../src/models/Course');
+const Term = require('../src/models/Term');
+const Offering = require('../src/models/CourseOffering');
+const Registration = require('../src/models/CourseRegistration');
+const Group = require('../src/models/StandardScheduleGroup');
+const Advisor = require('../src/models/AdvisingSystemAdvisor');
+const { numericGrade } = require('../src/constants/grading');
+const { seed } = require('../src/seed');
+
+const stored = new Map();
+const models = [User, Course, Term, Offering, Registration, Group, Advisor];
+const rows = (model) => stored.get(model);
+const byId = (model, id) => rows(model).find((row) => String(row._id) === String(id));
+const courseOf = (registration) => byId(Course, byId(Offering, registration.offering).course);
+const termOf = (registration) => byId(Term, registration.term);
+const students = () => rows(User).filter((user) => user.studentId);
+const resultsOf = (student) => rows(Registration).filter((row) => String(row.student) === String(student._id) && row.academicResult);
+const currentOf = (student) => rows(Registration).filter((row) => String(row.student) === String(student._id) && !row.academicResult);
+
+beforeAll(async () => {
+  jest.spyOn(console, 'log').mockImplementation(() => {});
+  for (const model of models) {
+    stored.set(model, []);
+    jest.spyOn(model, 'deleteMany').mockResolvedValue({ deletedCount: 0 });
+    jest.spyOn(model, 'create').mockImplementation(async (values) => {
+      const doc = new model(values);
+      await doc.validate();
+      rows(model).push(doc);
+      return doc;
+    });
+    jest.spyOn(model, 'insertMany').mockImplementation(async (values) => {
+      const docs = await Promise.all(values.map(async (value) => {
+        const doc = new model(value);
+        await doc.validate();
+        return doc;
+      }));
+      rows(model).push(...docs);
+      return docs;
+    });
+    jest.spyOn(model.prototype, 'save').mockImplementation(async function () {
+      await this.validate();
+      return this;
+    });
+  }
+  await seed();
+});
+
+afterAll(() => jest.restoreAllMocks());
+
+it('creates valid demo accounts, graded history, current enrollments and standard schedules', () => {
+  expect(students()).toHaveLength(12);
+  expect(students().filter((student) => student.role === 'Advising Student')).toHaveLength(10);
+  expect(students().filter((student) => student.role === 'Normal Student')).toHaveLength(2);
+  for (const student of students()) {
+    expect(resultsOf(student).length).toBeGreaterThan(0);
+    expect(currentOf(student).length).toBeGreaterThan(0);
+    if (student.role === 'Normal Student') {
+      expect(student.scheduleStatus).toBe('Processed');
+      expect(byId(Group, student.standardScheduleGroup).published).toBe(true);
+    }
+  }
+});
+
+it('derives each stored GPA from recorded grades and course hours, replacing successful retakes', () => {
+  for (const student of students()) {
+    const results = resultsOf(student);
+    const contributing = results.filter((result) => result.grade !== 'F' || !results.some((other) =>
+      other.academicResult === 'passed'
+      && courseOf(other).code === courseOf(result).code
+      && termOf(other).termStart > termOf(result).termStart));
+    const hours = contributing.reduce((total, result) => total + courseOf(result).creditHours, 0);
+    const weightedTenths = contributing.reduce((total, result) => total
+      + Math.round(numericGrade(result.grade) * 10) * courseOf(result).creditHours, 0);
+    expect(student.gpa).toBe(Math.round(weightedTenths / hours) / 10);
+    expect(student.role).toBe(student.gpa >= 3.5 ? 'Advising Student' : 'Normal Student');
+  }
+});
+
+it('provides different grade patterns, unresolved failures, an absence and successful retakes', () => {
+  const gradePatterns = new Set();
+  for (const student of students()) {
+    const results = resultsOf(student);
+    expect(new Set(results.map((result) => result.grade)).size).toBeGreaterThanOrEqual(3);
+    gradePatterns.add(results.map((result) => result.grade).join(','));
+    if (student.role === 'Advising Student') {
+      expect(results.some((result) => result.grade === 'F' && !results.some((other) =>
+        other.academicResult === 'passed' && courseOf(other).code === courseOf(result).code))).toBe(true);
+    }
+  }
+  expect(gradePatterns.size).toBe(12);
+  expect(rows(Registration).some((result) => result.academicResult === 'unattended')).toBe(true);
+  const ziad = students().find((student) => student.studentId === '64-30002');
+  const attempts = resultsOf(ziad).filter((result) => courseOf(result).code === 'EDPT 201');
+  expect(attempts.map((result) => result.academicResult)).toEqual(['failed', 'passed']);
+});
+
+it('gives fourth-year Mariam three completed years plus her current fourth year', () => {
+  const mariam = students().find((student) => student.studentId === '64-20004');
+  const completedYears = [...new Set(resultsOf(mariam).map((result) => termOf(result).academicYear))].sort();
+  expect(completedYears).toEqual(['2023/2024', '2024/2025', '2025/2026']);
+  expect(currentOf(mariam).every((result) => termOf(result).academicYear === '2026/2027')).toBe(true);
+  for (const student of students()) {
+    const attendedYears = new Set([...resultsOf(student), ...currentOf(student)]
+      .map((result) => termOf(result).academicYear));
+    expect(attendedYears.size).toBe(Math.ceil(student.currentSemester / 2));
+  }
+});
+
+it('keeps final grades before the active term and current courses ungraded', () => {
+  const activeStart = new Date('2026-09-01T00:00:00Z');
+  for (const student of students()) {
+    for (const result of resultsOf(student)) {
+      expect(termOf(result).termEnd < activeStart).toBe(true);
+      expect(numericGrade(result.grade) < 5).toBe(result.academicResult === 'passed');
+    }
+    for (const result of currentOf(student)) {
+      expect(result.grade).toBeUndefined();
+      expect(termOf(result).academicYear).toBe('2026/2027');
+    }
+  }
+});
+
+it('records all earlier required courses and passes prerequisites before dependent enrollments', () => {
+  for (const student of students()) {
+    const records = [...resultsOf(student), ...currentOf(student)];
+    const earlierCourses = rows(Course).filter((course) => course.type !== 'elective'
+      && course.majors.includes(student.major)
+      && (course.recommendedSemesterByMajor?.[student.major] ?? course.recommendedSemester) < student.currentSemester);
+    for (const course of earlierCourses) {
+      expect(resultsOf(student).some((result) => courseOf(result).code === course.code)).toBe(true);
+    }
+    for (const record of records) {
+      for (const prerequisite of courseOf(record).prerequisites) {
+        expect(resultsOf(student).some((result) => result.academicResult === 'passed'
+          && courseOf(result).code === prerequisite
+          && termOf(result).termEnd < termOf(record).termStart)).toBe(true);
+      }
+    }
+    if (student.currentSemester > 8) {
+      expect(resultsOf(student).some((result) => courseOf(result).code === 'BACH 800')).toBe(true);
+    }
+  }
+});
+
+it('avoids duplicate terms, offerings and registrations and keeps slot counts consistent', () => {
+  for (const [model, key] of [
+    [Term, (row) => `${row.academicYear}:${row.name}`],
+    [Offering, (row) => `${row.course}:${row.term}`],
+    [Registration, (row) => `${row.student}:${row.offering}`],
+  ]) {
+    expect(new Set(rows(model).map(key)).size).toBe(rows(model).length);
+  }
+  for (const offering of rows(Offering)) {
+    for (const slot of offering.slots) {
+      const count = rows(Registration).filter((row) => String(row.offering) === String(offering._id)
+        && row.assignedSlots.some((id) => String(id) === String(slot._id))).length;
+      expect(slot.assignedCount).toBe(count);
+    }
+  }
+});
+
+it('preserves the hardcoded wallet balance', () => {
+  expect(students().find((student) => student.studentId === '64-20007').walletBalance).toBe(2200);
+});

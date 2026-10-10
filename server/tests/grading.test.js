@@ -82,6 +82,9 @@ it('seeds roles and standing consistently with the German GPA threshold', () => 
   for (const student of [...advisingStudents, ...normalStudents]) {
     expect(student).toMatchObject(classifyGpa(student.gpa));
   }
-  expect(normalStudents.find((s) => s.studentId === '64-20004').gpa).toBe(1.8);
+  expect(advisingStudents.find((s) => s.studentId === '64-20004').role).toBe('Advising Student');
+  expect(normalStudents.some((s) => s.studentId === '64-30001')).toBe(true);
+  expect(normalStudents.some((s) => s.studentId === '64-30002')).toBe(true);
+  expect(normalStudents.every((s) => s.gpa < 3.5)).toBe(true);
   expect(advisingStudents.every((s) => s.gpa >= 3.5)).toBe(true);
 });
