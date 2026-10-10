@@ -133,7 +133,7 @@ function validateCourseCsv(text, existingCodes = []) {
 
     const sem = get(r, 'semester');
     course.recommendedSemester = sem === '' ? null : +sem;
-    if (sem !== '' && (!isInt(sem) || +sem < 1 || +sem > 12)) err(line, 'recommended_semester', 'Semester must be a whole number from 1 to 12, or blank.');
+    if (sem !== '' && (!isInt(sem) || +sem < 1 || +sem > 10)) err(line, 'recommended_semester', 'Semester must be a whole number from 1 to 10, or blank.');
 
     const seasons = [...new Set(list(get(r, 'season')).map((s) => SEASONS.find((x) => x.toLowerCase() === s.toLowerCase()) ?? s))];
     course.offeringSeason = seasons;
