@@ -7,8 +7,6 @@ import Schedule from '../shared/pages/Schedule';
 import RegisteredCourses from '../shared/pages/RegisteredCourses';
 import Notifications from '../shared/pages/Notifications';
 import Profile from '../shared/pages/Profile';
-import AcademicHistory from '../shared/pages/AcademicHistory';
-import Transcript from '../shared/pages/Transcript';
 
 export default function NormalStudentRoutes() {
   return (
@@ -20,8 +18,9 @@ export default function NormalStudentRoutes() {
         <Route path="swap" element={<SwapSchedule />} />
         <Route path="notifications" element={<Notifications />} />
         <Route path="profile" element={<Profile />} />
-        <Route path="history" element={<AcademicHistory />} />
-        <Route path="transcript" element={<Transcript />} />
+        {/* Reqs 54-56 cover Advising Students only; old links land on the home page. */}
+        <Route path="history" element={<Navigate to="/normal-student" replace />} />
+        <Route path="transcript" element={<Navigate to="/normal-student" replace />} />
         <Route path="*" element={<Navigate to="/normal-student" replace />} />
       </Routes>
     </DashboardLayout>

@@ -1,24 +1,22 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { PageHeader, Card, Alert, Badge, Button, Field } from '../../../ui';
-import api from '../../../api';
+import { PageHeader, Card, DetailCard, Alert, Badge, Button, Field, StudentTypeBadge, WorkflowBadge } from '../../../ui';
+import api, { getErrorMessage } from '../../../api';
+import { useToast } from '../../../feedback/ToastContext';
 import { useAuth } from '../../../context/AuthContext';
 import { ROLE_PATHS } from '../../roleConfig';
 
 // Req 9 - Coordinator, Administrator: details of the student picked from the list.
 // Route: <role>/students/:studentId  (the list sends the student's database id)
 
-const DL = { display: 'grid', gridTemplateColumns: 'max-content 1fr', gap: '0.5rem 1.5rem', margin: 0 };
-const DT = { fontWeight: 500 };
-const DD = { margin: 0 };
 
 const show = (value) => (value === undefined || value === null || value === '' ? '—' : value);
 
 function Row({ label, children }) {
   return (
     <>
-      <dt style={DT}>{label}</dt>
-      <dd style={DD}>{children}</dd>
+      <dt>{label}</dt>
+      <dd>{children}</dd>
     </>
   );
 }
@@ -34,7 +32,7 @@ export default function StudentDetails() {
   const [groups, setGroups] = useState([]);
   const [groupId, setGroupId] = useState('');
   const [assignmentError, setAssignmentError] = useState('');
-  const [assignmentMessage, setAssignmentMessage] = useState('');
+  const toast = useToast();
   const [assigning, setAssigning] = useState(false);
 
   useEffect(() => {
@@ -68,23 +66,33 @@ export default function StudentDetails() {
     if (!groupId) return;
     setAssigning(true);
     setAssignmentError('');
-    setAssignmentMessage('');
     try {
       const { data } = await api.put(`/standard-schedule-groups/${groupId}/students/${student.id}`);
-      setAssignmentMessage(data.message);
+      toast.success(data.message);
       setStudent((current) => ({ ...current, studyGroup: data.student.studyGroup, standardScheduleGroup: data.student.standardScheduleGroup, scheduleStatus: data.student.scheduleStatus }));
     } catch (err) {
-      setAssignmentError(err.response?.data?.message || 'Could not assign the standard schedule group');
+      toast.error(getErrorMessage(err, 'Could not assign the standard schedule group'));
     } finally {
       setAssigning(false);
     }
   };
 
+  const standingTone = student?.academicStanding === 'Probation' ? 'warning' : 'success';
+  const accountActive = student?.accountStatus === 'active';
+
   return (
     <>
       <PageHeader
         title={student ? student.fullName : 'Student details'}
-        subtitle={student ? `${student.studentId} - ${student.email}` : undefined}
+        subtitle={student ? `${show(student.studentId)} · ${student.email}` : undefined}
+        meta={student && (
+          <>
+            <StudentTypeBadge type={student.studentType} />
+            <Badge tone={accountActive ? 'success' : 'danger'}>{accountActive ? 'Active account' : 'Inactive account'}</Badge>
+            {student.academicStanding && <Badge tone={standingTone}>{student.academicStanding}</Badge>}
+            <WorkflowBadge status={student.workflowStatus} />
+          </>
+        )}
         actions={<Link className="btn btn-secondary" to={`${base}/students`}>Back to students</Link>}
       />
 
@@ -93,44 +101,56 @@ export default function StudentDetails() {
 
       {student && (
         <>
-          <Card title="Student">
-            <dl style={DL}>
-              <Row label="Full name">{student.fullName}</Row>
-              <Row label="GUC email">{student.email}</Row>
-              <Row label="Student ID">{show(student.studentId)}</Row>
-              <Row label="Student type">{student.studentType}</Row>
-              <Row label="Faculty">{show(student.faculty)}</Row>
-              <Row label="Major">{show(student.major)}</Row>
-              <Row label="Current semester">{show(student.currentSemester)}</Row>
-              <Row label="Study group">{show(student.studyGroup)}</Row>
-              <Row label="GPA (0.7 best, 5.0 worst)">{show(student.gpa)}</Row>
-              <Row label="Academic standing">
-                {student.academicStanding
-                  ? <Badge tone={student.academicStanding === 'Probation' ? 'warning' : 'success'}>{student.academicStanding}</Badge>
-                  : '—'}
-              </Row>
-              <Row label="Enrollment">{show(student.enrollmentStatus)}</Row>
-              <Row label="Account">
-                <Badge tone={student.accountStatus === 'active' ? 'success' : 'danger'}>{student.accountStatus}</Badge>
-              </Row>
-            </dl>
-          </Card>
+          <div className="card-grid mb-3">
+            <DetailCard title="Personal">
+              <dl className="details-list">
+                <Row label="Full name">{student.fullName}</Row>
+                <Row label="GUC email">{student.email}</Row>
+                <Row label="Student ID">{show(student.studentId)}</Row>
+                <Row label="Student type"><StudentTypeBadge type={student.studentType} /></Row>
+                <Row label="Account">
+                  <Badge tone={accountActive ? 'success' : 'danger'}>{student.accountStatus}</Badge>
+                </Row>
+              </dl>
+            </DetailCard>
 
-          <Card title="Scheduling">
-            <dl style={DL}>
-              <Row label="Workflow status">{show(student.workflowStatus)}</Row>
-              <Row label="Blocking step">{show(student.blockingStep)}</Row>
-              <Row label="Assigned advisor">
-                {student.advisor ? `${student.advisor.fullName} (${student.advisor.email})` : 'No advisor assigned'}
-              </Row>
-              <Row label="Last updated">{student.updatedAt ? new Date(student.updatedAt).toLocaleString() : '—'}</Row>
-            </dl>
-          </Card>
+            <DetailCard title="Academic">
+              <dl className="details-list">
+                <Row label="Faculty">{show(student.faculty)}</Row>
+                <Row label="Major">{show(student.major)}</Row>
+                <Row label="Current semester">{show(student.currentSemester)}</Row>
+                <Row label="Study group">{show(student.studyGroup)}</Row>
+                <Row label="GPA (0.7 best, 5.0 worst)">{show(student.gpa)}</Row>
+                <Row label="Academic standing">
+                  {student.academicStanding ? <Badge tone={standingTone}>{student.academicStanding}</Badge> : '—'}
+                </Row>
+                <Row label="Enrollment">{show(student.enrollmentStatus)}</Row>
+              </dl>
+            </DetailCard>
+
+            <DetailCard title="Advisor">
+              {student.advisor ? (
+                <dl className="details-list">
+                  <Row label="Name">{student.advisor.fullName}</Row>
+                  <Row label="GUC email">{student.advisor.email}</Row>
+                </dl>
+              ) : (
+                <p className="text-muted m-0">No advisor assigned</p>
+              )}
+            </DetailCard>
+
+            <DetailCard title="Workflow">
+              <dl className="details-list">
+                <Row label="Workflow status"><WorkflowBadge status={student.workflowStatus} /></Row>
+                <Row label="Blocking step">{show(student.blockingStep)}</Row>
+                <Row label="Last updated">{student.updatedAt ? new Date(student.updatedAt).toLocaleString() : '—'}</Row>
+              </dl>
+            </DetailCard>
+          </div>
 
           {user.role === 'Coordinator' && isNormal && (
             <Card title="Standard schedule group">
               {assignmentError && <Alert kind="error">{assignmentError}</Alert>}
-              {assignmentMessage && <Alert kind="success">{assignmentMessage}</Alert>}
               <form className="toolbar" onSubmit={assignGroup}>
                 <Field as="select" name="standardScheduleGroup" label="Published schedule group" value={groupId}
                        onChange={(event) => setGroupId(event.target.value)} disabled={!groups.length || assigning}>
@@ -145,28 +165,30 @@ export default function StudentDetails() {
                   {assigning ? 'Assigning…' : student.standardScheduleGroup === groupId ? 'Reassign group' : 'Assign group'}
                 </Button>
               </form>
-              {!groups.length && <p>No published group matches this student&apos;s major and semester.</p>}
+              {!groups.length && <p className="text-muted m-0">No published group matches this student&apos;s major and semester.</p>}
             </Card>
           )}
 
-          <div className="toolbar">
-            <Link className="btn btn-secondary" to={`${base}/students/${student.id}/schedule`}>View current schedule</Link>
-            {user.role === 'Administrator' && (
-              <Link className="btn btn-primary" to={`${base}/students/${student.id}/account`}>Manage account</Link>
-            )}
-            {user.role === 'Coordinator' && (
-              <>
-                <Link className="btn btn-secondary" to={`${base}/students/${student.id}/history`}>Academic history</Link>
-                <Link className="btn btn-secondary" to={`${base}/students/${student.id}/transcript`}>Transcript</Link>
-              </>
-            )}
-            {user.role === 'Coordinator' && isAdvising && (
-              <>
-                <Link className="btn btn-secondary" to={`${base}/students/${student.id}/preferences`}>Scheduling preferences</Link>
-                <Link className="btn btn-secondary" to={`${base}/students/${student.id}/mandatory-courses`}>Mandatory courses</Link>
-              </>
-            )}
-          </div>
+          <Card title="Related pages">
+            <div className="toolbar is-flush">
+              <Link className="btn btn-secondary" to={`${base}/students/${student.id}/schedule`}>View current schedule</Link>
+              {user.role === 'Administrator' && (
+                <Link className="btn btn-primary" to={`${base}/students/${student.id}/account`}>Manage account</Link>
+              )}
+              {user.role === 'Coordinator' && (
+                <>
+                  <Link className="btn btn-secondary" to={`${base}/students/${student.id}/history`}>Academic history</Link>
+                  <Link className="btn btn-secondary" to={`${base}/students/${student.id}/transcript`}>Transcript</Link>
+                </>
+              )}
+              {user.role === 'Coordinator' && isAdvising && (
+                <>
+                  <Link className="btn btn-secondary" to={`${base}/students/${student.id}/preferences`}>Scheduling preferences</Link>
+                  <Link className="btn btn-secondary" to={`${base}/students/${student.id}/mandatory-courses`}>Mandatory courses</Link>
+                </>
+              )}
+            </div>
+          </Card>
         </>
       )}
     </>

@@ -7,12 +7,6 @@ import { ROLE_PATHS } from '../../roleConfig';
 
 const show = (value) => value === null || value === undefined || value === '' ? '—' : value;
 const termSeason = (seasons) => seasons?.length ? seasons.join(', ') : 'Not specified';
-const summaryGridStyle = {
-  display: 'grid',
-  gridTemplateColumns: 'max-content 1fr',
-  gap: '0.5rem 1.5rem',
-  margin: 0,
-};
 
 const completedColumns = [
   { key: 'code', header: 'Course' },
@@ -97,7 +91,7 @@ export default function AcademicHistory() {
       {history && (
         <>
           <Card title="Academic summary">
-            <dl style={summaryGridStyle}>
+            <dl className="details-list">
               <dt>Advisor</dt>
               <dd>{student.advisor?.fullName || 'No advisor assigned'}</dd>
               <dt>Major</dt>

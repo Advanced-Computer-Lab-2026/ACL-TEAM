@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { PageHeader, Card, Button, Field, Alert } from '../../../ui';
-import api from '../../../api';
+import api, { getErrorMessage } from '../../../api';
+import { useToast } from '../../../feedback/ToastContext';
 import OfferingManagement from './OfferingManagement'; // Reqs 25-27 (Member 6)
 
 const DAYS = ['Saturday', 'Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday'];
@@ -10,6 +11,7 @@ const newSlot = () => ({
 });
 
 function CreateOffering({ onCreated }) {
+  const toast = useToast();
   const [terms, setTerms] = useState([]);
   const [courses, setCourses] = useState([]);
   const [values, setValues] = useState({ term: '', course: '', instructors: '', slots: [newSlot()] });
@@ -63,9 +65,12 @@ function CreateOffering({ onCreated }) {
         })),
       });
       setValues((old) => ({ ...old, course: '', instructors: '', slots: [newSlot()] }));
-      onCreated(`${data.course.code} offering created as a draft.`, values.term);
+      toast.success(`Offering '${data.course.code}' created as a draft`);
+      onCreated(values.term);
     } catch (err) {
-      setError(err.response?.data || { message: 'Could not create the course offering' });
+      // The message goes to a toast; field errors and timetable clashes stay next to the form.
+      setError({ errors: err.response?.data?.errors, clashes: err.response?.data?.clashes });
+      toast.error(getErrorMessage(err, 'Could not create the course offering'));
     } finally {
       setSaving(false);
     }
@@ -76,14 +81,14 @@ function CreateOffering({ onCreated }) {
   return (
     <Card title="Create an offering">
       <p className="field-hint">Create the draft with its initial slots. You can edit details and publish it below.</p>
-      {error && (
+      {(error?.message || error?.clashes?.length > 0) && (
         <Alert kind="error">
-          {error.message}
+          {error.message || 'Timetable clashes:'}
           {error.clashes?.length > 0 && <ul>{error.clashes.map((clash) => <li key={clash}>{clash}</li>)}</ul>}
         </Alert>
       )}
       <form onSubmit={submit}>
-        <div className="toolbar" style={{ alignItems: 'flex-start' }}>
+        <div className="toolbar align-start">
           <Field as="select" name="create-term" label="Academic term" value={values.term}
                  onChange={(e) => setValues((old) => ({ ...old, term: e.target.value }))} error={fieldError('term')}>
             <option value="">Choose a term</option>
@@ -98,9 +103,9 @@ function CreateOffering({ onCreated }) {
                  onChange={(e) => setValues((old) => ({ ...old, instructors: e.target.value }))} hint="Separate names with commas" />
         </div>
 
-        <h3 style={{ fontSize: '1rem' }}>Initial slots</h3>
+        <h3 className="section-title">Initial slots</h3>
         {values.slots.map((slot, index) => (
-          <div key={index} className="toolbar" style={{ alignItems: 'flex-start', borderBottom: '1px solid var(--color-border)', paddingBottom: 'var(--space-2)' }}>
+          <div key={index} className="toolbar align-start is-divided">
             <Field as="select" name={`type-${index}`} label="Type" value={slot.type}
                    onChange={(e) => updateSlot(index, 'type', e.target.value)} error={fieldError(`slots.${index}.type`)}>
               {TYPES.map((type) => <option key={type}>{type}</option>)}
@@ -127,7 +132,7 @@ function CreateOffering({ onCreated }) {
           </div>
         ))}
         {fieldError('slots') && <p className="field-error">{fieldError('slots')}</p>}
-        <div className="toolbar" style={{ marginTop: 'var(--space-3)' }}>
+        <div className="toolbar mt-3">
           <Button variant="secondary" onClick={addSlot}>Add slot</Button>
           <Button type="submit" disabled={saving || !values.term || !values.course}>{saving ? 'Creating…' : 'Create draft offering'}</Button>
         </div>
@@ -140,13 +145,10 @@ function CreateOffering({ onCreated }) {
 export default function Offerings() {
   const [managementVersion, setManagementVersion] = useState(0);
   const [managementTerm, setManagementTerm] = useState('');
-  const [notice, setNotice] = useState('');
   return (
     <>
       <PageHeader title="Course offerings" />
-      {notice && <Alert kind="success">{notice}</Alert>}
-      <CreateOffering onCreated={(message, termId) => {
-        setNotice(message);
+      <CreateOffering onCreated={(termId) => {
         setManagementTerm(termId);
         setManagementVersion((value) => value + 1);
       }} />

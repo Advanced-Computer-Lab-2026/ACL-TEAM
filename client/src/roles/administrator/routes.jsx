@@ -5,7 +5,6 @@ import Home from './pages/Home';
 import AccountStatus from './pages/AccountStatus';
 import Terms from './pages/Terms';
 import Courses from './pages/Courses';
-import CourseImport from './pages/CourseImport';
 import Offerings from './pages/Offerings';
 import StudentDirectory from '../shared/pages/StudentDirectory';
 import StudentDetails from '../shared/pages/StudentDetails';
@@ -24,7 +23,8 @@ export default function AdministratorRoutes() {
         <Route path="students/:studentId/account" element={<AccountStatus />} />
         <Route path="terms" element={<Terms />} />
         <Route path="courses" element={<Courses />} />
-        <Route path="courses/import" element={<CourseImport />} />
+        {/* The CSV import is a panel inside the course catalogue page. */}
+        <Route path="courses/import" element={<Navigate to="/administrator/courses" state={{ openImport: true }} replace />} />
         <Route path="offerings" element={<Offerings />} />
         <Route path="notifications" element={<Notifications />} />
         <Route path="profile" element={<Profile />} />

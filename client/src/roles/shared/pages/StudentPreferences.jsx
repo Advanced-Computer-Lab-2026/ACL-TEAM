@@ -68,8 +68,8 @@ export default function StudentPreferences() {
               <Table columns={columns} rows={rows} empty="The student submitted an empty list of preferences." />
               {prefs.note && (
                 <>
-                  <h3 style={{ marginTop: 'var(--space-3)' }}>Note from the student</h3>
-                  <p style={{ whiteSpace: 'pre-wrap' }}>{prefs.note}</p>
+                  <h3 className="mt-3">Note from the student</h3>
+                  <p className="pre-wrap">{prefs.note}</p>
                 </>
               )}
             </Card>

@@ -11,10 +11,6 @@ const API_PATH = '/advisor-students';
 const show = (value) => (value === undefined || value === null || value === '' ? '—' : value);
 const formatDate = (value) => (value ? new Date(value).toLocaleString() : '—');
 
-const DL = { display: 'grid', gridTemplateColumns: 'max-content 1fr', gap: '0.5rem 1.5rem', margin: 0 };
-const DT = { fontWeight: 500 };
-const DD = { margin: 0 };
-const GRID = { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(22rem, 1fr))', gap: 'var(--space-3)', alignItems: 'start' };
 
 const standingTone = (standing) => (standing === 'Probation' ? 'warning' : 'success');
 const enrollmentTone = (status) => (status === 'active' ? 'success' : 'danger');
@@ -22,8 +18,8 @@ const enrollmentTone = (status) => (status === 'active' ? 'success' : 'danger');
 function Row({ label, children }) {
   return (
     <>
-      <dt style={DT}>{label}</dt>
-      <dd style={DD}>{children}</dd>
+      <dt>{label}</dt>
+      <dd>{children}</dd>
     </>
   );
 }
@@ -91,7 +87,7 @@ export default function StudentDetails() {
         title={student.fullName}
         subtitle={`${show(student.studentId)} - ${show(student.email)}`}
         actions={(
-          <div className="toolbar" style={{ marginBottom: 0 }}>
+          <div className="toolbar is-flush">
             <Link className="btn btn-secondary" to={`${LIST_PATH}/${id}/schedule`}>View current schedule</Link>
             <Link className="btn btn-primary" to={`${LIST_PATH}/${id}/preferences`}>View scheduling preferences</Link>
             <Link className="btn btn-secondary" to={`${LIST_PATH}/${id}/history`}>Academic history</Link>
@@ -101,16 +97,16 @@ export default function StudentDetails() {
         )}
       />
 
-      <div className="toolbar" style={{ alignItems: 'center' }}>
+      <div className="toolbar align-center">
         {student.academicStanding && <Badge tone={standingTone(student.academicStanding)}>{student.academicStanding}</Badge>}
         {student.enrollmentStatus && <Badge tone={enrollmentTone(student.enrollmentStatus)}>Enrollment: {student.enrollmentStatus}</Badge>}
         {student.major && <Badge>{student.major}</Badge>}
         {student.currentSemester && <Badge>Semester {student.currentSemester}</Badge>}
       </div>
 
-      <div style={GRID}>
+      <div className="card-grid">
         <Card title="Student">
-          <dl style={DL}>
+          <dl className="details-list">
             <Row label="Full name">{show(student.fullName)}</Row>
             <Row label="Student ID">{show(student.studentId)}</Row>
             <Row label="GUC email">{show(student.email)}</Row>
@@ -120,7 +116,7 @@ export default function StudentDetails() {
         </Card>
 
         <Card title="Academic record">
-          <dl style={DL}>
+          <dl className="details-list">
             <Row label="GPA">{show(student.gpa)}</Row>
             <Row label="Academic standing">
               {student.academicStanding
@@ -138,20 +134,20 @@ export default function StudentDetails() {
         </Card>
       </div>
 
-      <div style={GRID}>
+      <div className="card-grid">
         <Card title="Advising status">
           {statusRows.length === 0 ? (
-            <p style={{ marginTop: 0 }}>No advising request information recorded.</p>
+            <p className="mt-0">No advising request information recorded.</p>
           ) : (
-            <dl style={DL}>
+            <dl className="details-list">
               {statusRows.map(([label, value]) => <Row key={label} label={label}>{value}</Row>)}
             </dl>
           )}
-          <p style={{ color: 'var(--color-muted)', marginBottom: 0 }}>Last updated {formatDate(student.updatedAt)}</p>
+          <p className="text-muted mb-0">Last updated {formatDate(student.updatedAt)}</p>
         </Card>
 
         <Card title="Advisor">
-          <dl style={DL}>
+          <dl className="details-list">
             <Row label="Current advisor">
               {student.advisor ? student.advisor.fullName : <Badge tone="warning">No advisor assigned</Badge>}
             </Row>

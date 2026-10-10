@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Card, Button, Field, Table, Alert, Badge } from '../../../ui';
-import api from '../../../api';
+import api, { getErrorMessage } from '../../../api';
+import { useToast } from '../../../feedback/ToastContext';
 import AssignAdvisorPanel from '../components/AssignAdvisorPanel';
 
 // Req 11, 12 - Coordinator: add or remove advisors from the advising system by GUC email.
@@ -9,23 +10,20 @@ import AssignAdvisorPanel from '../components/AssignAdvisorPanel';
 const ADVISOR_EMAIL = /^[^\s@]+@guc\.edu\.eg$/;
 const ADVISOR_DOMAIN = 'guc.edu.eg';
 
-const DL = { display: 'grid', gridTemplateColumns: 'max-content 1fr', gap: '0.5rem 1.5rem', margin: 0 };
-const DT = { fontWeight: 500 };
-const DD = { margin: 0 };
 
 const formatDate = (value) => (value ? new Date(value).toLocaleDateString() : '—');
 
 // Req 13: the change is saved either way; a warning means the advisor's email was not sent.
-const resultNotice = (data) => ({ kind: data.emailSent === false ? 'warning' : 'success', text: data.message });
+const toastResult = (toast, data) => (data.emailSent === false ? toast.warning(data.message) : toast.success(data.message));
 
 function ConfirmRemove({ advisor, saving, onConfirm, onCancel }) {
   return (
     <Alert kind="warning">
-      <p style={{ marginTop: 0 }}>
+      <p className="mt-0">
         Remove {advisor.fullName} from the advising system? Their account and their previous actions
         in the schedule activity history are kept.
       </p>
-      <div className="toolbar" style={{ marginBottom: 0 }}>
+      <div className="toolbar is-flush">
         <Button variant="danger" onClick={onConfirm} disabled={saving}>
           {saving ? 'Removing…' : 'Yes, remove'}
         </Button>
@@ -44,8 +42,8 @@ export default function AdvisingSystemAdvisors() {
   const [advisors, setAdvisors] = useState([]);
   const [loadingList, setLoadingList] = useState(true);
 
-  const [notice, setNotice] = useState(null); // { kind, text }
-  const [error, setError] = useState('');
+  const toast = useToast();
+  const [error, setError] = useState(''); // loading the list only
   const [removing, setRemoving] = useState(null); // { advisor, from: 'lookup' | 'list' }
   const [saving, setSaving] = useState(false);
   const [assigning, setAssigning] = useState(null); // Req 14: advisor whose panel is open
@@ -84,7 +82,7 @@ export default function AdvisingSystemAdvisors() {
     return () => { cancelled = true; clearTimeout(timer); };
   }, [typed, validEmail]);
 
-  const startAction = () => { setNotice(null); setError(''); };
+  const startAction = () => setError('');
 
   const addAdvisor = async (e) => {
     e.preventDefault();
@@ -94,10 +92,10 @@ export default function AdvisingSystemAdvisors() {
     try {
       const { data } = await api.post('/advisors', { email: found.email });
       setFound(data.advisor);
-      setNotice(resultNotice(data));
+      toastResult(toast, data);
       await loadAdvisors();
     } catch (err) {
-      setError(err.response?.data?.message || 'Could not add the advisor');
+      toast.error(getErrorMessage(err, 'Could not add the advisor'));
     } finally {
       setSaving(false);
     }
@@ -111,11 +109,11 @@ export default function AdvisingSystemAdvisors() {
       const { data } = await api.delete(`/advisors/${encodeURIComponent(advisor.email)}`);
       if (found && found.email === advisor.email) setFound(data.advisor);
       if (assigning && assigning.email === advisor.email) setAssigning(null); // Req 14: close its panel
-      setNotice(resultNotice(data));
+      toastResult(toast, data);
       setRemoving(null);
       await loadAdvisors();
     } catch (err) {
-      setError(err.response?.data?.message || 'Could not remove the advisor');
+      toast.error(getErrorMessage(err, 'Could not remove the advisor'));
     } finally {
       setSaving(false);
     }
@@ -138,7 +136,7 @@ export default function AdvisingSystemAdvisors() {
     {
       key: 'actions', header: '',
       render: (a) => (
-        <div className="toolbar" style={{ marginBottom: 0 }}>
+        <div className="toolbar is-flush">
           <Button variant="secondary" onClick={() => { startAction(); setAssigning(a); }}
                   disabled={saving || !a.isActive}>
             Assign student
@@ -151,13 +149,12 @@ export default function AdvisingSystemAdvisors() {
 
   return (
     <>
-      {notice && <Alert kind={notice.kind}>{notice.text}</Alert>}
       {error && <Alert kind="error">{error}</Alert>}
 
       <Card title="Add or remove an advisor">
         <form onSubmit={addAdvisor}>
           <Field name="advisorEmail" label="Advisor's GUC email" value={email} type="email"
-                 placeholder="name@guc.edu.eg" autoComplete="off" style={{ width: '22rem', maxWidth: '100%' }}
+                 placeholder="name@guc.edu.eg" autoComplete="off" className="input-md"
                  hint={looking ? 'Looking up advisor…' : "The advisor's full name appears once a valid GUC email is entered."}
                  error={wrongDomain ? 'Advisor emails end in @guc.edu.eg' : ''}
                  onChange={(e) => { setEmail(e.target.value); setRemoving(null); }} />
@@ -166,17 +163,17 @@ export default function AdvisingSystemAdvisors() {
 
           {found && (
             <>
-              <dl style={{ ...DL, marginBottom: 'var(--space-3)' }}>
-                <dt style={DT}>Full name</dt><dd style={DD}><strong>{found.fullName}</strong></dd>
-                <dt style={DT}>GUC email</dt><dd style={DD}>{found.email}</dd>
-                <dt style={DT}>Advising system</dt>
-                <dd style={DD}>
+              <dl className="details-list mb-3">
+                <dt>Full name</dt><dd><strong>{found.fullName}</strong></dd>
+                <dt>GUC email</dt><dd>{found.email}</dd>
+                <dt>Advising system</dt>
+                <dd>
                   <Badge tone={found.inAdvisingSystem ? 'success' : 'neutral'}>
                     {found.inAdvisingSystem ? 'In the advising system' : 'Not in the advising system'}
                   </Badge>
                 </dd>
                 {!found.isActive && (
-                  <><dt style={DT}>Account</dt><dd style={DD}><Badge tone="danger">Deactivated</Badge></dd></>
+                  <><dt>Account</dt><dd><Badge tone="danger">Deactivated</Badge></dd></>
                 )}
               </dl>
 

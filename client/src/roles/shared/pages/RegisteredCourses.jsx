@@ -65,14 +65,13 @@ export default function RegisteredCourses() {
       />
 
       <section
-        className="card"
-        style={{ background: 'var(--color-primary-soft)', borderColor: 'var(--color-primary)' }}
+        className="card is-highlight"
         aria-label="Total registered credit hours"
       >
         {data.term && <h2>{data.term.name} {data.term.academicYear}</h2>}
-        <div style={{ color: 'var(--color-muted)' }}>Total Registered Credit Hours</div>
-        <div style={{ fontSize: '2rem', fontWeight: 700 }}>{data.totalRegisteredCreditHours}</div>
-        <div style={{ color: 'var(--color-muted)' }}>
+        <div className="text-muted">Total Registered Credit Hours</div>
+        <div className="stat-value">{data.totalRegisteredCreditHours}</div>
+        <div className="text-muted">
           across {data.courses.length} enrolled course{data.courses.length === 1 ? '' : 's'}
         </div>
       </section>

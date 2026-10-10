@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { PageHeader, Card, Button, Field, Table, Alert, Badge, EmptyState } from '../../../ui';
 import api from '../../../api';
+import { useToast } from '../../../feedback/ToastContext';
 import TemplateForm from '../components/TemplateForm';
 
 // Req 28, 29, 30 - Coordinator
@@ -18,7 +19,7 @@ export default function ScheduleTemplates() {
   const [filters, setFilters] = useState({ term: '', major: '', status: '' });
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
-  const [notice, setNotice] = useState('');
+  const toast = useToast();
 
   const [editing, setEditing] = useState(null);
   const [editError, setEditError] = useState('');
@@ -56,12 +57,11 @@ export default function ScheduleTemplates() {
   }, [open]);
 
   const openForm = (id) => {
-    setNotice('');
     setParams(id ? { template: id } : {});
   };
 
   const saved = (template, message) => {
-    setNotice(message || 'Template saved');
+    toast.success(message);
     setParams({});
     loadTemplates();
   };
@@ -112,7 +112,6 @@ export default function ScheduleTemplates() {
         subtitle="Standard schedules for normal students by major, semester and study group"
         actions={<Button onClick={() => openForm('new')} disabled={!terms.length}>New template</Button>}
       />
-      {notice && <Alert kind="success">{notice}</Alert>}
       {loadError && <Alert kind="error">{loadError}</Alert>}
       <Card>
         <div className="toolbar">

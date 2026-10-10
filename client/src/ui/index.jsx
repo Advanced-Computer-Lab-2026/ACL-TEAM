@@ -1,5 +1,9 @@
 // The shared component kit. Import from here, e.g.:
 //   import { PageHeader, Card, Button, Field, Table, Alert, Badge, EmptyState } from '../../../ui';
+import { useEffect, useId, useRef } from 'react';
+import { Link } from 'react-router-dom';
+import { useAuth } from '../context/AuthContext';
+import { ROLE_PATHS } from '../roles/roleConfig';
 import './theme.css';
 
 const menuIconPaths = {
@@ -23,6 +27,8 @@ const menuIconPaths = {
   offerings: ['m12 3 10 5-10 5L2 8l10-5ZM2 12l10 5 10-5M2 16l10 5 10-5'],
   templates: ['M3 4h18v16H3ZM3 9h18M9 9v11M9 14h12'],
   logout: ['M10 3H4v18h6M9 12h13m-5-5 5 5-5 5'],
+  add: ['M12 5v14M5 12h14'],
+  upload: ['M12 16V4M7 9l5-5 5 5M4 16v4h16v-4'],
 };
 
 export function MenuIcon({ name }) {
@@ -33,12 +39,14 @@ export function MenuIcon({ name }) {
   );
 }
 
-export function PageHeader({ title, subtitle, actions }) {
+// meta: optional badges shown in a row under the subtitle.
+export function PageHeader({ title, subtitle, meta, actions }) {
   return (
     <div className="page-header">
       <div>
         <h1>{title}</h1>
         {subtitle && <p>{subtitle}</p>}
+        {meta && <div className="badge-row">{meta}</div>}
       </div>
       {actions && <div>{actions}</div>}
     </div>
@@ -77,9 +85,69 @@ export function Alert({ kind = 'info', children }) {
   return <div className={`alert alert-${kind}`} role={kind === 'error' ? 'alert' : 'status'}>{children}</div>;
 }
 
-// tone: neutral | success | warning | danger
+// tone: neutral | info | success | warning | danger
 export function Badge({ tone = 'neutral', children }) {
   return <span className={tone === 'neutral' ? 'badge' : `badge badge-${tone}`}>{children}</span>;
+}
+
+// workflowStatus is free text on the server, so the color is picked from keywords in it.
+export function workflowTone(status) {
+  const text = String(status || '').toLowerCase();
+  if (/reject|block|denied|cancel/.test(text)) return 'danger';
+  if (/approv|complete|finali[sz]|confirm|done/.test(text)) return 'success';
+  if (/pending|wait|review|request|submit|progress/.test(text)) return 'warning';
+  return 'neutral';
+}
+
+export function WorkflowBadge({ status }) {
+  return status ? <Badge tone={workflowTone(status)}>{status}</Badge> : <Badge>No status</Badge>;
+}
+
+// Advising students get the info tone so the two student types are easy to tell apart.
+export function StudentTypeBadge({ type }) {
+  if (!type) return <Badge>Unknown type</Badge>;
+  return <Badge tone={type === 'Advising Student' ? 'info' : 'neutral'}>{type}</Badge>;
+}
+
+// Modal confirmation for destructive actions (use instead of window.confirm).
+// Closes on Esc, backdrop click or Cancel unless busy. Focus moves to Cancel on open.
+//   <ConfirmDialog open={!!target} title="Delete course?" message="..." confirmLabel="Delete"
+//                  busy={deleting} onConfirm={doDelete} onCancel={() => setTarget(null)} />
+export function ConfirmDialog({
+  open, title, message, confirmLabel = 'Confirm', cancelLabel = 'Cancel', busyLabel = 'Working…',
+  busy = false, onConfirm, onCancel,
+}) {
+  const cancelRef = useRef(null);
+  const titleId = useId();
+
+  useEffect(() => {
+    if (!open) return undefined;
+    cancelRef.current?.focus();
+    const onKeyDown = (event) => {
+      if (event.key === 'Escape' && !busy) onCancel();
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [open, busy, onCancel]);
+
+  if (!open) return null;
+  return (
+    <div className="dialog-backdrop" onMouseDown={(event) => {
+      if (event.target === event.currentTarget && !busy) onCancel();
+    }}>
+      <section className="confirm-dialog" role="dialog" aria-modal="true" aria-labelledby={titleId}
+               aria-busy={busy || undefined}>
+        <h2 id={titleId}>{title}</h2>
+        {message && <p>{message}</p>}
+        <div className="confirm-dialog-actions">
+          <button type="button" className="btn btn-secondary" ref={cancelRef} onClick={onCancel} disabled={busy}>
+            {cancelLabel}
+          </button>
+          <Button variant="danger" onClick={onConfirm} disabled={busy}>{busy ? busyLabel : confirmLabel}</Button>
+        </div>
+      </section>
+    </div>
+  );
 }
 
 export function EmptyState({ children }) {
@@ -105,5 +173,63 @@ export function Table({ columns, rows, onRowClick, empty = 'Nothing to show yet.
         </tbody>
       </table>
     </div>
+  );
+}
+
+// Homepage "Details" panel. Shows a loading line, the error, or the empty text
+// instead of its children, so every homepage handles those states the same way.
+export function DetailCard({ title, loading, error, isEmpty, emptyText = 'Nothing to show yet.', footer, children }) {
+  let body = children;
+  if (loading) body = <p className="text-muted m-0" role="status">Loading…</p>;
+  else if (error) body = <Alert kind="error">{error}</Alert>;
+  else if (isEmpty) body = <EmptyState>{emptyText}</EmptyState>;
+  return (
+    <section className="card detail-card" aria-busy={loading || undefined}>
+      <h2>{title}</h2>
+      {body}
+      {footer && !loading && !error && <div className="detail-card-footer">{footer}</div>}
+    </section>
+  );
+}
+
+// Key counts inside a DetailCard. items: [{ label: 'Students', value: 12 }]
+export function StatGrid({ items }) {
+  return (
+    <dl className="stat-grid">
+      {items.map((item) => (
+        <div key={item.label} className="stat">
+          <dt>{item.label}</dt>
+          <dd className="stat-value">{item.value ?? '—'}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+// Homepage "Shortcuts". items: [{ to, label, description?, icon? }]
+// Links outside the signed-in role's own pages are never shown (the backend still
+// enforces permissions; this only keeps the menu honest).
+export function ShortcutGrid({ items, title = 'Shortcuts' }) {
+  const { user } = useAuth();
+  const base = ROLE_PATHS[user?.role];
+  const allowed = base ? items.filter((item) => item.to === base || item.to.startsWith(`${base}/`)) : [];
+  if (!allowed.length) return null;
+  return (
+    <nav className="shortcut-section" aria-label={title}>
+      <h2>{title}</h2>
+      <ul className="shortcut-grid">
+        {allowed.map((item) => (
+          <li key={item.to + item.label}>
+            <Link className="shortcut" to={item.to}>
+              <span className="shortcut-icon"><MenuIcon name={item.icon || item.to.split(/[/?]/).filter(Boolean).pop()} /></span>
+              <span className="shortcut-text">
+                <span className="shortcut-label">{item.label}</span>
+                {item.description && <span className="shortcut-description">{item.description}</span>}
+              </span>
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </nav>
   );
 }

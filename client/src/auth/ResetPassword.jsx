@@ -1,12 +1,14 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import api from '../api';
+import api, { getErrorMessage } from '../api';
+import { useToast } from '../feedback/ToastContext';
 import { Card, Field, Button, Alert } from '../ui';
 
 const isGucEmail = (email) =>
   email.endsWith('@guc.edu.eg') || email.endsWith('@student.guc.edu.eg');
 
 export default function ResetPassword() {
+  const toast = useToast();
   const [email, setEmail] = useState('');
   const [otp, setOtp] = useState('');
   const [resetToken, setResetToken] = useState('');
@@ -36,7 +38,7 @@ export default function ResetPassword() {
       setMessage(data.message);
       setStep('otp');
     } catch (err) {
-      setError(err.response?.data?.message || 'Could not request a reset code');
+      toast.error(getErrorMessage(err, 'Could not request a reset code'));
     } finally {
       setLoading(false);
     }
@@ -55,7 +57,7 @@ export default function ResetPassword() {
       setMessage(data.message);
       setStep('password');
     } catch (err) {
-      setError(err.response?.data?.message || 'Could not verify the reset code');
+      toast.error(getErrorMessage(err, 'Could not verify the reset code'));
     } finally {
       setLoading(false);
     }
@@ -79,10 +81,11 @@ export default function ResetPassword() {
         newPassword,
       });
       setMessage(data.message);
+      toast.success(data.message);
       setResetToken('');
       setComplete(true);
     } catch (err) {
-      setError(err.response?.data?.message || 'Could not reset the password');
+      toast.error(getErrorMessage(err, 'Could not reset the password'));
     } finally {
       setLoading(false);
     }

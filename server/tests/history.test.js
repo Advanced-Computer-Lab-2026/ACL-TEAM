@@ -3,11 +3,13 @@ const jwt = require('jsonwebtoken');
 const User = require('../src/models/User');
 const Course = require('../src/models/Course');
 const CourseRegistration = require('../src/models/CourseRegistration');
+const Term = require('../src/models/Term');
 const app = require('../src/app');
 
 jest.mock('../src/models/User', () => ({ findById: jest.fn(), findOne: jest.fn() }));
 jest.mock('../src/models/Course', () => ({ find: jest.fn() }));
 jest.mock('../src/models/CourseRegistration', () => ({ find: jest.fn() }));
+jest.mock('../src/models/Term', () => ({ findOne: jest.fn() }));
 
 const STUDENT_ID = '64b0000000000000000000bb';
 const ADVISOR_ID = '64b0000000000000000000aa';
@@ -17,6 +19,7 @@ function query(value) {
   const chain = {
     select: () => chain,
     populate: () => chain,
+    sort: () => chain,
     lean: () => chain,
     then: (resolve, reject) => Promise.resolve().then(result).then(resolve, reject),
   };
@@ -100,6 +103,10 @@ beforeEach(() => {
   User.findOne.mockImplementation(() => query(student));
   CourseRegistration.find.mockImplementation(() => query(registrations));
   Course.find.mockImplementation(() => query(catalog));
+  Term.findOne.mockImplementation(() => query({
+    termStart: new Date(Date.now() - 1000 * 60 * 60 * 24),
+    termEnd: new Date(Date.now() + 1000 * 60 * 60 * 24),
+  }));
 });
 
 describe('academic history API', () => {
@@ -125,6 +132,27 @@ describe('academic history API', () => {
     ]);
     expect(response.body.remainingCourses.map(({ code }) => code)).toEqual(['CSEN 201', 'CSEN 301']);
     expect(response.body.electiveOptions.map(({ code }) => code)).toEqual(['ELEC 901']);
+  });
+
+  it('does not count passed courses from the current or a future term as completed', async () => {
+    const day = 1000 * 60 * 60 * 24;
+    registrations.push(
+      registration('CSEN 601', 'passed', {
+        _id: 'current-term-pass',
+        term: { name: 'Winter', academicYear: '2026/2027', termStart: new Date(Date.now() - day), termEnd: new Date(Date.now() + day) },
+      }),
+      registration('CSEN 701', 'passed', {
+        _id: 'future-term-pass',
+        term: { name: 'Spring', academicYear: '2026/2027', termStart: new Date(Date.now() + 30 * day), termEnd: new Date(Date.now() + 120 * day) },
+      }),
+    );
+    const response = await request(app)
+      .get('/api/history/me')
+      .set('Authorization', `Bearer ${token()}`);
+
+    expect(response.status).toBe(200);
+    expect(response.body.completedCourses.map(({ code }) => code)).toEqual(['CSEN 102']);
+    expect(response.body.student.completedHours).toBe(3);
   });
 
   it('returns only unresolved failed or unattended course candidates and excludes approved removals', async () => {

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { PageHeader, Field, Button, Table, Alert, Badge } from '../../../ui';
+import { PageHeader, Field, Button, Table, Alert, Badge, StudentTypeBadge, WorkflowBadge } from '../../../ui';
 import api from '../../../api';
 import { useAuth } from '../../../context/AuthContext';
 import { ROLE_PATHS } from '../../roleConfig';
@@ -42,6 +42,8 @@ export default function StudentDirectory() {
   const [options, setOptions] = useState({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  // Filters start collapsed on phones so the list is visible without scrolling.
+  const [filtersOpen] = useState(() => !window.matchMedia('(max-width: 48rem)').matches);
 
   // Reload whenever the search or a filter changes (the short delay waits for the typing to pause).
   useEffect(() => {
@@ -66,27 +68,32 @@ export default function StudentDirectory() {
 
   const setFilter = (key) => (e) => setFilters((current) => ({ ...current, [key]: e.target.value }));
   const hasFilters = Object.values(filters).some((value) => value.trim());
+  const activeSelects = SELECTS.filter(({ key }) => filters[key].trim()).length;
+  const countOf = (type) => students.filter((s) => s.role === type).length;
   const open = (student) => navigate(`${base}/students/${student._id}`);
 
   const columns = [
     {
       key: 'fullName', header: 'Full name',
       render: (s) => (
-        <>
+        <span className="nowrap">
           <Link to={`${base}/students/${s._id}`} onClick={(e) => e.stopPropagation()}>{s.fullName}</Link>
           {s.isActive === false && <> <Badge tone="danger">Inactive</Badge></>}
-        </>
+        </span>
       ),
     },
-    { key: 'email', header: 'GUC email' },
-    { key: 'studentId', header: 'Student ID', render: (s) => show(s.studentId) },
-    { key: 'role', header: 'Student type', render: (s) => <Badge>{s.role}</Badge> },
+    { key: 'email', header: 'GUC email', render: (s) => <span className="text-small">{s.email}</span> },
+    { key: 'studentId', header: 'Student ID', render: (s) => <span className="nowrap">{show(s.studentId)}</span> },
+    { key: 'role', header: 'Student type', render: (s) => <span className="nowrap"><StudentTypeBadge type={s.role} /></span> },
     { key: 'major', header: 'Major', render: (s) => show(s.major) },
     { key: 'currentSemester', header: 'Semester', render: (s) => show(s.currentSemester) },
     { key: 'advisor', header: 'Advisor', render: (s) => (s.advisor ? s.advisor.fullName : '—') },
-    { key: 'workflowStatus', header: 'Workflow status', render: (s) => show(s.workflowStatus) },
+    { key: 'workflowStatus', header: 'Workflow status', render: (s) => <span className="nowrap"><WorkflowBadge status={s.workflowStatus} /></span> },
     { key: 'blockingStep', header: 'Blocking step', render: (s) => show(s.blockingStep) },
-    { key: 'updatedAt', header: 'Last update', render: (s) => (s.updatedAt ? new Date(s.updatedAt).toLocaleString() : '—') },
+    {
+      key: 'updatedAt', header: 'Last update',
+      render: (s) => <span className="nowrap text-small">{s.updatedAt ? new Date(s.updatedAt).toLocaleString() : '—'}</span>,
+    },
   ];
 
   return (
@@ -98,26 +105,53 @@ export default function StudentDirectory() {
       <div className="toolbar">
         <Field name="search" label="Search" type="search" value={filters.search} onChange={setFilter('search')}
                placeholder="Student ID, name or GUC email" autoComplete="off"
-               hint="Separate several terms with commas" style={{ width: '22rem', maxWidth: '100%' }} />
-        {SELECTS.map(({ key, label, choices }) => (
-          <Field key={key} as="select" name={key} label={label} value={filters[key]} onChange={setFilter(key)}>
-            <option value="">All</option>
-            {(choices(options) || []).map(asChoice).map((c) => (
-              <option key={c.value} value={c.value}>{c.label}</option>
-            ))}
-          </Field>
-        ))}
+               hint="Separate several terms with commas" className="input-md" />
         <Button variant="secondary" onClick={() => setFilters(EMPTY_FILTERS)} disabled={!hasFilters}>
           Clear filters
         </Button>
       </div>
 
-      <p aria-live="polite" style={{ color: 'var(--color-muted)' }}>
-        {loading ? 'Loading students…' : `${students.length} student${students.length === 1 ? '' : 's'} found`}
-      </p>
+      <details className="filter-panel" open={filtersOpen}>
+        <summary>Filters{activeSelects ? ` (${activeSelects} active)` : ''}</summary>
+        <div className="toolbar">
+          {SELECTS.map(({ key, label, choices }) => (
+            <Field key={key} as="select" name={key} label={label} value={filters[key]} onChange={setFilter(key)}>
+              <option value="">All</option>
+              {(choices(options) || []).map(asChoice).map((c) => (
+                <option key={c.value} value={c.value}>{c.label}</option>
+              ))}
+            </Field>
+          ))}
+        </div>
+      </details>
 
-      <Table columns={columns} rows={students} onRowClick={open}
-             empty={loading ? 'Loading students…' : 'No students match your search or filters.'} />
+      <div className="result-count" aria-live="polite">
+        {!(loading && !students.length) && (
+          <>
+            <strong>{students.length} student{students.length === 1 ? '' : 's'}</strong>
+            {hasFilters && <span className="text-muted">· filtered</span>}
+            {students.length > 0 && (
+              <span className="badge-row">
+                <Badge>{countOf('Normal Student')} Normal</Badge>
+                <Badge tone="info">{countOf('Advising Student')} Advising</Badge>
+              </span>
+            )}
+            {loading && <span className="text-muted">Updating…</span>}
+          </>
+        )}
+      </div>
+
+      {loading && !students.length ? (
+        <Alert>Loading students…</Alert>
+      ) : (
+        <Table columns={columns} rows={students} onRowClick={open}
+               empty={hasFilters ? (
+                 <>
+                   <p className="mt-0">No students match your search or filters.</p>
+                   <Button variant="secondary" onClick={() => setFilters(EMPTY_FILTERS)}>Clear filters</Button>
+                 </>
+               ) : 'There are no students yet.'} />
+      )}
     </>
   );
 }

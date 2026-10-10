@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import api from '../../../api';
+import api, { getErrorMessage } from '../../../api';
+import { useToast } from '../../../feedback/ToastContext';
 import { Card, Field, Button, Alert, Table, Badge } from '../../../ui';
 
 // Req 14 - Coordinator assigns or reassigns an advisor to an advising student.
@@ -19,13 +20,17 @@ const historyColumns = [
 export default function AssignAdvisorPanel({ advisor, onClose }) {
   const [key, setKey] = useState('');
   const [student, setStudent] = useState(null);
-  const [notice, setNotice] = useState(null); // { kind: 'error' | 'success', text }
+  const [notice, setNotice] = useState(null); // { kind: 'error', text } - lookup errors only
+  // Set right after a successful assign/reassign: { from: previous advisor name or null, to: new advisor name }
+  const [assigned, setAssigned] = useState(null);
+  const toast = useToast();
   const [busy, setBusy] = useState(false);
 
   const lookUp = async (e) => {
     e.preventDefault();
     setNotice(null);
     setStudent(null);
+    setAssigned(null);
     setBusy(true);
     try {
       const { data } = await api.get(`/advisor-assignments/${encodeURIComponent(key.trim())}`);
@@ -44,16 +49,18 @@ export default function AssignAdvisorPanel({ advisor, onClose }) {
       const { data } = await api.patch(`/advisor-assignments/${encodeURIComponent(student.id)}`, {
         advisorEmail: advisor.email,
       });
+      setAssigned({ from: student.advisor ? student.advisor.fullName : null, to: advisor.fullName });
       setStudent(data.student);
-      setNotice({ kind: 'success', text: data.message });
+      toast.success(data.message);
     } catch (err) {
-      setNotice({ kind: 'error', text: messageOf(err, 'Could not assign the advisor') });
+      toast.error(getErrorMessage(err, 'Could not assign the advisor'));
     } finally {
       setBusy(false);
     }
   };
 
-  const alreadyAdvisor = Boolean(student && student.advisor && student.advisor.email === advisor.email);
+  // Only true when the advisor was already assigned at lookup time, not after we just assigned them.
+  const alreadyAdvisor = !assigned && Boolean(student && student.advisor && student.advisor.email === advisor.email);
 
   return (
     <Card title={`Assign a student to ${advisor.fullName}`}>
@@ -76,7 +83,13 @@ export default function AssignAdvisorPanel({ advisor, onClose }) {
               : <Badge tone="warning">No advisor yet</Badge>}
           </p>
 
-          {alreadyAdvisor ? (
+          {assigned ? (
+            <Alert kind="success">
+              {assigned.from
+                ? `Reassigned from ${assigned.from} to ${assigned.to}.`
+                : `${assigned.to} is now the advisor of ${student.fullName}.`}
+            </Alert>
+          ) : alreadyAdvisor ? (
             <Alert kind="info">{advisor.fullName} is already this student's advisor.</Alert>
           ) : (
             <Button onClick={assign} disabled={busy}>

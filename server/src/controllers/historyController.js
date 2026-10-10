@@ -2,6 +2,7 @@ const mongoose = require('mongoose');
 const User = require('../models/User');
 const Course = require('../models/Course');
 const CourseRegistration = require('../models/CourseRegistration');
+const Term = require('../models/Term');
 const ROLES = require('../constants/roles');
 const { isStudentRole, numericGrade } = require('../constants/grading');
 
@@ -27,6 +28,23 @@ function courseFromRegistration(registration) {
     grade: registration.grade || null,
     numericGrade: numericGrade(registration.grade),
   };
+}
+
+// Same current-term lookup as currentTerm() in scheduleSwapController.js.
+function findCurrentTerm(now) {
+  const today = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+  return Term.findOne({ termStart: { $lte: now }, $or: [{ termEnd: { $gte: now } }, { termEnd: today }] })
+    .sort({ termStart: -1 })
+    .lean();
+}
+
+// A passed course counts as completed only if its term ended before the current term started.
+// Between terms (no current term) the term must simply have ended already.
+function completedRegistration(registration, currentTerm, now) {
+  const termEnd = registration.term?.termEnd;
+  if (registration.academicResult !== 'passed' || !termEnd) return false;
+  const cutoff = currentTerm?.termStart ? new Date(currentTerm.termStart) : now;
+  return new Date(termEnd) < cutoff;
 }
 
 function activeRegistration(registration, now) {
@@ -62,7 +80,8 @@ function mostRecentUnresolvedOutcome(registrations, passedCodes, removedCodes) {
 }
 
 async function loadHistory(student) {
-  const [registrations, courses] = await Promise.all([
+  const now = new Date();
+  const [registrations, courses, currentTerm] = await Promise.all([
     CourseRegistration.find({ student: student._id })
       .populate({ path: 'offering', populate: { path: 'course' } })
       .populate('term', 'academicYear name termStart termEnd')
@@ -72,9 +91,9 @@ async function loadHistory(student) {
         .select('code name creditHours prerequisites offeringSeason type')
         .lean()
       : Promise.resolve([]),
+    findCurrentTerm(now),
   ]);
 
-  const now = new Date();
   const currentRegistrations = registrations.filter((registration) => activeRegistration(registration, now));
   const passedRegistrations = registrations.filter((registration) => registration.academicResult === 'passed');
   const passedCodes = new Set(passedRegistrations.map((registration) => registration.offering?.course?.code).filter(Boolean));
@@ -84,7 +103,10 @@ async function loadHistory(student) {
     .map((registration) => registration.offering?.course?.code)
     .filter(Boolean));
 
-  const completedCourses = passedRegistrations.map(courseFromRegistration).filter(Boolean);
+  const completedCourses = registrations
+    .filter((registration) => completedRegistration(registration, currentTerm, now))
+    .map(courseFromRegistration)
+    .filter(Boolean);
   const currentCourses = currentRegistrations.map(courseFromRegistration).filter(Boolean);
   const completedHours = [...new Map(
     completedCourses.map((course) => [course.code, course.creditHours || 0])
