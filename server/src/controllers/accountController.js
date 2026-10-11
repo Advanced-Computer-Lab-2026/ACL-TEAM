@@ -1,5 +1,6 @@
 const mongoose = require('mongoose');
 const User = require('../models/User');
+const notify = require('../utils/notify');
 
 // Req 10 - Member 6. Administrators activate or deactivate user accounts.
 // Deactivating only flips User.isActive: login and the protect middleware already
@@ -55,6 +56,13 @@ exports.setAccountStatus = async (req, res) => {
     // updateOne changes only this field, so no other user data is touched or re-validated
     await User.updateOne({ _id: user._id }, { $set: { isActive } });
     user.isActive = isActive;
+    await notify([{
+      user: user._id,
+      message: isActive
+        ? `Your account was activated by ${req.user.fullName}.`
+        : `Your account was deactivated by ${req.user.fullName}. Your academic and scheduling history is kept.`,
+      type: isActive ? 'success' : 'warning',
+    }]);
     res.json({
       message: `${user.fullName}'s account is now ${isActive ? 'active' : 'deactivated'}`,
       account: toAccount(user),

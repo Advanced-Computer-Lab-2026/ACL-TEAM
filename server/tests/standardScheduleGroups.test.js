@@ -66,7 +66,7 @@ describe('standard schedule group assignment', () => {
       student: STUDENT, offering: OFFERING, term: TERM, assignedSlots: [SLOT], standardScheduleGroup: GROUP, status: 'registered',
     })]);
     expect(User.findById.mock.results[0].value).resolves.toEqual(expect.any(Object));
-    expect(res.body.student).toMatchObject({ standardScheduleGroup: GROUP, studyGroup: 'CS Semester 3 A', scheduleStatus: 'Processed' });
+    expect(res.body.student).toMatchObject({ standardScheduleGroup: GROUP, studyGroup: 'CS Semester 3 A', scheduleStatus: 'Processed', workflowStatus: 'Schedule Assigned' });
   });
 
   it.each([

@@ -2,6 +2,7 @@ const User = require('../models/User');
 const AdvisingSystemAdvisor = require('../models/AdvisingSystemAdvisor');
 const ROLES = require('../constants/roles');
 const { sendAdvisorAddedEmail, sendAdvisorRemovedEmail } = require('../services/advisorEmailService');
+const notify = require('../utils/notify');
 
 // Req 11, 12 - Coordinator adds or removes advisors from the advising system by GUC email.
 // Advisor accounts already exist (there is no sign-up), so adding only records that the
@@ -118,6 +119,11 @@ exports.addAdvisor = async (req, res) => {
     }
 
     const emailSent = await emailAdvisor(sendAdvisorAddedEmail, advisor, req.user);
+    await notify([{
+      user: advisor._id,
+      message: `${req.user.fullName} added you to the advising system.`,
+      type: 'success',
+    }]);
     res.status(201).json({
       message: `${advisor.fullName} was added to the advising system.${emailNote(emailSent, advisor.email)}`,
       emailSent,
@@ -150,6 +156,11 @@ exports.removeAdvisor = async (req, res) => {
     }
 
     const emailSent = await emailAdvisor(sendAdvisorRemovedEmail, advisor, req.user);
+    await notify([{
+      user: advisor._id,
+      message: `${req.user.fullName} removed you from the advising system. Your previous actions are kept in the schedule activity history.`,
+      type: 'warning',
+    }]);
     res.json({
       message: `${advisor.fullName} was removed from the advising system. Their previous actions are kept in the schedule activity history.${emailNote(emailSent, advisor.email)}`,
       emailSent,

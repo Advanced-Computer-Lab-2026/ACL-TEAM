@@ -14,7 +14,6 @@ const shortcuts = [
   { to: `${base}/history`, label: 'Academic history', description: 'Completed, current and remaining courses', icon: 'history' },
   { to: `${base}/transcript`, label: 'Transcript', description: 'View or download a yearly transcript', icon: 'transcript' },
   { to: `${base}/wallet`, label: 'Wallet', description: 'Balance and transaction history', icon: 'wallet' },
-  { to: `${base}/advisor`, label: 'My advisor', icon: 'advisor' },
   { to: `${base}/notifications`, label: 'Notifications', icon: 'notifications' },
 ];
 

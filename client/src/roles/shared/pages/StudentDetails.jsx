@@ -69,7 +69,9 @@ export default function StudentDetails() {
     try {
       const { data } = await api.put(`/standard-schedule-groups/${groupId}/students/${student.id}`);
       toast.success(data.message);
-      setStudent((current) => ({ ...current, studyGroup: data.student.studyGroup, standardScheduleGroup: data.student.standardScheduleGroup, scheduleStatus: data.student.scheduleStatus }));
+      setStudent((current) => ({ ...current, studyGroup: data.student.studyGroup, standardScheduleGroup: data.student.standardScheduleGroup, scheduleStatus: data.student.scheduleStatus, workflowStatus: data.student.workflowStatus }));
+      // Reload so the workflow status, blocking step and last update shown here match the server.
+      api.get(`/students/${encodeURIComponent(studentId)}`).then(({ data: fresh }) => setStudent(fresh)).catch(() => {});
     } catch (err) {
       toast.error(getErrorMessage(err, 'Could not assign the standard schedule group'));
     } finally {
@@ -128,16 +130,18 @@ export default function StudentDetails() {
               </dl>
             </DetailCard>
 
-            <DetailCard title="Advisor">
-              {student.advisor ? (
-                <dl className="details-list">
-                  <Row label="Name">{student.advisor.fullName}</Row>
-                  <Row label="GUC email">{student.advisor.email}</Row>
-                </dl>
-              ) : (
-                <p className="text-muted m-0">No advisor assigned</p>
-              )}
-            </DetailCard>
+            {isAdvising && (
+              <DetailCard title="Advisor">
+                {student.advisor ? (
+                  <dl className="details-list">
+                    <Row label="Name">{student.advisor.fullName}</Row>
+                    <Row label="GUC email">{student.advisor.email}</Row>
+                  </dl>
+                ) : (
+                  <p className="text-muted m-0">No advisor assigned</p>
+                )}
+              </DetailCard>
+            )}
 
             <DetailCard title="Workflow">
               <dl className="details-list">

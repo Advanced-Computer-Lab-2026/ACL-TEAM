@@ -4,6 +4,7 @@ const User = require('../models/User');
 const CourseOffering = require('../models/CourseOffering');
 const CourseRegistration = require('../models/CourseRegistration');
 const ROLES = require('../constants/roles');
+const notify = require('../utils/notify');
 
 const idIsValid = (id) => mongoose.isValidObjectId(id);
 
@@ -137,11 +138,19 @@ exports.assignStudent = async (req, res) => {
     student.standardScheduleGroup = group._id;
     student.studyGroup = group.name;
     student.scheduleStatus = 'Processed';
+    // Req 6 - the workflow status is derived from this completed action.
+    student.workflowStatus = 'Schedule Assigned';
+    student.blockingStep = undefined;
     await student.save();
+    await notify([{
+      user: student._id,
+      message: `The coordinator assigned you to the standard schedule ${group.name}. Your schedule was updated.`,
+      type: 'success',
+    }]);
 
     return res.json({
       message: `Assigned ${student.fullName} to ${group.name}`,
-      student: { id: student._id, standardScheduleGroup: group._id, studyGroup: group.name, scheduleStatus: student.scheduleStatus },
+      student: { id: student._id, standardScheduleGroup: group._id, studyGroup: group.name, scheduleStatus: student.scheduleStatus, workflowStatus: student.workflowStatus },
     });
   } catch (err) {
     console.error('Could not assign standard schedule group:', err.message);
