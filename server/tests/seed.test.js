@@ -8,11 +8,12 @@ const Offering = require('../src/models/CourseOffering');
 const Registration = require('../src/models/CourseRegistration');
 const Group = require('../src/models/StandardScheduleGroup');
 const Advisor = require('../src/models/AdvisingSystemAdvisor');
+const Notification = require('../src/models/Notification');
 const { numericGrade } = require('../src/constants/grading');
 const { seed } = require('../src/seed');
 
 const stored = new Map();
-const models = [User, Course, Term, Offering, Registration, Group, Advisor];
+const models = [User, Course, Term, Offering, Registration, Group, Advisor, Notification];
 const rows = (model) => stored.get(model);
 const byId = (model, id) => rows(model).find((row) => String(row._id) === String(id));
 const courseOf = (registration) => byId(Course, byId(Offering, registration.offering).course);

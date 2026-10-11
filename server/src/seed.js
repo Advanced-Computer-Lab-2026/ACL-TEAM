@@ -11,8 +11,10 @@ const Term = require('./models/Term');
 const CourseOffering = require('./models/CourseOffering');
 const CourseRegistration = require('./models/CourseRegistration');
 const StandardScheduleGroup = require('./models/StandardScheduleGroup');
+const Notification = require('./models/Notification');
 const { admin, coordinator, advisors, advisingStudents, normalStudents } = require('./data/users');
 const { calculateGpa } = require('./utils/calculateGpa');
+const { buildDemoNotifications } = require('./data/notifications');
 const { CURRENT_ACADEMIC_YEAR_START, courseSemester, coursesForSemester, termDetails, buildAcademicHistory } = require('./data/academicHistory');
 
 const PASSWORD = 'Password123!';
@@ -32,6 +34,30 @@ const STUDENT_WALLET_BALANCES = {
   '64-30001': 0, // Rana Khaled
   '64-30002': 0, // Ziad Amr
 };
+
+// Req 6 - workflow statuses and blocking steps per student type. Only "Schedule Assigned" is
+// set by an action today (assigning a normal student to a standard schedule group); the other
+// statuses come from sprint 2 actions, so they are seeded here. Students are given different
+// statuses in seed order so every stage of the workflow appears in the demo data.
+const ADVISING_WORKFLOW = [
+  ['Draft', 'Advisor is preparing the draft schedule'],
+  ['Ready for Student Review', 'Student must review the draft schedule'],
+  ['Change Request Pending', 'Advisor must respond to the change request'],
+  ['Pending Approval', 'Waiting for coordinator approval'],
+  ['Awaiting Payment Choice', 'Student must choose a payment option'],
+  ['Not Started', 'Advisor has not started the draft schedule'],
+  ['Deferred to Next Installment', null],
+  ['Ready to Process', 'Waiting for the schedule to be processed'],
+  ['Processed', null],
+  ['Reopened', 'Advisor must revise the reopened schedule'],
+];
+const NORMAL_WORKFLOW = [
+  ['Swap Request Open', 'Waiting for a matching swap partner'],
+  ['Schedule Assigned', null],
+  ['Swap Completed', null],
+  ['Swap Withdrawn', null],
+  ['Swap Expired', null],
+];
 
 function previewSeed() {
   const students = [...advisingStudents, ...normalStudents];
@@ -66,13 +92,16 @@ async function seed() {
     CourseOffering.deleteMany({}),
     CourseRegistration.deleteMany({}),
     StandardScheduleGroup.deleteMany({}),
+    Notification.deleteMany({}),
   ]);
 
   const createdCourses = await Course.insertMany(courses);
 
   const createdAdvisors = [];
+  const createdStaff = [];
   for (const u of [admin, coordinator, ...advisors]) {
     const doc = await User.create({ ...u, password: PASSWORD });
+    createdStaff.push(doc);
     if (u.role === 'Advisor') createdAdvisors.push(doc);
   }
 
@@ -239,6 +268,28 @@ async function seed() {
     student.scheduleStatus = 'Processed';
     await student.save();
   }
+
+  // Roles are final once GPAs are set, so statuses are assigned per student type here.
+  for (const [role, workflow] of [['Advising Student', ADVISING_WORKFLOW], ['Normal Student', NORMAL_WORKFLOW]]) {
+    const group = createdStudents.filter((student) => student.role === role);
+    for (const [i, student] of group.entries()) {
+      const [workflowStatus, blockingStep] = workflow[i % workflow.length];
+      student.workflowStatus = workflowStatus;
+      student.blockingStep = blockingStep || undefined;
+      await student.save();
+    }
+  }
+
+  const demoNotifications = await Notification.insertMany(buildDemoNotifications({
+    admin: createdStaff.find((u) => u.role === 'Administrator'),
+    coordinator: createdStaff.find((u) => u.role === 'Coordinator'),
+    advisors: createdAdvisors,
+    students: createdStudents,
+    term,
+    courseCount: createdCourses.length,
+    offeringCount: offeringByCourse.size,
+  }));
+  console.log(`Seeded ${demoNotifications.length} demo notifications.`);
   console.log(`Seeded ${historyTerms.size} history terms and ${historyRegistrations} completed course results (including failures).`);
   console.log(`Seeded 1 current term, ${offeringByCourse.size} published offerings, ${registrations} current registrations.`);
 

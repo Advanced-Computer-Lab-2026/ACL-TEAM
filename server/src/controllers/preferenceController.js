@@ -2,6 +2,7 @@ const User = require('../models/User');
 const Term = require('../models/Term');
 const SchedulingPreference = require('../models/SchedulingPreference');
 const ROLES = require('../constants/roles');
+const notify = require('../utils/notify');
 const { DAYS, DAY_TYPES, TIME_TYPES, TYPES, GROUP_TYPES, MAX_ITEMS, MAX_NOTE } = require('../constants/preferences');
 
 // Req 57 - an Advising Student submits or updates their scheduling preferences before the
@@ -142,6 +143,10 @@ exports.saveMine = async (req, res) => {
       { $set: { items: checked.items, note: checked.note } },
       { upsert: true, new: true, runValidators: true, setDefaultsOnInsert: true }
     ).lean();
+    await notify([{
+      user: req.user.advisor,
+      message: `${req.user.fullName} (${req.user.studentId}) updated their scheduling preferences.`,
+    }]);
     res.json({ message: 'Your scheduling preferences were saved', preferences: toPreferences(saved), deadline: window });
   } catch (err) {
     console.error('Could not save the preferences:', err.message);
