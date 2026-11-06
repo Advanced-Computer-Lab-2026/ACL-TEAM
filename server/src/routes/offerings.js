@@ -19,6 +19,9 @@ router.get('/:id', adminOnly, c.getOffering);
   router.delete('/:id/slots/:slotId', adminOnly, manage.deleteSlot);
   router.patch('/:id', adminOnly, manage.updateOffering);
   router.delete('/:id', adminOnly, manage.deleteOffering);
+
+  // Req 24: copy a previous term's offerings into a target term as drafts
+  router.post('/duplicate', adminOnly, require('../controllers/offeringDuplicateController').duplicateOfferings);
 }
 
 module.exports = router;
