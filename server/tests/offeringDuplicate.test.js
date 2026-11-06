@@ -96,6 +96,14 @@ describe('POST /api/offerings/duplicate (req 24)', () => {
     expect(res.body.flagged).toBeGreaterThan(0);
   });
 
+  it('does not repeat clashes the copies already had with each other in the source term', async () => {
+    byTerm[WINTER_25._id][1].slots = [slot()]; // MATH 103 now overlaps CSEN 102 (same room, same instructor? no)
+    byTerm[WINTER_25._id][1].instructors = ['Dr. A'];
+    const res = await send(body({ dryRun: true }));
+    expect(res.body.created.every((c) => c.clashes.length === 0)).toBe(true);
+    expect(res.body.flagged).toBe(1); // only PHYS 101's season warning
+  });
+
   it('flags courses the catalogue does not list for the target season', async () => {
     const res = await send(body({ dryRun: true }));
     expect(res.body.created.find((c) => c.code === 'PHYS 101').warnings[0]).toMatch(/not list PHYS 101 as offered in Winter/);

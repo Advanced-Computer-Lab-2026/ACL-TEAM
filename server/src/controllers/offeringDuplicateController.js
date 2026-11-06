@@ -19,16 +19,15 @@ const overlaps = (a, b) =>
   a.day === b.day && toMinutes(a.startTime) < toMinutes(b.endTime) && toMinutes(b.startTime) < toMinutes(a.endTime);
 const slotLabel = (code, s) => `${code} ${s.type} ${s.groupNumber} (${s.day} ${s.startTime}-${s.endTime}, ${s.room})`;
 
-// Flags room and instructor clashes of each copy against everything else in the target term
-// (existing offerings and the other copies). Returns { [code]: [clash, ...] }.
+// Flags room and instructor clashes that copying would create with offerings already in the
+// target term. Clashes between the copies themselves are not repeated: they existed in the
+// source term too. Returns { [code]: [clash, ...] }.
 const findClashes = (copies, existing) => {
-  const all = [...existing, ...copies];
   const result = {};
   for (const copy of copies) {
     const clashes = new Set();
     for (const slot of copy.slots) {
-      for (const other of all) {
-        if (other === copy) continue;
+      for (const other of existing) {
         for (const os of other.slots) {
           if (!overlaps(slot, os)) continue;
           if (os.room === slot.room) clashes.add(`Room ${slot.room}: ${slotLabel(copy.code, slot)} overlaps ${slotLabel(other.code, os)}`);
