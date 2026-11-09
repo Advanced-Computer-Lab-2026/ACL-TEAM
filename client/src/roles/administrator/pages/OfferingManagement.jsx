@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Card, Button, Field, Table, Alert, Badge, EmptyState } from '../../../ui';
 import api, { getErrorMessage } from '../../../api';
 import { useToast } from '../../../feedback/ToastContext';
+import DuplicateOfferings from './DuplicateOfferings'; // Req 24
 
 // Reqs 25, 26, 27 - Administrator (Member 6): update, delete, publish and unpublish
 // course offerings and their lecture / tutorial / lab slots.
@@ -100,6 +101,7 @@ function OfferingDetailsForm({ offering, onSaved, onStart }) {
 
 // Req 25: one lecture, tutorial or lab slot
 function SlotForm({ offering, slot, onSaved, onCancel }) {
+  const toast = useToast();
   const [values, setValues] = useState({
     type: slot.type, groupNumber: slot.groupNumber, day: slot.day, startTime: slot.startTime,
     endTime: slot.endTime, room: slot.room, maxCapacity: slot.maxCapacity,
@@ -271,6 +273,7 @@ export default function OfferingManagement({ initialTermId = '' }) {
   const [problems, setProblems] = useState([]);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [copying, setCopying] = useState(false); // req 24 panel open
 
   useEffect(() => {
     api.get('/terms')
@@ -356,14 +359,28 @@ export default function OfferingManagement({ initialTermId = '' }) {
     },
   ];
 
+  // After a copy, show the target term so the new drafts can be reviewed and published
+  const showCopied = (targetId) => {
+    setOpenId(null);
+    if (targetId === termId) load(targetId);
+    else setTermId(targetId);
+  };
+
   return (
     <>
+      {copying && terms.length > 0 && (
+        <DuplicateOfferings terms={terms} defaultTargetId={termId} onCopied={showCopied} onClose={() => setCopying(false)} />
+      )}
+
       <Card title="Manage offerings">
-        <div className="toolbar align-start">
+        <div className="toolbar">
           <Field as="select" name="term" label="Academic term" value={termId} onChange={(e) => { clearMessages(); setTermId(e.target.value); }}>
             {terms.length === 0 && <option value="">No terms yet</option>}
             {terms.map((t) => <option key={t._id} value={t._id}>{t.name} {t.academicYear}</option>)}
           </Field>
+          {!copying && terms.length > 1 && (
+            <Button variant="secondary" onClick={() => setCopying(true)}>Copy from a previous term</Button>
+          )}
         </div>
         <p className="field-hint mb-3">
           Only published offerings can be used for scheduling. Offerings with students assigned cannot be deleted or unpublished.
