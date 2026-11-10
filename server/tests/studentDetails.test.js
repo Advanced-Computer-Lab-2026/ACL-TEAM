@@ -1,9 +1,15 @@
 const request = require('supertest');
 const jwt = require('jsonwebtoken');
 const User = require('../src/models/User');
+const Course = require('../src/models/Course');
+const CourseRegistration = require('../src/models/CourseRegistration');
+const AdvisingScheduleDraft = require('../src/models/AdvisingScheduleDraft');
 const app = require('../src/app');
 
 jest.mock('../src/models/User', () => ({ findById: jest.fn(), findOne: jest.fn() }));
+jest.mock('../src/models/Course', () => ({ find: jest.fn() }));
+jest.mock('../src/models/CourseRegistration', () => ({ find: jest.fn() }));
+jest.mock('../src/models/AdvisingScheduleDraft', () => ({ findOne: jest.fn() }));
 
 const USER_ID = '64b0000000000000000000aa';
 const STUDENT_ID = '64b0000000000000000000bb';
@@ -16,7 +22,7 @@ const query = (doc) => {
 
 const student = (extra = {}) => ({
   _id: STUDENT_ID, studentId: '64-20001', fullName: 'Omar Hassan', email: 'omar.hassan@student.guc.edu.eg',
-  role: 'Advising Student', faculty: 'MET', major: 'CS', gpa: 1.6, studyGroup: '5th', currentSemester: 5,
+  role: 'Advising Student', faculty: 'MET', major: 'CS', gpa: 3.8, studyGroup: '5th', currentSemester: 5,
   academicStanding: 'Probation', enrollmentStatus: 'active', workflowStatus: 'Draft', blockingStep: 'Advisor review',
   isActive: true, updatedAt: '2026-10-04T10:00:00.000Z',
   advisor: { _id: 'a1', fullName: 'Dr. Laila Mansour', email: 'laila.mansour@guc.edu.eg' },
@@ -38,6 +44,9 @@ beforeEach(() => {
   process.env.JWT_SECRET = 'test-secret';
   jest.clearAllMocks();
   target = student();
+  Course.find.mockReturnValue(query([]));
+  CourseRegistration.find.mockReturnValue(query([]));
+  AdvisingScheduleDraft.findOne.mockReturnValue(query(null));
 });
 
 describe('GET /api/students/:studentId', () => {
@@ -55,7 +64,9 @@ describe('GET /api/students/:studentId', () => {
     expect(res.statusCode).toBe(200);
     expect(res.body).toMatchObject({
       fullName: 'Omar Hassan', studentId: '64-20001', studentType: 'Advising Student', major: 'CS',
-      currentSemester: 5, academicStanding: 'Probation', workflowStatus: 'Draft', accountStatus: 'active',
+      currentSemester: 5, academicStanding: 'Probation', workflowStatus: 'Not Started', accountStatus: 'active',
+      advisingReason: 'Probation', scheduleStatus: 'Not started', standardCreditHourAllowance: 30,
+      creditHourAllowance: 23, bachelorProjectEligible: false,
       advisor: { fullName: 'Dr. Laila Mansour', email: 'laila.mansour@guc.edu.eg' },
     });
   });

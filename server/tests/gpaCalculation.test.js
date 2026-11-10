@@ -53,11 +53,11 @@ it('rounds the final weighted GPA to one decimal before classification', () => {
   ]);
 
   expect(result.gpa).toBe(3.5);
-  expect(classifyGpa(result.gpa).role).toBe('Advising Student');
+  expect(classifyGpa(result.gpa).role).toBe('Normal Student');
   expect(classifyGpa(calculateGpa([
     registration('C-', 3),
     registration('D+', 3),
-  ]).gpa).role).toBe('Advising Student');
+  ]).gpa).role).toBe('Normal Student');
 });
 
 it('rounds a weighted average up at the half-tenth and down below it', () => {

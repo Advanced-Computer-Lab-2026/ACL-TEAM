@@ -3,12 +3,14 @@ const jwt = require('jsonwebtoken');
 const User = require('../src/models/User');
 const Course = require('../src/models/Course');
 const CourseRegistration = require('../src/models/CourseRegistration');
+const MandatoryCourseRemovalRequest = require('../src/models/MandatoryCourseRemovalRequest');
 const Term = require('../src/models/Term');
 const app = require('../src/app');
 
 jest.mock('../src/models/User', () => ({ findById: jest.fn(), findOne: jest.fn() }));
 jest.mock('../src/models/Course', () => ({ find: jest.fn() }));
 jest.mock('../src/models/CourseRegistration', () => ({ find: jest.fn() }));
+jest.mock('../src/models/MandatoryCourseRemovalRequest', () => ({ find: jest.fn() }));
 jest.mock('../src/models/Term', () => ({ findOne: jest.fn() }));
 
 const STUDENT_ID = '64b0000000000000000000bb';
@@ -92,6 +94,7 @@ beforeEach(() => {
     course('CSEN 301', { type: 'core', prerequisites: ['CSEN 201'], offeringSeason: ['Winter'] }),
     course('CSEN 401', { type: 'core', prerequisites: [], offeringSeason: ['Spring'] }),
     course('CSEN 501', { type: 'core', prerequisites: [], offeringSeason: ['Winter'] }),
+    course('CSEN 601', { type: 'core', prerequisites: [], offeringSeason: ['Spring'] }),
     course('ELEC 901', { type: 'elective', prerequisites: [], offeringSeason: ['Summer'] }),
   ];
 
@@ -102,6 +105,7 @@ beforeEach(() => {
   )));
   User.findOne.mockImplementation(() => query(student));
   CourseRegistration.find.mockImplementation(() => query(registrations));
+  MandatoryCourseRemovalRequest.find.mockImplementation(() => query([]));
   Course.find.mockImplementation(() => query(catalog));
   Term.findOne.mockImplementation(() => query({
     termStart: new Date(Date.now() - 1000 * 60 * 60 * 24),
@@ -130,7 +134,7 @@ describe('academic history API', () => {
     expect(response.body.currentCourses).toEqual([
       expect.objectContaining({ code: 'CSEN 501' }),
     ]);
-    expect(response.body.remainingCourses.map(({ code }) => code)).toEqual(['CSEN 201', 'CSEN 301']);
+    expect(response.body.remainingCourses.map(({ code }) => code)).toEqual(['CSEN 201', 'CSEN 301', 'CSEN 601']);
     expect(response.body.electiveOptions.map(({ code }) => code)).toEqual(['ELEC 901']);
   });
 
@@ -155,7 +159,7 @@ describe('academic history API', () => {
     expect(response.body.student.completedHours).toBe(3);
   });
 
-  it('returns only unresolved failed or unattended course candidates and excludes approved removals', async () => {
+  it('returns uncompleted mandatory courses and excludes passed, current and approved removals', async () => {
     callerRole = 'Coordinator';
     const response = await request(app)
       .get(`/api/history/student/${STUDENT_ID}/mandatory-courses`)
@@ -165,7 +169,20 @@ describe('academic history API', () => {
     expect(response.body.courses.map(({ code, status }) => ({ code, status }))).toEqual([
       { code: 'CSEN 201', status: 'failed' },
       { code: 'CSEN 301', status: 'unattended' },
+      { code: 'CSEN 601', status: 'not attempted' },
     ]);
+  });
+
+  it('hides an unattempted course after the coordinator approves its removal request', async () => {
+    callerRole = 'Coordinator';
+    MandatoryCourseRemovalRequest.find.mockImplementation(() => query([{ courseCode: 'CSEN 201' }]));
+
+    const response = await request(app)
+      .get(`/api/history/student/${STUDENT_ID}/mandatory-courses`)
+      .set('Authorization', `Bearer ${token()}`);
+
+    expect(response.status).toBe(200);
+    expect(response.body.courses.map(({ code }) => code)).toEqual(['CSEN 301', 'CSEN 601']);
   });
 
   it('allows a normal student to read their own academic history', async () => {

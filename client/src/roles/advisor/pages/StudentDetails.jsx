@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { PageHeader, Card, Alert, Badge, Table } from '../../../ui';
+import { PageHeader, Card, Alert, Badge, Field, Table } from '../../../ui';
 import api from '../../../api';
 
-// Req 53 - Advisor: open an advising student's details from the search / filter results.
+// Advisor: open a student record from the database-wide student list.
 // Reached from the list at /advisor/students. The preferences button opens req 58's page.
 const LIST_PATH = '/advisor/students';
 const API_PATH = '/advisor-students';
@@ -30,6 +30,9 @@ export default function StudentDetails() {
   const [student, setStudent] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [actionError, setActionError] = useState('');
+  const [draftPreferences, setDraftPreferences] = useState(undefined);
+  const [projectSemester, setProjectSemester] = useState('Winter');
 
   useEffect(() => {
     let cancelled = false;
@@ -45,12 +48,45 @@ export default function StudentDetails() {
     return () => { cancelled = true; };
   }, [id]);
 
+  const openDraftSchedule = async () => {
+    setActionError('');
+    try {
+      const { data } = await api.post(`/students/${encodeURIComponent(id)}/open-draft-schedule`);
+      setDraftPreferences(data.preferences);
+      setStudent((current) => ({
+        ...current,
+        scheduleStatus: 'Open draft',
+        workflowStatus: 'Draft',
+        blockingStep: data.draft.blockingStep,
+      }));
+    } catch (err) {
+      setActionError(err.response?.data?.message || 'Could not open the draft schedule');
+    }
+  };
+
+  const addBachelorProject = async () => {
+    setActionError('');
+    try {
+      const { data } = await api.post(`/students/${encodeURIComponent(id)}/bachelor-project`, { semester: projectSemester });
+      setDraftPreferences(data.draft.preferencesSnapshot);
+      setStudent((current) => ({
+        ...current,
+        scheduleStatus: 'Open draft',
+        workflowStatus: 'Pending Approval',
+        blockingStep: data.draft.blockingStep,
+        bachelorProjectSemester: data.draft.bachelorProject?.semester || null,
+      }));
+    } catch (err) {
+      setActionError(err.response?.data?.message || 'Could not add the bachelor project');
+    }
+  };
+
   const back = <Link className="btn btn-secondary" to={LIST_PATH}>Back to students</Link>;
 
   if (loading) {
     return (
       <>
-        <PageHeader title="Student advising details" actions={back} />
+        <PageHeader title="Student details" actions={back} />
         <Alert>Loading student…</Alert>
       </>
     );
@@ -59,17 +95,24 @@ export default function StudentDetails() {
   if (error || !student) {
     return (
       <>
-        <PageHeader title="Student advising details" actions={back} />
+        <PageHeader title="Student details" actions={back} />
         <Alert kind="error">{error || 'Student not found'}</Alert>
       </>
     );
   }
 
-  // Only show advising fields that have a value for this student.
+  const isAdvisingStudent = student.studentType === 'Advising Student';
   const statusRows = [
-    ['Advising reason', student.advisingReason],
+    ...(isAdvisingStudent ? [
+      ['Advising reason', student.advisingReason],
+      ['Pending request', student.pendingRequestType],
+      ['Standard credit-hour allowance', student.standardCreditHourAllowance],
+      ...(Number(student.gpa) >= 3.7 || student.academicStanding === 'Probation'
+        ? [['Maximum credit hours on probation', student.creditHourAllowance]]
+        : []),
+      ['Bachelor project eligible', student.bachelorProjectEligible === true ? 'Yes' : student.bachelorProjectEligible === false ? 'No' : undefined],
+    ] : []),
     ['Schedule status', student.scheduleStatus],
-    ['Pending request', student.pendingRequestType],
     ['Workflow status', student.workflowStatus],
     ['Blocking step', student.blockingStep],
   ].filter(([, value]) => value !== undefined && value !== null && value !== '');
@@ -93,10 +136,46 @@ export default function StudentDetails() {
             <Link className="btn btn-secondary" to={`${LIST_PATH}/${id}/history`}>Academic history</Link>
             <Link className="btn btn-secondary" to={`${LIST_PATH}/${id}/transcript`}>Transcript</Link>
             <Link className="btn btn-secondary" to={`${LIST_PATH}/${id}/mandatory-courses`}>Mandatory courses</Link>
+            {isAdvisingStudent && (
+              <>
+                <button type="button" className="btn btn-secondary" onClick={openDraftSchedule}>Open draft schedule</button>
+                <Field as="select" label="Bachelor project term" name="projectSemester" value={projectSemester}
+                       onChange={(event) => setProjectSemester(event.target.value)}>
+                  <option value="Winter">Winter</option>
+                  <option value="Spring">Spring</option>
+                </Field>
+                <button type="button" className="btn btn-primary" onClick={addBachelorProject}
+                        disabled={!student.bachelorProjectEligible}>Add bachelor project</button>
+                <Link className="btn btn-primary" to={`${LIST_PATH}/${id}/mandatory-course-removal`}>Request course removal</Link>
+              </>
+            )}
             {back}
           </div>
         )}
       />
+
+      {actionError && <Alert kind="error">{actionError}</Alert>}
+      {draftPreferences !== undefined && (
+        <Card title="Preferences shown on the draft">
+          {!draftPreferences ? (
+            <p className="text-muted mb-0">No preferences were submitted. The draft schedule was still created.</p>
+          ) : (
+            <>
+              {draftPreferences.items?.length ? (
+                <ol>
+                  {draftPreferences.items.map((item, index) => (
+                    <li key={`${item.type}-${index}`}>
+                      {[item.type, item.day, item.start && `${item.start}-${item.end}`, item.courseCode, item.groupNumber && `Group ${item.groupNumber}`]
+                        .filter(Boolean).join(' · ')}
+                    </li>
+                  ))}
+                </ol>
+              ) : <p className="text-muted">The student submitted no preference items.</p>}
+              {draftPreferences.note && <p className="mb-0">Note: {draftPreferences.note}</p>}
+            </>
+          )}
+        </Card>
+      )}
 
       <div className="toolbar align-center">
         {student.academicStanding && <Badge tone={standingTone(student.academicStanding)}>{student.academicStanding}</Badge>}
@@ -110,6 +189,7 @@ export default function StudentDetails() {
           <dl className="details-list">
             <Row label="Full name">{show(student.fullName)}</Row>
             <Row label="Student ID">{show(student.studentId)}</Row>
+            <Row label="Student type">{show(student.studentType)}</Row>
             <Row label="GUC email">{show(student.email)}</Row>
             <Row label="Faculty">{show(student.faculty)}</Row>
             <Row label="Major">{show(student.major)}</Row>

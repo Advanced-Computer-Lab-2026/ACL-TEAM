@@ -2,6 +2,7 @@ const mongoose = require('mongoose');
 const bcrypt = require('bcryptjs');
 const ROLES = require('../constants/roles');
 const { MIN_GPA, MAX_GPA, validGpa, isStudentRole, classifyGpa } = require('../constants/grading');
+const { ADVISING_REASONS } = require('../constants/advising');
 
 const advisorChangeSchema = new mongoose.Schema(
   {
@@ -37,7 +38,8 @@ const userSchema = new mongoose.Schema(
     workflowStatus: String,
     blockingStep: String,
     walletBalance: { type: Number, default: 0 },
-    advisingReason: String,
+    advisingReason: { type: String, enum: ADVISING_REASONS },
+    transferOrigin: { type: String, trim: true, default: '' },
     scheduleStatus: String,
     pendingRequestType: String,
 

@@ -2,9 +2,11 @@ const mongoose = require('mongoose');
 const User = require('../models/User');
 const Course = require('../models/Course');
 const CourseRegistration = require('../models/CourseRegistration');
+const MandatoryCourseRemovalRequest = require('../models/MandatoryCourseRemovalRequest');
 const Term = require('../models/Term');
 const ROLES = require('../constants/roles');
 const { isStudentRole, numericGrade } = require('../constants/grading');
+const { mandatoryCourseCandidates } = require('../utils/mandatoryCourseCandidates');
 
 const STUDENT_ID = /^\d{2}-\d{5}$/;
 const OBJECT_ID = /^[a-f\d]{24}$/i;
@@ -209,35 +211,26 @@ exports.mandatoryCourses = async (req, res) => {
       return res.status(404).json({ message: 'Advising student not found' });
     }
 
-    const registrations = await CourseRegistration.find({ student: student._id })
-      .populate({ path: 'offering', populate: { path: 'course' } })
-      .populate('term', 'academicYear name termStart termEnd')
-      .lean();
-
-    const now = new Date();
-    const currentCodes = new Set(
-      registrations.filter((registration) => activeRegistration(registration, now))
-        .map((registration) => registration.offering?.course?.code)
-        .filter(Boolean)
+    const [registrations, courses, approvedRequests] = await Promise.all([
+      CourseRegistration.find({ student: student._id })
+        .populate({ path: 'offering', populate: { path: 'course' } })
+        .populate('term', 'academicYear name termStart termEnd')
+        .lean(),
+      student.faculty && student.major
+        ? Course.find({ faculty: student.faculty, majors: student.major })
+          .select('code name type creditHours')
+          .lean()
+        : Promise.resolve([]),
+      MandatoryCourseRemovalRequest.find({ student: student._id, status: 'Approved' })
+        .select('courseCode')
+        .lean(),
+    ]);
+    const candidates = mandatoryCourseCandidates(
+      courses,
+      registrations,
+      new Date(),
+      approvedRequests.map((item) => item.courseCode)
     );
-    const passedCodes = new Set(
-      registrations.filter((registration) => registration.academicResult === 'passed')
-        .map((registration) => registration.offering?.course?.code)
-        .filter(Boolean)
-    );
-    const removedCodes = new Set();
-    const candidates = mostRecentUnresolvedOutcome(registrations, passedCodes, removedCodes)
-      .map((registration) => courseFromRegistration(registration))
-      .filter((course) => course && !currentCodes.has(course.code))
-      .map((course) => ({
-        code: course.code,
-        name: course.name,
-        status: course.result,
-        grade: course.grade,
-        creditHours: course.creditHours,
-        term: course.term,
-      }))
-      .sort((a, b) => a.code.localeCompare(b.code));
 
     return res.json({
       student: {

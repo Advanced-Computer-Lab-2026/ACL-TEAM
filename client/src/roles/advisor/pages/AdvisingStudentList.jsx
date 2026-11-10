@@ -52,6 +52,7 @@ const columns = [
     ),
   },
   { key: 'studentId', header: 'Student ID', render: (student) => <span className="nowrap">{displayValue(student.studentId)}</span> },
+  { key: 'studentType', header: 'Student type', render: (student) => displayValue(student.studentType) },
   {
     key: 'advisor',
     header: 'Assigned advisor',
@@ -136,7 +137,7 @@ export default function AdvisingStudentList() {
 
   return (
     <>
-      <PageHeader title="Advising students" subtitle="Search and review students across all advisors." />
+      <PageHeader title="All students" subtitle="Search and review every student account in the database." />
       <div className="advisor-student-controls">
         <Card title="Search students">
           <form onSubmit={applySearch}>
@@ -146,7 +147,7 @@ export default function AdvisingStudentList() {
               value={draftSearch}
               onChange={(event) => setDraftSearch(event.target.value)}
               placeholder="Name, ID, or email; e.g. Karim, 61-20007"
-              hint="Use any order. Separate multiple details with commas; every detail must match. Search includes students assigned to every advisor. Student IDs use XX-XXXXX format, for example 64-12345."
+              hint="Use any order. Separate multiple details with commas; every detail must match. Search includes normal and advising students assigned to every advisor. Student IDs use XX-XXXXX format, for example 64-12345."
             />
             <div className="toolbar">
               <Button type="submit">Search</Button>
@@ -159,7 +160,7 @@ export default function AdvisingStudentList() {
             <div className="advisor-student-filter-fields">
               <Field label="Advisor" as="select" name="advisor" value={draftFilters.advisor} onChange={updateDraftFilter}>
                 <option value="">All advisors</option>
-                <option value="mine">My assigned students</option>
+                <option value="mine">My assigned advising students</option>
                 {filterOptions.advisors.map((advisor) => (
                   <option key={advisor._id} value={advisor._id}>{advisor.fullName}</option>
                 ))}
@@ -191,13 +192,13 @@ export default function AdvisingStudentList() {
       <Card title={`Students (${students.length})`}>
         {error && <Alert kind="error">{error}</Alert>}
         {loading
-          ? <Alert>Loading advising students...</Alert>
+          ? <Alert>Loading students...</Alert>
           : !error && (
             <Table
               columns={columns}
               rows={students}
               onRowClick={(student) => navigate(`${DETAILS_PATH}/${student._id}`)}
-              empty="No advising students match these filters."
+              empty="No students match these filters."
             />
           )}
       </Card>

@@ -9,7 +9,7 @@ const GRADE_POINTS = Object.freeze({
 });
 const MIN_GPA = 0.7;
 const MAX_GPA = 5.0;
-const ADVISING_GPA = 3.5;
+const ADVISING_GPA = 3.7;
 const isStudentRole = (role) => [ROLES.NORMAL_STUDENT, ROLES.ADVISING_STUDENT].includes(role);
 const validGpa = (gpa) => Number.isFinite(gpa) && gpa >= MIN_GPA && gpa <= MAX_GPA;
 

@@ -54,8 +54,8 @@ afterAll(() => jest.restoreAllMocks());
 
 it('creates valid demo accounts, graded history, current enrollments and standard schedules', () => {
   expect(students()).toHaveLength(12);
-  expect(students().filter((student) => student.role === 'Advising Student')).toHaveLength(10);
-  expect(students().filter((student) => student.role === 'Normal Student')).toHaveLength(2);
+  expect(students().filter((student) => student.role === 'Advising Student')).toHaveLength(9);
+  expect(students().filter((student) => student.role === 'Normal Student')).toHaveLength(3);
   for (const student of students()) {
     expect(resultsOf(student).length).toBeGreaterThan(0);
     expect(currentOf(student).length).toBeGreaterThan(0);
@@ -63,6 +63,12 @@ it('creates valid demo accounts, graded history, current enrollments and standar
       expect(student.scheduleStatus).toBe('Processed');
       expect(byId(Group, student.standardScheduleGroup).published).toBe(true);
     }
+  }
+  for (const student of students().filter((item) => item.studentId.startsWith('64-200'))) {
+    expect(byId(User, student.advisor)?.role).toBe('Advisor');
+  }
+  for (const student of students().filter((item) => item.studentId.startsWith('64-300'))) {
+    expect(student.advisor).toBeUndefined();
   }
 });
 
@@ -77,7 +83,7 @@ it('derives each stored GPA from recorded grades and course hours, replacing suc
     const weightedTenths = contributing.reduce((total, result) => total
       + Math.round(numericGrade(result.grade) * 10) * courseOf(result).creditHours, 0);
     expect(student.gpa).toBe(Math.round(weightedTenths / hours) / 10);
-    expect(student.role).toBe(student.gpa >= 3.5 ? 'Advising Student' : 'Normal Student');
+    expect(student.role).toBe(student.gpa >= 3.7 ? 'Advising Student' : 'Normal Student');
   }
 });
 

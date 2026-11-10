@@ -1,11 +1,16 @@
 const mongoose = require('mongoose');
 const User = require('../models/User');
+const Course = require('../models/Course');
+const CourseRegistration = require('../models/CourseRegistration');
+const AdvisingScheduleDraft = require('../models/AdvisingScheduleDraft');
 const ROLES = require('../constants/roles');
+const { buildAdvisingStudentSummary } = require('../utils/advisingStudentSummary');
+const { ADVISING_REASONS } = require('../constants/advising');
 
+const studentRoles = [ROLES.ADVISING_STUDENT, ROLES.NORMAL_STUDENT];
 const searchFields = ['studentId', 'fullName', 'email'];
 const filterFields = {
 	major: 'major',
-	advisingReason: 'advisingReason',
 	scheduleStatus: 'scheduleStatus',
 	pendingRequestType: 'pendingRequestType',
 };
@@ -20,7 +25,8 @@ function distinctStrings(values) {
 }
 
 exports.list = async (req, res) => {
-	const query = { role: ROLES.ADVISING_STUDENT };
+	const query = { role: { $in: studentRoles } };
+	const advisingReasonFilter = typeof req.query.advisingReason === 'string' ? req.query.advisingReason.trim() : '';
 	const search = typeof req.query.search === 'string' ? req.query.search.trim() : '';
 	const searchTerms = search.split(',').map((term) => term.trim()).filter(Boolean);
 
@@ -51,7 +57,7 @@ exports.list = async (req, res) => {
 
 	try {
 		const studentQuery = User.find(query)
-			.select('studentId fullName email major advisor advisingReason scheduleStatus pendingRequestType workflowStatus blockingStep updatedAt')
+			.select('studentId fullName email role faculty major gpa academicStanding currentSemester advisor advisingReason transferOrigin scheduleStatus pendingRequestType workflowStatus blockingStep updatedAt')
 			.populate('advisor', 'fullName email')
 			.sort({ fullName: 1 })
 			.lean();
@@ -59,24 +65,72 @@ exports.list = async (req, res) => {
 			.select('fullName email')
 			.sort({ fullName: 1 })
 			.lean();
-		const metadataQuery = Object.keys(filterFields).map((field) =>
-			User.distinct(field, { role: ROLES.ADVISING_STUDENT })
+		const metadataFields = Object.keys(filterFields);
+		const metadataQuery = metadataFields.map((field) =>
+			User.distinct(field, { role: { $in: studentRoles } })
 		);
 
-		const [students, advisors, ...metadata] = await Promise.all([
+		const [rawStudents, advisors, ...metadata] = await Promise.all([
 			studentQuery,
 			advisorQuery,
 			...metadataQuery,
 		]);
+		let students = rawStudents;
+		if (rawStudents.length) {
+			const studentIds = rawStudents.map((student) => student._id);
+			const courseQueries = [...new Map(rawStudents
+				.filter((student) => student.faculty && student.major)
+				.map((student) => [`${student.faculty}:${student.major}`, { faculty: student.faculty, majors: student.major }])
+			).values()];
+			const [registrations, courses, drafts] = await Promise.all([
+				CourseRegistration.find({ student: { $in: studentIds } })
+					.populate({ path: 'offering', populate: { path: 'course', select: 'code name' } })
+					.populate('term', 'termStart')
+					.lean(),
+				courseQueries.length
+					? Course.find({ $or: courseQueries }).select('code name type recommendedSemester recommendedSemesterByMajor faculty majors').lean()
+					: Promise.resolve([]),
+				AdvisingScheduleDraft.find({ student: { $in: studentIds } }).lean(),
+			]);
+			const registrationsByStudent = new Map();
+			for (const registration of registrations) {
+				const key = String(registration.student);
+				if (!registrationsByStudent.has(key)) registrationsByStudent.set(key, []);
+				registrationsByStudent.get(key).push(registration);
+			}
+			const draftsByStudent = new Map(drafts.map((draft) => [String(draft.student), draft]));
+			students = rawStudents.map((student) => {
+				const summary = buildAdvisingStudentSummary({
+					...student,
+					advisingScheduleDraft: draftsByStudent.get(String(student._id)),
+				}, courses.filter((course) => course.faculty === student.faculty && (course.majors || []).includes(student.major)),
+				registrationsByStudent.get(String(student._id)) || []);
+				return {
+					...student,
+					studentType: student.role,
+					advisingReason: summary.advisingReason,
+					scheduleStatus: summary.scheduleStatus,
+					workflowStatus: summary.workflowStatus,
+					blockingStep: summary.blockingStep,
+					standardCreditHourAllowance: summary.standardCreditHourAllowance,
+					creditHourAllowance: summary.creditHourAllowance,
+					bachelorProjectEligible: summary.bachelorProjectEligible,
+				};
+			});
+		}
+		if (advisingReasonFilter) {
+			const reasonPattern = new RegExp(escapeRegExp(advisingReasonFilter), 'i');
+			students = students.filter((student) => reasonPattern.test(student.advisingReason || ''));
+		}
 
 		return res.json({
 			students,
 			filterOptions: {
 				advisors,
 				majors: distinctStrings(metadata[0]),
-				advisingReasons: distinctStrings(metadata[1]),
-				scheduleStatuses: distinctStrings(metadata[2]),
-				pendingRequestTypes: distinctStrings(metadata[3]),
+				advisingReasons: ADVISING_REASONS,
+				scheduleStatuses: distinctStrings(metadata[1]),
+				pendingRequestTypes: distinctStrings(metadata[2]),
 			},
 		});
 	} catch (err) {
@@ -88,8 +142,8 @@ exports.list = async (req, res) => {
 // Fields an advisor may see on the details page. A positive list, so password hashes
 // and any other private fields on the User document are never sent.
 const detailFields = [
-	'studentId', 'fullName', 'email', 'faculty', 'major', 'gpa', 'academicStanding', 'studyGroup',
-	'currentSemester', 'enrollmentStatus', 'advisor', 'advisingReason',
+	'studentId', 'fullName', 'email', 'role', 'faculty', 'major', 'gpa', 'academicStanding', 'studyGroup',
+	'currentSemester', 'enrollmentStatus', 'advisor', 'advisingReason', 'transferOrigin',
 	'scheduleStatus', 'pendingRequestType', 'workflowStatus', 'blockingStep',
 	'advisorHistory', 'createdAt', 'updatedAt',
 ].join(' ');
@@ -101,15 +155,35 @@ exports.get = async (req, res) => {
 	}
 
 	try {
-		const student = await User.findOne({ _id: req.params.id, role: ROLES.ADVISING_STUDENT })
+		const student = await User.findOne({ _id: req.params.id, role: { $in: studentRoles } })
 			.select(detailFields)
 			.populate('advisor', 'fullName email')
 			.populate('advisorHistory.from advisorHistory.to advisorHistory.changedBy', 'fullName')
 			.lean();
 
-		if (!student) return res.status(404).json({ message: 'Advising student not found' });
+		if (!student) return res.status(404).json({ message: 'Student not found' });
 
+		const [registrations, courses, advisingScheduleDraft] = await Promise.all([
+			CourseRegistration.find({ student: student._id })
+			.populate({ path: 'offering', populate: { path: 'course', select: 'code name' } })
+			.populate('term', 'termStart')
+			.lean(),
+			Course.find({ faculty: student.faculty, majors: student.major })
+			.select('code name type recommendedSemester recommendedSemesterByMajor')
+			.lean(),
+			AdvisingScheduleDraft.findOne({ student: student._id }).lean(),
+		]);
+		const summary = buildAdvisingStudentSummary({ ...student, advisingScheduleDraft }, courses, registrations);
 		student.advisorHistory = (student.advisorHistory || []).slice().reverse(); // newest first
+		student.studentType = student.role;
+		student.advisingReason = summary.advisingReason;
+		student.scheduleStatus = summary.scheduleStatus;
+		student.workflowStatus = summary.workflowStatus;
+		student.blockingStep = summary.blockingStep;
+		student.standardCreditHourAllowance = summary.standardCreditHourAllowance;
+		student.creditHourAllowance = summary.creditHourAllowance;
+		student.bachelorProjectEligible = summary.bachelorProjectEligible;
+		student.bachelorProjectSemester = advisingScheduleDraft?.bachelorProject?.semester || null;
 		return res.json(student);
 	} catch (err) {
 		console.error('Could not load the advising student:', err.message);

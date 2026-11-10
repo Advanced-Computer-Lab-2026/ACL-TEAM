@@ -2,6 +2,7 @@ const base = '/coordinator';
 export default [
   { to: base, label: 'Home', end: true },
   { to: `${base}/students`, label: 'Students' },
+  { to: `${base}/mandatory-course-removal-requests`, label: 'Mandatory removals' },
   { to: `${base}/advisors`, label: 'Advisors' },
   { to: `${base}/templates`, label: 'Schedule templates' },
   { to: `${base}/notifications`, label: 'Notifications' },

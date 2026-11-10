@@ -25,7 +25,9 @@ it.each([
   [0.7, 'Normal Student', 'Good Academic Standing'],
   [1.8, 'Normal Student', 'Good Academic Standing'],
   [3.499, 'Normal Student', 'Good Academic Standing'],
-  [3.5, 'Advising Student', 'Probation'],
+  [3.5, 'Normal Student', 'Good Academic Standing'],
+  [3.699, 'Normal Student', 'Good Academic Standing'],
+  [3.7, 'Advising Student', 'Probation'],
   [5, 'Advising Student', 'Probation'],
 ])('classifies GPA %s without changing its numeric value', async (gpa, role, academicStanding) => {
   const user = account(gpa);
@@ -82,9 +84,9 @@ it('seeds roles and standing consistently with the German GPA threshold', () => 
   for (const student of [...advisingStudents, ...normalStudents]) {
     expect(student).toMatchObject(classifyGpa(student.gpa));
   }
-  expect(advisingStudents.find((s) => s.studentId === '64-20004').role).toBe('Advising Student');
+  expect(normalStudents.find((s) => s.studentId === '64-20004').role).toBe('Normal Student');
   expect(normalStudents.some((s) => s.studentId === '64-30001')).toBe(true);
   expect(normalStudents.some((s) => s.studentId === '64-30002')).toBe(true);
-  expect(normalStudents.every((s) => s.gpa < 3.5)).toBe(true);
-  expect(advisingStudents.every((s) => s.gpa >= 3.5)).toBe(true);
+  expect(normalStudents.every((s) => s.gpa < 3.7)).toBe(true);
+  expect(advisingStudents.every((s) => s.gpa >= 3.7)).toBe(true);
 });

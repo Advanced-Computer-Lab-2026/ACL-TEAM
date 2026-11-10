@@ -51,7 +51,7 @@ function calculateGpa(registrations) {
 
   // GUC uses sum(grade points * course credits) / sum(course credits).
   // Round only the final weighted average to the one decimal place used by
-  // this app; the stored value also determines the 3.5 advising threshold.
+  // this app; the stored value also determines the 3.7 advising threshold.
   return {
     gpa: totalCredits ? Math.round(weightedGradeTenths / totalCredits) / 10 : null,
     totalCredits,
