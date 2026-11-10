@@ -119,10 +119,11 @@ async function seed() {
       walletBalance: STUDENT_WALLET_BALANCES[s.studentId] ?? 0,
     }));
   }
-  for (const s of normalStudents) {
+  for (const { advisorIndex, ...s } of normalStudents) {
     createdStudents.push(await User.create({
       ...s,
       password: PASSWORD,
+      ...(Number.isInteger(advisorIndex) ? { advisor: createdAdvisors[advisorIndex]._id } : {}),
       walletBalance: STUDENT_WALLET_BALANCES[s.studentId] ?? 0,
     }));
   }

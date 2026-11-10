@@ -33,7 +33,7 @@ const rows = [
   ['64-20010', 'Mostafa Saeed', 'mostafa.saeed', 'DMET', '10th', 'active'],
 ];
 
-// advisorIndex spreads the students over the 5 advisors (2 each)
+// advisorIndex preserves the supplied advisor assignment for each cohort student.
 function simulatedStudent(student) {
   const gpa = calculateGpa(buildAcademicHistory(student, courses)).gpa;
   return { ...student, gpa, ...classifyGpa(gpa) };
@@ -48,7 +48,7 @@ const advisingStudents = students.filter((student) => student.role === ROLES.ADV
 // Extra, optional: normal students for testing (not required by the evaluation sheet)
 const normalStudents = [
   ...students.filter((student) => student.role === ROLES.NORMAL_STUDENT)
-    .map(({ advisorIndex, ...student }) => student),
+    .map((student) => student),
   simulatedStudent({ studentId: '64-30001', fullName: 'Rana Khaled', email: 'rana.khaled@student.guc.edu.eg',
     faculty: 'MET', major: 'CS', studyGroup: '3rd', currentSemester: 3, enrollmentStatus: 'active' }),
   simulatedStudent({ studentId: '64-30002', fullName: 'Ziad Amr', email: 'ziad.amr@student.guc.edu.eg',

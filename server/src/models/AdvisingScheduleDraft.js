@@ -1,0 +1,42 @@
+const mongoose = require('mongoose');
+
+const draftCourseSchema = new mongoose.Schema(
+  {
+    course: { type: mongoose.Schema.Types.ObjectId, ref: 'Course', required: true },
+    courseCode: { type: String, required: true, trim: true, uppercase: true },
+    courseName: { type: String, required: true, trim: true },
+    category: { type: String, enum: ['core', 'huma'], required: true },
+    creditHours: { type: Number, required: true, min: 0 },
+  },
+  { _id: false }
+);
+
+const bachelorProjectSchema = new mongoose.Schema(
+  {
+    course: { type: mongoose.Schema.Types.ObjectId, ref: 'Course', required: true },
+    courseCode: { type: String, required: true, default: 'BACH 800' },
+    semester: { type: String, enum: ['Winter', 'Spring'], required: true },
+    creditHours: { type: Number, required: true, default: 15 },
+    approvalStatus: { type: String, enum: ['Not Required', 'Pending', 'Approved', 'Rejected'], default: 'Pending' },
+    paymentStatus: { type: String, enum: ['Not Required', 'Awaiting Payment Choice', 'Pending', 'Paid'], default: 'Awaiting Payment Choice' },
+  },
+  { _id: false }
+);
+
+const advisingScheduleDraftSchema = new mongoose.Schema(
+  {
+    student: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, unique: true, index: true },
+    advisor: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
+    status: { type: String, enum: ['Draft', 'Pending Approval', 'Ready for Student Review', 'Processed', 'Reopened'], default: 'Draft' },
+    blockingStep: { type: String, default: 'Advisor is preparing the draft schedule' },
+    preferencesSnapshot: { type: mongoose.Schema.Types.Mixed, default: null },
+    courses: { type: [draftCourseSchema], default: [] },
+    bachelorProject: { type: bachelorProjectSchema, default: null },
+    settlementDecision: { type: String, enum: ['Pending', 'Approved', 'Deferred', 'Rejected'], default: 'Pending' },
+    paymentChoice: { type: String, enum: ['Wallet', 'Bank transfer', 'Cash'], default: null },
+    processedAt: { type: Date, default: null },
+  },
+  { timestamps: true }
+);
+
+module.exports = mongoose.model('AdvisingScheduleDraft', advisingScheduleDraftSchema);

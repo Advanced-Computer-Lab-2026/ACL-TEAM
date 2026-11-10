@@ -127,6 +127,10 @@ export default function StudentDetails() {
                   {student.academicStanding ? <Badge tone={standingTone}>{student.academicStanding}</Badge> : '—'}
                 </Row>
                 <Row label="Enrollment">{show(student.enrollmentStatus)}</Row>
+                <Row label="Standard credit-hour allowance">{show(student.standardCreditHourAllowance)}</Row>
+                {(Number(student.gpa) >= 3.7 || student.academicStanding === 'Probation')
+                  && <Row label="Maximum credit hours on probation">{show(student.creditHourAllowance)}</Row>}
+                <Row label="Bachelor project eligible">{show(student.bachelorProjectEligible ? 'Yes' : 'No')}</Row>
               </dl>
             </DetailCard>
 
@@ -146,6 +150,8 @@ export default function StudentDetails() {
             <DetailCard title="Workflow">
               <dl className="details-list">
                 <Row label="Workflow status"><WorkflowBadge status={student.workflowStatus} /></Row>
+                <Row label="Advising reason">{show(student.advisingReason)}</Row>
+                <Row label="Schedule status">{show(student.scheduleStatus)}</Row>
                 <Row label="Blocking step">{show(student.blockingStep)}</Row>
                 <Row label="Last updated">{student.updatedAt ? new Date(student.updatedAt).toLocaleString() : '—'}</Row>
               </dl>

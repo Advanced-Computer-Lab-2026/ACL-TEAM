@@ -1,8 +1,12 @@
 const request = require('supertest');
 const jwt = require('jsonwebtoken');
 const User = require('../src/models/User');
+const Course = require('../src/models/Course');
+const CourseRegistration = require('../src/models/CourseRegistration');
+const AdvisingScheduleDraft = require('../src/models/AdvisingScheduleDraft');
 const app = require('../src/app');
 const ROLES = require('../src/constants/roles');
+const { ADVISING_REASONS } = require('../src/constants/advising');
 
 const query = (doc) => {
   const q = Promise.resolve(doc);
@@ -12,9 +16,13 @@ const query = (doc) => {
 
 jest.mock('../src/models/User', () => ({
   find: jest.fn(),
+  findOne: jest.fn(),
   findById: jest.fn(),
   distinct: jest.fn(),
 }));
+jest.mock('../src/models/Course', () => ({ find: jest.fn() }));
+jest.mock('../src/models/CourseRegistration', () => ({ find: jest.fn() }));
+jest.mock('../src/models/AdvisingScheduleDraft', () => ({ find: jest.fn(), findOne: jest.fn() }));
 
 const advisorId = '507f1f77bcf86cd799439011';
 const otherAdvisorId = '507f191e810c19729de860ea';
@@ -29,11 +37,21 @@ const student = {
   fullName: 'Test Student',
   studentId: '64-12345',
   email: 'test.student@student.guc.edu.eg',
+  role: ROLES.ADVISING_STUDENT,
   major: 'CS',
-  advisingReason: 'Academic probation',
+  advisingReason: 'Probation',
   scheduleStatus: 'Submitted',
   pendingRequestType: 'Schedule change',
   advisor,
+};
+const normalStudent = {
+  ...student,
+  _id: '507f191e810c19729de860ec',
+  fullName: 'Normal Student',
+  studentId: '64-12346',
+  email: 'normal.student@student.guc.edu.eg',
+  role: ROLES.NORMAL_STUDENT,
+  advisingReason: undefined,
 };
 
 function queryResult(result) {
@@ -55,12 +73,17 @@ describe('GET /api/advisor-students', () => {
   beforeEach(() => {
     process.env.JWT_SECRET = 'test-secret';
     User.find.mockReset();
+    User.findOne.mockReset();
     User.findById.mockReset();
     User.distinct.mockReset();
    User.findById.mockImplementation(() => query(advisor));
     User.find.mockImplementation(({ role }) =>
       queryResult(role === ROLES.ADVISOR ? [advisor] : [student])
     );
+    Course.find.mockReturnValue(queryResult([]));
+    CourseRegistration.find.mockReturnValue(queryResult([]));
+    AdvisingScheduleDraft.findOne.mockReturnValue(queryResult(null));
+    AdvisingScheduleDraft.find.mockReturnValue(queryResult([]));
     User.distinct.mockResolvedValue([]);
   });
 
@@ -82,14 +105,17 @@ describe('GET /api/advisor-students', () => {
     expect(response.status).toBe(200);
     expect(response.body.students).toEqual([expect.objectContaining({
       studentId: '64-12345',
+      studentType: ROLES.ADVISING_STUDENT,
       major: 'CS',
-      advisingReason: 'Academic probation',
-      scheduleStatus: 'Submitted',
+      advisingReason: 'Probation',
+      scheduleStatus: 'Not started',
+      workflowStatus: 'Not Started',
       pendingRequestType: 'Schedule change',
       advisor: expect.objectContaining({ fullName: 'Dr. Test Advisor' }),
     })]);
     expect(response.body.filterOptions.advisors).toEqual([expect.objectContaining({ _id: advisorId })]);
-    expect(User.find).toHaveBeenCalledWith({ role: ROLES.ADVISING_STUDENT });
+    expect(response.body.filterOptions.advisingReasons).toEqual(ADVISING_REASONS);
+    expect(User.find).toHaveBeenCalledWith({ role: { $in: [ROLES.ADVISING_STUDENT, ROLES.NORMAL_STUDENT] } });
   });
 
   it('combines search and filters across students assigned to any advisor', async () => {
@@ -105,10 +131,10 @@ describe('GET /api/advisor-students', () => {
       })
       .set(authHeader());
     expect(response.status).toBe(200);
-    const studentQuery = User.find.mock.calls.find(([query]) => query.role === ROLES.ADVISING_STUDENT)[0];
+    const studentQuery = User.find.mock.calls.find(([query]) => query.role?.$in?.includes(ROLES.ADVISING_STUDENT))[0];
     expect(studentQuery.advisor).toBe(otherAdvisorId);
     expect(studentQuery.major).toEqual(/CS/i);
-    expect(studentQuery.advisingReason).toEqual(/Course planning/i);
+    expect(studentQuery.advisingReason).toBeUndefined();
     expect(studentQuery.scheduleStatus).toEqual(/Submitted/i);
     expect(studentQuery.pendingRequestType).toEqual(/Schedule change/i);
     expect(studentQuery.$or).toEqual([
@@ -116,6 +142,7 @@ describe('GET /api/advisor-students', () => {
       { fullName: /64-12345/i },
       { email: /64-12345/i },
     ]);
+    expect(response.body.students).toHaveLength(0);
   });
 
   it('maps the current-advisor filter to the signed-in advisor', async () => {
@@ -123,7 +150,7 @@ describe('GET /api/advisor-students', () => {
       .get('/api/advisor-students?advisor=mine')
       .set(authHeader());
     expect(response.status).toBe(200);
-    const studentQuery = User.find.mock.calls.find(([query]) => query.role === ROLES.ADVISING_STUDENT)[0];
+    const studentQuery = User.find.mock.calls.find(([query]) => query.role?.$in?.includes(ROLES.ADVISING_STUDENT))[0];
     expect(studentQuery.advisor).toBe(advisorId);
   });
 
@@ -133,11 +160,48 @@ describe('GET /api/advisor-students', () => {
       .query({ search: 'Karim, 61-20007', advisor: 'mine' })
       .set(authHeader());
     expect(response.status).toBe(200);
-    const studentQuery = User.find.mock.calls.find(([query]) => query.role === ROLES.ADVISING_STUDENT)[0];
+    const studentQuery = User.find.mock.calls.find(([query]) => query.role?.$in?.includes(ROLES.ADVISING_STUDENT))[0];
     expect(studentQuery.advisor).toBe(advisorId);
     expect(studentQuery.$and).toEqual([
       { $or: [{ studentId: /Karim/i }, { fullName: /Karim/i }, { email: /Karim/i }] },
       { $or: [{ studentId: /61-20007/i }, { fullName: /61-20007/i }, { email: /61-20007/i }] },
     ]);
+  });
+
+  it('includes normal and advising students in the same database-wide list', async () => {
+    User.find.mockImplementation(({ role }) => queryResult(
+      role === ROLES.ADVISOR ? [advisor] : [student, normalStudent]
+    ));
+
+    const response = await request(app)
+      .get('/api/advisor-students')
+      .set(authHeader());
+
+    expect(response.status).toBe(200);
+    expect(response.body.students.map((item) => item.studentType)).toEqual([
+      ROLES.ADVISING_STUDENT,
+      ROLES.NORMAL_STUDENT,
+    ]);
+  });
+
+  it('lets an advisor open a normal student record from the database-wide list', async () => {
+    User.findOne.mockReturnValue(queryResult(normalStudent));
+    Course.find.mockReturnValue(queryResult([]));
+    CourseRegistration.find.mockReturnValue(queryResult([]));
+    AdvisingScheduleDraft.findOne.mockReturnValue(queryResult(null));
+
+    const response = await request(app)
+      .get(`/api/advisor-students/${normalStudent._id}`)
+      .set(authHeader());
+
+    expect(response.status).toBe(200);
+    expect(response.body).toMatchObject({
+      studentType: ROLES.NORMAL_STUDENT,
+      fullName: 'Normal Student',
+    });
+    expect(User.findOne).toHaveBeenCalledWith({
+      _id: normalStudent._id,
+      role: { $in: [ROLES.ADVISING_STUDENT, ROLES.NORMAL_STUDENT] },
+    });
   });
 });

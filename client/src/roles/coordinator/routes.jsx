@@ -13,6 +13,8 @@ import StudentPreferences from '../shared/pages/StudentPreferences';
 import MandatoryCourses from '../shared/pages/MandatoryCourses';
 import Notifications from '../shared/pages/Notifications';
 import Profile from '../shared/pages/Profile';
+import MandatoryCourseRemovalRequests from './pages/MandatoryCourseRemovalRequests';
+import MandatoryCourseRemovalRequestDetails from './pages/MandatoryCourseRemovalRequestDetails';
 
 
 export default function CoordinatorRoutes() {
@@ -27,6 +29,8 @@ export default function CoordinatorRoutes() {
         <Route path="students/:studentId/transcript" element={<Transcript />} />
         <Route path="students/:studentId/preferences" element={<StudentPreferences />} />
         <Route path="students/:studentId/mandatory-courses" element={<MandatoryCourses />} />
+        <Route path="mandatory-course-removal-requests" element={<MandatoryCourseRemovalRequests />} />
+        <Route path="mandatory-course-removal-requests/:id" element={<MandatoryCourseRemovalRequestDetails />} />
         <Route path="advisors" element={<AdvisorManagement />} />
         <Route path="templates" element={<ScheduleTemplates />} />
         <Route path="notifications" element={<Notifications />} />
