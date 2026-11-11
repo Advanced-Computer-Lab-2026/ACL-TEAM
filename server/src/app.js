@@ -2,7 +2,15 @@ const express = require('express');
 const cors = require('cors');
 
 const app = express();
-app.use(cors());
+app.use(cors({
+  origin: (origin, callback) => {
+    const clientUrl = process.env.CLIENT_URL || 'http://localhost:5173';
+    let allowedOrigin;
+    try { allowedOrigin = new URL(clientUrl).origin; } catch { allowedOrigin = null; }
+    callback(null, !origin || origin === allowedOrigin);
+  },
+  credentials: true, // The OAuth start request sets the browser-binding cookie.
+}));
 app.use(express.json());
 
 app.get('/api/health', (req, res) => res.json({ status: 'ok' }));
@@ -27,6 +35,7 @@ app.use('/api/standard-schedule-groups', require('./routes/standardScheduleGroup
 app.use('/api/schedule-swaps', require('./routes/scheduleSwaps'));
 app.use('/api/transcripts', require('./routes/transcripts'));
 app.use('/api/mandatory-course-removal-requests', require('./routes/mandatoryCourseRemovalRequests'));
+app.use('/api/calendar', require('./routes/calendar'));
 app.use((req, res) => res.status(404).json({ message: 'Route not found' }));
 
 module.exports = app;

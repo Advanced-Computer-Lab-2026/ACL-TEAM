@@ -3,6 +3,8 @@ import { useParams } from 'react-router-dom';
 import { Alert, EmptyState, Table } from '../../../ui';
 import api from '../../../api';
 import WeeklySchedule from '../components/WeeklySchedule';
+import GoogleCalendarPanel from '../components/GoogleCalendarPanel';
+import { useAuth } from '../../../context/AuthContext';
 
 const DAYS = ['Saturday', 'Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'];
 const SLOTS = [
@@ -57,6 +59,7 @@ function getSessions(course) {
 
 export default function Schedule() {
   const { studentId } = useParams();
+  const { user } = useAuth();
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   const [downloading, setDownloading] = useState(false);
@@ -284,6 +287,10 @@ export default function Schedule() {
             </div>
           </section>
         </>
+      )}
+
+      {!studentId && ['Normal Student', 'Advising Student'].includes(user?.role) && (
+        <GoogleCalendarPanel hasTerm={Boolean(data.term)} fallbackScheduleReady={explicitStatus.toLowerCase() === 'processed'} />
       )}
     </main>
   );

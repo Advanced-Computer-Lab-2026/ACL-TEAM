@@ -8,6 +8,7 @@
     "build": "vite build",
     "preview": "vite preview",
     "test:schedule": "playwright test tests/schedule.spec.js --output=test-results/schedule",
+    "test:calendar": "playwright test tests/calendar.spec.js --output=test-results/calendar",
     "test:schedule:live": "playwright test tests/schedule.live.spec.js --output=test-results/live"
   },
   "dependencies": {

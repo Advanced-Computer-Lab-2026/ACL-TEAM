@@ -1,4 +1,11 @@
 import { test, expect } from '@playwright/test';
+// Keep schedule/printing tests isolated from a developer's real calendar backend.
+test.beforeEach(async ({ page }) => {
+  await page.route('**/api/notifications/unread-count', (route) => route.fulfill({ json: { count: 0 } }));
+  await page.route('**/api/calendar/google/status', (route) => route.fulfill({ json: {
+    configured: true, connected: false, requiresReconnect: false, scheduleReady: true,
+  } }));
+});
 const ROLE_PATH = { 'Normal Student': 'normal-student', 'Advising Student': 'advising-student', Advisor: 'advisor', Coordinator: 'coordinator', Administrator: 'administrator' };
 const session = (day = 'Monday', startTime = '08:15', endTime = '09:45', room = 'H3.1') => ({ day, startTime, endTime, room, groupNumber: 1 });
 function payload({ status = null, courses, term } = {}) {

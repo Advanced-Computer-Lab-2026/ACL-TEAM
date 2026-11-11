@@ -74,6 +74,10 @@ npm run dev               # http://localhost:5173 (proxies /api to :5000)
 ```
 
 ## API References
+
+Google Calendar connection and schedule synchronization (requirement 116):
+[backend setup, API contract, and implementation guide](docs/google-calendar-backend.md).
+
 ## Tests
 ## Contribute
 ## Credits
