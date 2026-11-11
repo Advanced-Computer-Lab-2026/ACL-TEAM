@@ -5,6 +5,7 @@ export default [
   { to: `${base}/terms`, label: 'Academic terms' },
   { to: `${base}/courses`, label: 'Course catalogue' },
   { to: `${base}/offerings`, label: 'Course offerings' },
+  { to: `${base}/financial-records`, label: 'Financial records', icon: 'wallet' },
   { to: `${base}/notifications`, label: 'Notifications' },
   { to: `${base}/profile`, label: 'Profile' },
 ];

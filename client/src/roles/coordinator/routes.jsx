@@ -15,6 +15,7 @@ import Notifications from '../shared/pages/Notifications';
 import Profile from '../shared/pages/Profile';
 import MandatoryCourseRemovalRequests from './pages/MandatoryCourseRemovalRequests';
 import MandatoryCourseRemovalRequestDetails from './pages/MandatoryCourseRemovalRequestDetails';
+import FinancialRecords from '../shared/pages/FinancialRecords';
 
 
 export default function CoordinatorRoutes() {
@@ -33,6 +34,7 @@ export default function CoordinatorRoutes() {
         <Route path="mandatory-course-removal-requests/:id" element={<MandatoryCourseRemovalRequestDetails />} />
         <Route path="advisors" element={<AdvisorManagement />} />
         <Route path="templates" element={<ScheduleTemplates />} />
+        <Route path="financial-records" element={<FinancialRecords />} />
         <Route path="notifications" element={<Notifications />} />
         <Route path="profile" element={<Profile />} />
         <Route path="*" element={<Navigate to="/coordinator" replace />} />
