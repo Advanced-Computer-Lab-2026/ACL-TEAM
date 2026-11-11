@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { PageHeader, Card, Alert, Badge, Button, Field, Table } from '../../../ui';
 import api from '../../../api';
+import { useAuth } from '../../../context/AuthContext';
 
 // Advisor: open a student record from the database-wide student list.
 // Reached from the list at /advisor/students. The preferences button opens req 58's page.
@@ -27,6 +28,7 @@ function Row({ label, children }) {
 export default function StudentDetails() {
   const params = useParams();
   const id = params.studentId || params.id; // works with either route parameter name
+  const { user } = useAuth();
   const [student, setStudent] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -159,6 +161,9 @@ export default function StudentDetails() {
   }
 
   const isAdvisingStudent = student.studentType === 'Advising Student';
+  // Advisors can view every advising student (req 50), but drafts, the bachelor project and
+  // removal requests are only for their own students; the server refuses the others.
+  const isMyStudent = String(student.advisor?._id || student.advisor || '') === String(user?.id || user?._id || '');
   const statusRows = [
     ...(isAdvisingStudent ? [
       ['Advising reason', student.advisingReason],
@@ -193,9 +198,10 @@ export default function StudentDetails() {
             <Link className="btn btn-secondary" to={`${LIST_PATH}/${id}/history`}>Academic history</Link>
             <Link className="btn btn-secondary" to={`${LIST_PATH}/${id}/transcript`}>Transcript</Link>
             <Link className="btn btn-secondary" to={`${LIST_PATH}/${id}/mandatory-courses`}>Mandatory courses</Link>
-            {isAdvisingStudent && (
+            {isAdvisingStudent && isMyStudent && (
               <>
                 <button type="button" className="btn btn-secondary" onClick={openDraftSchedule}>Open draft schedule</button>
+                <Link className="btn btn-primary" to={`${LIST_PATH}/${id}/draft-schedule`}>Build draft schedule</Link>
                 <Field as="select" label="Bachelor project term" name="projectSemester" value={projectSemester}
                        onChange={(event) => setProjectSemester(event.target.value)}>
                   <option value="Winter">Winter</option>
@@ -211,6 +217,13 @@ export default function StudentDetails() {
         )}
       />
 
+      {isAdvisingStudent && !isMyStudent && (
+        <Alert>
+          {student.advisor
+            ? `${student.advisor.fullName} is this student's advisor. Only they can open the draft schedule, add the bachelor project or request a mandatory-course removal.`
+            : 'This student has no advisor yet. Drafts and removal requests are made by the assigned advisor.'}
+        </Alert>
+      )}
       {actionError && <Alert kind="error">{actionError}</Alert>}
       {actionSuccess && <Alert kind="success">{actionSuccess}</Alert>}
       {draftPreferences !== undefined && (

@@ -12,6 +12,7 @@ const {
   triggerProbationWarning,
   evaluateAllProbationWarnings,
 } = require('../controllers/studentDetailsController');
+const draftSchedule = require('../controllers/draftScheduleController');
 const { protect, authorize } = require('../middleware/auth');
 const ROLES = require('../constants/roles');
 
@@ -34,6 +35,10 @@ router.post(
 );
 
 router.post('/:studentId/open-draft-schedule', protect, authorize(ROLES.ADVISOR, ROLES.COORDINATOR), openDraftSchedule);
+// Reqs 63, 70, 71 - building the advising student's draft schedule
+router.get('/:studentId/draft-schedule', protect, authorize(ROLES.ADVISOR, ROLES.COORDINATOR), draftSchedule.getDraftSchedule);
+router.put('/:studentId/draft-schedule/mandatory-courses', protect, authorize(ROLES.ADVISOR, ROLES.COORDINATOR), draftSchedule.selectMandatoryCourses);
+router.post('/:studentId/draft-schedule/courses', protect, authorize(ROLES.ADVISOR, ROLES.COORDINATOR), draftSchedule.addCourse);
 router.post('/:studentId/bachelor-project', protect, authorize(ROLES.ADVISOR, ROLES.COORDINATOR), assignBachelorProject);
 router.post('/:studentId/schedule-review', protect, authorize(ROLES.ADVISOR, ROLES.COORDINATOR), reviewDraftSchedule);
 router.post('/:studentId/schedule-lifecycle', protect, authorize(ROLES.ADVISOR, ROLES.COORDINATOR), updateScheduleLifecycle);

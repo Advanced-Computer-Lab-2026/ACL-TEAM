@@ -5,8 +5,10 @@ const draftCourseSchema = new mongoose.Schema(
     course: { type: mongoose.Schema.Types.ObjectId, ref: 'Course', required: true },
     courseCode: { type: String, required: true, trim: true, uppercase: true },
     courseName: { type: String, required: true, trim: true },
-    category: { type: String, enum: ['core', 'huma'], required: true },
+    category: { type: String, enum: ['core', 'elective', 'huma'], required: true },
     creditHours: { type: Number, required: true, min: 0 },
+    // Req 63 - failed or unattended courses picked before any other course
+    mandatory: { type: Boolean, default: false },
   },
   { _id: false }
 );
@@ -27,6 +29,10 @@ const advisingScheduleDraftSchema = new mongoose.Schema(
   {
     student: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, unique: true, index: true },
     advisor: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
+    // Reqs 63, 70, 71 - the term the courses are being chosen for
+    term: { type: mongoose.Schema.Types.ObjectId, ref: 'Term', default: null },
+    mandatorySelectedAt: { type: Date, default: null },
+    approvedExtraHours: { type: Number, default: 0, min: 0 },
     status: { type: String, enum: ['Draft', 'Pending Approval', 'Ready for Student Review', 'Processed', 'Reopened'], default: 'Draft' },
     blockingStep: { type: String, default: 'Advisor is preparing the draft schedule' },
     preferencesSnapshot: { type: mongoose.Schema.Types.Mixed, default: null },

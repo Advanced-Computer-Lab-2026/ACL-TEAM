@@ -11,6 +11,7 @@ export default function MandatoryCourseRemovalRequestDetails() {
   const [decision, setDecision] = useState('Approved');
   const [responseNote, setResponseNote] = useState('');
   const [saving, setSaving] = useState(false);
+  const [saved, setSaved] = useState('');
 
   useEffect(() => {
     let active = true;
@@ -37,7 +38,10 @@ export default function MandatoryCourseRemovalRequestDetails() {
     setSaving(true);
     try {
       const { data } = await api.patch(`/mandatory-course-removal-requests/${id}`, { status: decision, responseNote });
-      setRequest(data.request);
+      // The reply is the bare request (ids, not names), so keep the loaded student/advisor/course.
+      const { status, responseNote: note, reviewedAt } = data.request;
+      setRequest((current) => ({ ...current, status, responseNote: note, reviewedAt }));
+      setSaved(data.message);
       setError('');
     } catch (err) {
       setError(err.response?.data?.message || 'Could not save the decision');
@@ -51,6 +55,7 @@ export default function MandatoryCourseRemovalRequestDetails() {
       <PageHeader title="Mandatory-course removal request" subtitle={request ? `Request #${request._id.slice(-6)}` : undefined} actions={<Link className="btn btn-secondary" to="/coordinator/mandatory-course-removal-requests">Back to list</Link>} />
       {loading && <Alert>Loading request…</Alert>}
       {error && <Alert kind="error">{error}</Alert>}
+      {saved && <Alert kind="success">{saved}</Alert>}
       {request && (
         <>
           <Card title="Request details">
@@ -65,6 +70,15 @@ export default function MandatoryCourseRemovalRequestDetails() {
               <dt>Submitted</dt><dd>{new Date(request.submittedAt).toLocaleString()}</dd>
             </dl>
           </Card>
+          {request.status !== 'Pending' ? (
+            <Card title="Decision">
+              <dl className="details-list">
+                <dt>Decision</dt><dd>{request.status}</dd>
+                <dt>Response note</dt><dd>{request.responseNote || '—'}</dd>
+                {request.reviewedAt && <><dt>Decided</dt><dd>{new Date(request.reviewedAt).toLocaleString()}</dd></>}
+              </dl>
+            </Card>
+          ) : (
           <Card title="Decision">
             <form onSubmit={submitDecision}>
               <Field as="select" label="Decision" name="decision" value={decision} onChange={(event) => setDecision(event.target.value)}>
@@ -77,6 +91,7 @@ export default function MandatoryCourseRemovalRequestDetails() {
               </div>
             </form>
           </Card>
+          )}
         </>
       )}
     </>
