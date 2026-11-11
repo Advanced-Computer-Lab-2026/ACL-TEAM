@@ -5,6 +5,16 @@ const AdvisingScheduleDraft = require('../models/AdvisingScheduleDraft');
 const SchedulingPreference = require('../models/SchedulingPreference');
 const ROLES = require('../constants/roles');
 const { buildAdvisingStudentSummary, isBachelorProjectEligible } = require('../utils/advisingStudentSummary');
+const {
+  notifyAdvisingScheduleReview,
+  notifyScheduleProcessingOrReopening,
+  notifyExtraHoursDecision,
+  notifyGraduationOrExitExamDecision,
+} = require('../services/notificationService');
+const {
+  evaluateConsecutiveProbation,
+  checkAndSendProbationTerminationWarning,
+} = require('../services/probationWarningService');
 
 // Req 9 - Coordinator / Administrator open one student's details from the search or filter results.
 // The student can be found by database id (what the list rows carry), student ID or GUC email.
@@ -178,5 +188,322 @@ exports.assignBachelorProject = async (req, res) => {
   } catch (error) {
     console.error('Could not add the bachelor project:', error.message);
     res.status(500).json({ message: 'Could not add the bachelor project' });
+  }
+};
+
+// POST /api/students/:studentId/schedule-review  body: { status?: 'Ready for Student Review' | 'Approved' | 'Revision Requested', note?: '' }
+exports.reviewDraftSchedule = async (req, res) => {
+  try {
+    const student = await findStudentDoc(String(req.params.studentId).trim())
+      .select('_id studentId fullName email role advisor')
+      .lean();
+    if (!student || student.role !== ROLES.ADVISING_STUDENT) {
+      return res.status(404).json({ message: 'Advising student not found' });
+    }
+    if (req.user.role === ROLES.ADVISOR && String(student.advisor) !== String(req.user._id)) {
+      return res.status(404).json({ message: 'Advising student not found' });
+    }
+
+    const status = String(req.body?.status || 'Ready for Student Review').trim();
+    const note = String(req.body?.note || '').trim();
+    const blockingStep = status === 'Ready for Student Review' ? 'Student must review the draft schedule' : null;
+
+    if (typeof AdvisingScheduleDraft.findOneAndUpdate === 'function') {
+      await AdvisingScheduleDraft.findOneAndUpdate(
+        { student: student._id },
+        {
+          $set: {
+            advisor: student.advisor || req.user._id,
+            status: status === 'Ready for Student Review' ? 'Ready for Student Review' : 'Draft',
+            blockingStep,
+          },
+        },
+        { upsert: true, new: true }
+      );
+    }
+
+    await notifyAdvisingScheduleReview(student, {
+      status,
+      note,
+      recordStudentId: student._id,
+    });
+
+    return res.json({
+      message: `Advising schedule review updated (${status}) and student notified.`,
+      workflowStatus: status,
+      blockingStep,
+    });
+  } catch (err) {
+    console.error('Could not update schedule review:', err.message);
+    return res.status(500).json({ message: 'Could not update schedule review' });
+  }
+};
+
+// POST /api/students/:studentId/schedule-lifecycle  body: { action: 'processed' | 'reopened', reason?: '', groupName?: '' }
+exports.updateScheduleLifecycle = async (req, res) => {
+  try {
+    const student = await findStudentDoc(String(req.params.studentId).trim())
+      .select('_id studentId fullName email role advisor studyGroup')
+      .lean();
+    if (!student || !STUDENT_ROLES.includes(student.role)) {
+      return res.status(404).json({ message: 'Student not found' });
+    }
+    if (req.user.role === ROLES.ADVISOR && (student.role !== ROLES.ADVISING_STUDENT || String(student.advisor) !== String(req.user._id))) {
+      return res.status(404).json({ message: 'Advising student not found' });
+    }
+
+    const action = String(req.body?.action || '').trim().toLowerCase();
+    if (!['processed', 'reopened'].includes(action)) {
+      return res.status(400).json({ message: 'Action must be processed or reopened' });
+    }
+    if (action === 'reopened' && student.role !== ROLES.ADVISING_STUDENT) {
+      return res.status(400).json({ message: 'Only an advising student schedule can be reopened for advising revision' });
+    }
+
+    const reason = String(req.body?.reason || '').trim();
+    const isReopened = action === 'reopened';
+    const workflowStatus = isReopened ? 'Reopened' : 'Processed';
+    const blockingStep = isReopened ? 'Advisor must revise the reopened schedule' : null;
+
+    if (student.role === ROLES.ADVISING_STUDENT && typeof AdvisingScheduleDraft.findOneAndUpdate === 'function') {
+      await AdvisingScheduleDraft.findOneAndUpdate(
+        { student: student._id },
+        {
+          $set: {
+            advisor: student.advisor || req.user._id,
+            status: workflowStatus,
+            blockingStep,
+            processedAt: isReopened ? null : new Date(),
+          },
+        },
+        { upsert: true, new: true }
+      );
+    }
+
+    await notifyScheduleProcessingOrReopening(student, {
+      action,
+      groupName: req.body?.groupName || student.studyGroup || '',
+      reason,
+      recordStudentId: student._id,
+    });
+
+    return res.json({
+      message: `Schedule ${action} and student notified.`,
+      workflowStatus,
+      blockingStep,
+    });
+  } catch (err) {
+    console.error('Could not update schedule lifecycle:', err.message);
+    return res.status(500).json({ message: 'Could not update schedule lifecycle' });
+  }
+};
+
+// POST /api/students/:studentId/extra-hours-decision  body: { decision: 'Approved' | 'Rejected', requestedHours?, note? }
+exports.decideExtraHours = async (req, res) => {
+  try {
+    const student = await findStudentDoc(String(req.params.studentId).trim())
+      .select('_id studentId fullName email role advisor')
+      .lean();
+    if (!student || student.role !== ROLES.ADVISING_STUDENT) {
+      return res.status(404).json({ message: 'Advising student not found' });
+    }
+    if (req.user.role === ROLES.ADVISOR && String(student.advisor) !== String(req.user._id)) {
+      return res.status(404).json({ message: 'Advising student not found' });
+    }
+
+    const decision = String(req.body?.decision || req.body?.status || '').trim();
+    if (!['Approved', 'Rejected'].includes(decision)) {
+      return res.status(400).json({ message: 'Decision must be Approved or Rejected' });
+    }
+
+    const requestedHours = req.body?.requestedHours != null ? Number(req.body.requestedHours) : null;
+    const note = String(req.body?.note || '').trim();
+
+    await notifyExtraHoursDecision(student, {
+      requestedHours,
+      decision,
+      note,
+      recordStudentId: student._id,
+    });
+
+    return res.json({
+      message: `Extra-hours request ${decision.toLowerCase()} and student notified.`,
+      decision,
+    });
+  } catch (err) {
+    console.error('Could not record extra-hours decision:', err.message);
+    return res.status(500).json({ message: 'Could not record extra-hours decision' });
+  }
+};
+
+// POST /api/students/:studentId/graduation-decision  body: { decisionType: 'graduation_plan' | 'exit_exam', decision: 'Approved' | 'Rejected' | 'Passed' | 'Failed', note? }
+exports.decideGraduationOrExitExam = async (req, res) => {
+  try {
+    const student = await findStudentDoc(String(req.params.studentId).trim())
+      .select('_id studentId fullName email role advisor')
+      .lean();
+    if (!student || student.role !== ROLES.ADVISING_STUDENT) {
+      return res.status(404).json({ message: 'Advising student not found' });
+    }
+    if (req.user.role === ROLES.ADVISOR && String(student.advisor) !== String(req.user._id)) {
+      return res.status(404).json({ message: 'Advising student not found' });
+    }
+
+    const decisionType = String(req.body?.decisionType || '').trim();
+    const decision = String(req.body?.decision || req.body?.status || '').trim();
+    if (!['graduation_plan', 'exit_exam'].includes(decisionType) || !decision) {
+      return res.status(400).json({ message: 'Decision type (graduation_plan or exit_exam) and decision are required' });
+    }
+
+    const note = String(req.body?.note || '').trim();
+    await notifyGraduationOrExitExamDecision(student, {
+      decisionType,
+      decision,
+      note,
+      recordStudentId: student._id,
+    });
+
+    return res.json({
+      message: `${decisionType === 'exit_exam' ? 'Exit-exam' : 'Graduation-plan'} decision recorded and student notified.`,
+      decisionType,
+      decision,
+    });
+  } catch (err) {
+    console.error('Could not record graduation/exit-exam decision:', err.message);
+    return res.status(500).json({ message: 'Could not record graduation or exit-exam decision' });
+  }
+};
+
+// GET /api/students/:studentId/probation-status
+exports.probationStatus = async (req, res) => {
+  try {
+    const student = await findStudentDoc(String(req.params.studentId).trim())
+      .select('_id studentId fullName email role gpa academicStanding currentSemester advisor consecutiveProbationSemesters probationWarningLastSentCycle probationWarningSentAt')
+      .lean();
+    if (!student || student.role !== ROLES.ADVISING_STUDENT) {
+      return res.status(404).json({ message: 'Advising student not found' });
+    }
+    if (req.user.role === ROLES.ADVISOR && String(student.advisor) !== String(req.user._id)) {
+      return res.status(404).json({ message: 'Advising student not found' });
+    }
+
+    const registrations = await CourseRegistration.find({ student: student._id })
+      .populate({ path: 'offering', populate: { path: 'course', select: 'code name creditHours' } })
+      .populate('term', 'academicYear name termStart termEnd')
+      .lean();
+
+    const evaluation = evaluateConsecutiveProbation(student, registrations);
+    return res.json({
+      student: {
+        id: student._id,
+        studentId: student.studentId,
+        fullName: student.fullName,
+        email: student.email,
+      },
+      ...evaluation,
+    });
+  } catch (err) {
+    console.error('Could not evaluate probation status:', err.message);
+    return res.status(500).json({ message: 'Could not evaluate probation status' });
+  }
+};
+
+// POST /api/students/:studentId/probation-warning
+exports.triggerProbationWarning = async (req, res) => {
+  try {
+    const student = await findStudentDoc(String(req.params.studentId).trim())
+      .select('_id studentId fullName email role gpa academicStanding currentSemester advisor consecutiveProbationSemesters probationWarningLastSentCycle probationWarningSentAt')
+      .lean();
+    if (!student || student.role !== ROLES.ADVISING_STUDENT) {
+      return res.status(404).json({ message: 'Advising student not found' });
+    }
+    if (req.user.role === ROLES.ADVISOR && String(student.advisor) !== String(req.user._id)) {
+      return res.status(404).json({ message: 'Advising student not found' });
+    }
+
+    const registrations = await CourseRegistration.find({ student: student._id })
+      .populate({ path: 'offering', populate: { path: 'course', select: 'code name creditHours' } })
+      .populate('term', 'academicYear name termStart termEnd')
+      .lean();
+
+    const result = await checkAndSendProbationTerminationWarning(student, registrations);
+    if (result.error) {
+      return res.status(400).json({ message: result.error, ...result });
+    }
+    if (!result.qualifiesForTerminationWarning) {
+      return res.status(409).json({
+        message: 'Student has not completed two consecutive semesters on academic probation.',
+        ...result,
+      });
+    }
+
+    return res.json({
+      message: result.alreadySent
+        ? `Probation termination warning email was already sent for evaluation cycle ${result.evaluationCycle}.`
+        : `Probation termination warning email sent to ${student.email}.`,
+      ...result,
+    });
+  } catch (err) {
+    console.error('Could not send probation termination warning:', err.message);
+    return res.status(500).json({ message: 'Could not send probation termination warning email' });
+  }
+};
+
+// POST /api/students/probation-warnings/evaluate
+exports.evaluateAllProbationWarnings = async (req, res) => {
+  try {
+    const students = await User.find({ role: ROLES.ADVISING_STUDENT })
+      .select('_id studentId fullName email role gpa academicStanding currentSemester advisor consecutiveProbationSemesters probationWarningLastSentCycle probationWarningSentAt')
+      .lean();
+
+    const studentIds = students.map((s) => s._id);
+    const registrations = studentIds.length
+      ? await CourseRegistration.find({ student: { $in: studentIds } })
+        .populate({ path: 'offering', populate: { path: 'course', select: 'code name creditHours' } })
+        .populate('term', 'academicYear name termStart termEnd')
+        .lean()
+      : [];
+
+    const regsByStudent = new Map();
+    for (const reg of registrations) {
+      const key = String(reg.student);
+      if (!regsByStudent.has(key)) regsByStudent.set(key, []);
+      regsByStudent.get(key).push(reg);
+    }
+
+    const results = [];
+    for (const student of students) {
+      try {
+        const resItem = await checkAndSendProbationTerminationWarning(
+          student,
+          regsByStudent.get(String(student._id)) || []
+        );
+        results.push({
+          studentId: student.studentId,
+          email: student.email,
+          qualifies: resItem.qualifiesForTerminationWarning,
+          sent: resItem.sent,
+          alreadySent: resItem.alreadySent,
+          evaluationCycle: resItem.evaluationCycle,
+        });
+      } catch (err) {
+        results.push({
+          studentId: student.studentId,
+          email: student.email,
+          sent: false,
+          error: err.message,
+        });
+      }
+    }
+
+    return res.json({
+      evaluated: students.length,
+      sentCount: results.filter((r) => r.sent).length,
+      alreadySentCount: results.filter((r) => r.alreadySent).length,
+      results,
+    });
+  } catch (err) {
+    console.error('Could not evaluate probation warnings:', err.message);
+    return res.status(500).json({ message: 'Could not evaluate probation warnings' });
   }
 };

@@ -9,11 +9,13 @@ const Registration = require('../src/models/CourseRegistration');
 const Group = require('../src/models/StandardScheduleGroup');
 const Advisor = require('../src/models/AdvisingSystemAdvisor');
 const Notification = require('../src/models/Notification');
+const SlotChangeRequest = require('../src/models/SlotChangeRequest');
+const WalletTransaction = require('../src/models/WalletTransaction');
 const { numericGrade } = require('../src/constants/grading');
 const { seed } = require('../src/seed');
 
 const stored = new Map();
-const models = [User, Course, Term, Offering, Registration, Group, Advisor, Notification];
+const models = [User, Course, Term, Offering, Registration, Group, Advisor, Notification, SlotChangeRequest, WalletTransaction];
 const rows = (model) => stored.get(model);
 const byId = (model, id) => rows(model).find((row) => String(row._id) === String(id));
 const courseOf = (registration) => byId(Course, byId(Offering, registration.offering).course);
@@ -172,4 +174,36 @@ it('avoids duplicate terms, offerings and registrations and keeps slot counts co
 
 it('preserves the hardcoded wallet balance', () => {
   expect(students().find((student) => student.studentId === '64-20007').walletBalance).toBe(2200);
+});
+
+it('seeds eligible swap groups for Rana, consecutive probation & pending slot request for Omar/Laila, and wallet transactions for Karim', () => {
+  // 1. Eligible schedule swaps for Rana Khaled
+  const rana = students().find((s) => s.email === 'rana.khaled@student.guc.edu.eg');
+  const ranaEligibleSwapGroups = rows(Group).filter((g) =>
+    g.major === rana.major
+    && g.semester === rana.currentSemester
+    && g.published === true
+    && String(g._id) !== String(rana.standardScheduleGroup));
+  expect(ranaEligibleSwapGroups.length).toBeGreaterThanOrEqual(2);
+
+  // 2. Consecutive probation records for Omar Hassan
+  const omar = students().find((s) => s.email === 'omar.hassan@student.guc.edu.eg');
+  expect(omar.consecutiveProbationSemesters).toBeGreaterThanOrEqual(2);
+  expect(omar.probationWarningLastSentCycle).toBeNull();
+
+  // 3. Dr. Laila Mansour linked to Omar Hassan + pending SlotChangeRequest + unread notification
+  const laila = rows(User).find((u) => u.email === 'laila.mansour@guc.edu.eg');
+  expect(String(omar.advisor)).toBe(String(laila._id));
+  const omarSlotRequests = rows(SlotChangeRequest).filter((r) => String(r.student) === String(omar._id));
+  expect(omarSlotRequests).toHaveLength(1);
+  expect(omarSlotRequests[0].status).toBe('Pending');
+  expect(String(omarSlotRequests[0].advisor)).toBe(String(laila._id));
+  const lailaUnreadSlotNotifs = rows(Notification).filter((n) =>
+    String(n.user) === String(laila._id) && !n.read && n.category === 'slot_change_submitted');
+  expect(lailaUnreadSlotNotifs.length).toBeGreaterThanOrEqual(1);
+
+  // 4. Wallet transactions for Karim Mostafa
+  const karim = students().find((s) => s.email === 'karim.mostafa@student.guc.edu.eg');
+  const karimTxs = rows(WalletTransaction).filter((tx) => String(tx.student) === String(karim._id));
+  expect(karimTxs.map((tx) => tx.type)).toEqual(expect.arrayContaining(['refund', 'payment', 'deferred_charge']));
 });

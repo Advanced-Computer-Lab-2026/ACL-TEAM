@@ -1,14 +1,23 @@
 const Notification = require('../models/Notification');
+const { isCategoryAllowedForRole } = require('../constants/notifications');
 
 // GET /api/notifications – all notifications for the authenticated user,
-// sorted newest-first, each carrying a read flag.
+// sorted newest-first, each carrying a read flag. Strictly scoped to req.user._id
+// and filtered so only events relevant to the signed-in user's role are returned.
 exports.list = async (req, res) => {
   try {
     const notifications = await Notification.find({ user: req.user._id })
       .sort({ createdAt: -1 })
       .lean();
 
-    return res.json(notifications);
+    const categoryFilter = typeof req.query?.category === 'string' ? req.query.category.trim() : '';
+    const filtered = (notifications || []).filter((item) => {
+      if (!isCategoryAllowedForRole(item.category, req.user.role)) return false;
+      if (categoryFilter && (item.category || 'general') !== categoryFilter) return false;
+      return true;
+    });
+
+    return res.json(filtered);
   } catch (err) {
     console.error('List notifications failed:', err.message);
     return res.status(500).json({ message: 'Could not load notifications' });

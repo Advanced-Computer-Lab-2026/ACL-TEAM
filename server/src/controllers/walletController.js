@@ -1,6 +1,7 @@
 const User = require('../models/User');
 const WalletTransaction = require('../models/WalletTransaction');
 const ROLES = require('../constants/roles');
+const { notifyPaymentSettlement } = require('../services/notificationService');
 
 // GET /api/wallet – current wallet balance for the Advising Student.
 exports.getBalance = async (req, res) => {
@@ -48,6 +49,97 @@ exports.getTransactions = async (req, res) => {
   } catch (err) {
     console.error('Get wallet transactions failed:', err.message);
     return res.status(500).json({ message: 'Could not load transactions' });
+  }
+};
+
+// POST /api/wallet/transactions  body: { eventType: 'payment' | 'deferred_charge' | 'refund', amount, reference, studentId? }
+exports.recordSettlement = async (req, res) => {
+  try {
+    const allowedCallerRoles = [ROLES.ADVISING_STUDENT, ROLES.ADVISOR, ROLES.COORDINATOR, ROLES.ADMINISTRATOR];
+    if (!allowedCallerRoles.includes(req.user.role)) {
+      return res.status(403).json({ message: 'You are not allowed to do this' });
+    }
+
+    const eventType = String(req.body?.eventType || req.body?.type || 'payment').trim().toLowerCase();
+    if (!['payment', 'deferred_charge', 'deferred', 'refund'].includes(eventType)) {
+      return res.status(400).json({ message: 'Event type must be payment, deferred_charge, or refund' });
+    }
+
+    const targetId = req.user.role === ROLES.ADVISING_STUDENT
+      ? req.user._id
+      : (req.body?.studentId || req.user._id);
+
+    if (req.user.role === ROLES.ADVISING_STUDENT && req.body?.studentId && String(req.body.studentId) !== String(req.user._id)) {
+      return res.status(403).json({ message: 'You can only manage your own wallet and payment choices' });
+    }
+
+    const student = await User.findById(targetId).select('_id fullName studentId email role walletBalance');
+    if (!student || student.role !== ROLES.ADVISING_STUDENT) {
+      return res.status(404).json({ message: 'Advising student not found' });
+    }
+
+    const amount = Number(req.body?.amount ?? 0);
+    if (!Number.isFinite(amount) || amount < 0 || (eventType !== 'deferred_charge' && eventType !== 'deferred' && amount <= 0)) {
+      return res.status(400).json({ message: 'Enter a valid positive amount' });
+    }
+
+    const reference = String(req.body?.reference || '').trim();
+    let balanceAfter = Number(student.walletBalance || 0);
+    let transaction = null;
+
+    if (eventType === 'payment') {
+      if (req.body?.useWallet !== false && balanceAfter < amount) {
+        return res.status(400).json({ message: 'Insufficient wallet balance for this payment' });
+      }
+      if (req.body?.useWallet !== false) {
+        balanceAfter -= amount;
+      }
+      student.walletBalance = balanceAfter;
+      if (typeof student.save === 'function') await student.save();
+      if (typeof WalletTransaction.create === 'function') {
+        transaction = await WalletTransaction.create({
+          student: student._id,
+          type: 'payment',
+          amount,
+          balanceAfter,
+          reference: reference || 'Schedule payment',
+        });
+      }
+    } else if (eventType === 'refund') {
+      balanceAfter += amount;
+      student.walletBalance = balanceAfter;
+      if (typeof student.save === 'function') await student.save();
+      if (typeof WalletTransaction.create === 'function') {
+        transaction = await WalletTransaction.create({
+          student: student._id,
+          type: 'refund',
+          amount,
+          balanceAfter,
+          reference: reference || 'Schedule refund',
+        });
+      }
+    }
+
+    await notifyPaymentSettlement(student, {
+      eventType: eventType === 'deferred' ? 'deferred_charge' : eventType,
+      amount,
+      reference,
+      balanceAfter,
+      recordStudentId: student._id,
+    });
+
+    return res.status(201).json({
+      message: eventType.startsWith('deferred')
+        ? 'Charges deferred to the next installment.'
+        : eventType === 'refund'
+          ? 'Refund credited to wallet.'
+          : 'Payment recorded.',
+      balance: balanceAfter,
+      transaction,
+    });
+  } catch (err) {
+    console.error('Record wallet settlement failed:', err.message);
+    return res.status(500).json({ message: 'Could not process wallet transaction' });
   }
 };
 

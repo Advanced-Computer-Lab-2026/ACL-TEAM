@@ -1,7 +1,7 @@
 const User = require('../models/User');
 const AdvisingSystemAdvisor = require('../models/AdvisingSystemAdvisor');
 const ROLES = require('../constants/roles');
-const notify = require('../utils/notify');
+const { notifyAdvisorStudentAssigned } = require('../services/notificationService');
 
 // Req 14 - Coordinator assigns or reassigns an advisor to an advising student.
 // Only the student's `advisor` reference changes. Schedule, requests and plans are untouched,
@@ -88,17 +88,7 @@ exports.assignAdvisor = async (req, res) => {
       return res.status(409).json({ message: 'This student was changed by someone else. Look the student up again.' });
     }
 
-    const label = `${student.fullName} (${student.studentId})`;
-    await notify([
-      {
-        user: student._id,
-        message: previous
-          ? `Your advisor was changed from ${student.advisor.fullName} to ${advisor.fullName} (${advisor.email}).`
-          : `${advisor.fullName} (${advisor.email}) is now your advisor.`,
-      },
-      { user: advisor._id, message: `${label} was assigned to you as an advising student.`, type: 'success' },
-      previous && { user: previous, message: `${label} was reassigned from you to ${advisor.fullName}.`, type: 'warning' },
-    ]);
+    await notifyAdvisorStudentAssigned(advisor, student, student.advisor || (previous ? { _id: previous } : null));
 
     const updated = await loadStudent(student._id);
     res.json({

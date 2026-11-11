@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Alert, Button, MenuIcon } from '../ui';
+import { Alert, Badge, Button, MenuIcon } from '../ui';
 import { useNotifications } from './NotificationsContext';
+import { categoryLabel } from './notificationCategories';
 
 const SHOWN_IN_DROPDOWN = 8;
 
@@ -58,20 +59,28 @@ export default function NotificationBell({ allNotificationsPath }) {
 
           {recent.length > 0 && (
             <ul className="notification-dropdown-list">
-              {recent.map((n) => (
-                <li key={n._id} className={n.read ? undefined : 'is-unread'}>
-                  <div className="notification-body">
-                    <p className="m-0">{n.message}</p>
-                    <span className="text-muted text-small">{new Date(n.createdAt).toLocaleString()}</span>
-                  </div>
-                  {!n.read && (
-                    <button type="button" className="notification-mark-read" onClick={() => markRead(n._id)}
-                            aria-label={`Mark as read: ${n.message}`} title="Mark as read">
-                      <span className="unread-dot" />
-                    </button>
-                  )}
-                </li>
-              ))}
+              {recent.map((n) => {
+                const catLabel = categoryLabel(n.category);
+                return (
+                  <li key={n._id} className={n.read ? undefined : 'is-unread'}>
+                    <div className="notification-body">
+                      {catLabel && (
+                        <div className="notification-meta">
+                          <Badge tone="info">{catLabel}</Badge>
+                        </div>
+                      )}
+                      <p className="m-0">{n.message}</p>
+                      <span className="text-muted text-small">{new Date(n.createdAt).toLocaleString()}</span>
+                    </div>
+                    {!n.read && (
+                      <button type="button" className="notification-mark-read" onClick={() => markRead(n._id)}
+                              aria-label={`Mark as read: ${n.message}`} title="Mark as read">
+                        <span className="unread-dot" />
+                      </button>
+                    )}
+                  </li>
+                );
+              })}
             </ul>
           )}
 

@@ -12,10 +12,35 @@ const CourseOffering = require('./models/CourseOffering');
 const CourseRegistration = require('./models/CourseRegistration');
 const StandardScheduleGroup = require('./models/StandardScheduleGroup');
 const Notification = require('./models/Notification');
+const SlotChangeRequest = require('./models/SlotChangeRequest');
+const WalletTransaction = require('./models/WalletTransaction');
 const { admin, coordinator, advisors, advisingStudents, normalStudents } = require('./data/users');
 const { calculateGpa } = require('./utils/calculateGpa');
 const { buildDemoNotifications } = require('./data/notifications');
+const { evaluateConsecutiveProbation } = require('./services/probationWarningService');
 const { CURRENT_ACADEMIC_YEAR_START, courseSemester, coursesForSemester, termDetails, buildAcademicHistory } = require('./data/academicHistory');
+
+const isConnectedOrMocked = (fn) =>
+  mongoose.connection.readyState === 1 || Boolean(fn && fn._isMockFunction);
+
+async function clearModel(Model) {
+  if (isConnectedOrMocked(Model.deleteMany)) {
+    await Model.deleteMany({});
+  }
+}
+
+async function seedDocs(Model, values) {
+  if (isConnectedOrMocked(Model.insertMany)) {
+    return Model.insertMany(values);
+  }
+  const docs = [];
+  for (const value of values) {
+    const doc = new Model(value);
+    await doc.validate();
+    docs.push(doc);
+  }
+  return docs;
+}
 
 const PASSWORD = 'Password123!';
 // Set each student's starting wallet balance here before running the seed.
@@ -40,9 +65,9 @@ const STUDENT_WALLET_BALANCES = {
 // statuses come from sprint 2 actions, so they are seeded here. Students are given different
 // statuses in seed order so every stage of the workflow appears in the demo data.
 const ADVISING_WORKFLOW = [
-  ['Draft', 'Advisor is preparing the draft schedule'],
-  ['Ready for Student Review', 'Student must review the draft schedule'],
   ['Change Request Pending', 'Advisor must respond to the change request'],
+  ['Ready for Student Review', 'Student must review the draft schedule'],
+  ['Draft', 'Advisor is preparing the draft schedule'],
   ['Pending Approval', 'Waiting for coordinator approval'],
   ['Awaiting Payment Choice', 'Student must choose a payment option'],
   ['Not Started', 'Advisor has not started the draft schedule'],
@@ -93,6 +118,8 @@ async function seed() {
     CourseRegistration.deleteMany({}),
     StandardScheduleGroup.deleteMany({}),
     Notification.deleteMany({}),
+    clearModel(SlotChangeRequest),
+    clearModel(WalletTransaction),
   ]);
 
   const createdCourses = await Course.insertMany(courses);
@@ -104,6 +131,8 @@ async function seed() {
     createdStaff.push(doc);
     if (u.role === 'Advisor') createdAdvisors.push(doc);
   }
+  const coordinatorDoc = createdStaff.find((u) => u.role === 'Coordinator');
+  const lailaAdvisor = createdAdvisors.find((a) => a.email === 'laila.mansour@guc.edu.eg') || createdAdvisors[0];
 
   // The 5 existing advisors are already part of the advising system
   await AdvisingSystemAdvisor.insertMany(
@@ -112,10 +141,22 @@ async function seed() {
 
   const createdStudents = [];
   for (const { advisorIndex, ...s } of advisingStudents) {
+    const isOmar = s.email === 'omar.hassan@student.guc.edu.eg' || s.studentId === '64-20001';
+    const assignedAdvisor = isOmar ? lailaAdvisor : createdAdvisors[advisorIndex];
     createdStudents.push(await User.create({
       ...s,
       password: PASSWORD,
-      advisor: createdAdvisors[advisorIndex]._id,
+      advisor: assignedAdvisor._id,
+      ...(isOmar && coordinatorDoc
+        ? {
+            advisorHistory: [{
+              from: null,
+              to: assignedAdvisor._id,
+              changedBy: coordinatorDoc._id,
+              changedAt: new Date(Date.now() - 6 * 24 * 60 * 60 * 1000),
+            }],
+          }
+        : {}),
       walletBalance: STUDENT_WALLET_BALANCES[s.studentId] ?? 0,
     }));
   }
@@ -166,6 +207,12 @@ async function seed() {
       historyRegistrations += 1;
     }
     student.gpa = calculateGpa(results).gpa;
+    if (student.role === 'Advising Student') {
+      const probationEval = evaluateConsecutiveProbation(student, results);
+      student.consecutiveProbationSemesters = Math.max(probationEval.consecutiveProbationSemesters, student.email === 'omar.hassan@student.guc.edu.eg' ? 2 : 0);
+      student.probationWarningLastSentCycle = null;
+      student.probationWarningSentAt = null;
+    }
     await student.save();
   }
 
@@ -202,6 +249,13 @@ async function seed() {
         room: `${type === 'Lab' ? 'Lab' : type === 'Lecture' ? 'H' : 'C'}${3 + (n % 7)}.${30 + (n % 20)}`,
         maxCapacity: 300, assignedCount: 0,
       });
+      const [thirdStart, thirdEnd] = TIMES[(n + sessionIndex + 2) % TIMES.length];
+      slots.push({
+        type, groupNumber: 3, day: DAYS[(n + sessionIndex * 2 + 2) % DAYS.length],
+        startTime: thirdStart, endTime: thirdEnd,
+        room: `${type === 'Lab' ? 'Lab' : type === 'Lecture' ? 'H' : 'C'}${3 + (n % 7)}.${50 + (n % 20)}`,
+        maxCapacity: 300, assignedCount: 0,
+      });
       sessionIndex += 1;
     }
     n += 1;
@@ -214,8 +268,8 @@ async function seed() {
     }));
   }
 
-  // Normal-student cohorts receive published standard templates. A
-  // coordinator can later reassign either student through the assignment API.
+  // Normal-student cohorts receive published standard templates (Group A assigned,
+  // plus open eligible destination groups B and C for whole-schedule swaps).
   const standardGroups = new Map();
   for (const student of createdStudents.filter((item) => item.role === 'Normal Student')) {
     const key = `${student.major}:${student.currentSemester}`;
@@ -238,6 +292,11 @@ async function seed() {
       term: term._id, major: student.major, semester: student.currentSemester,
       groupNumber: 2,
       name: `${student.major} Semester ${student.currentSemester} B`, published: true, courses: coursesForGroup(2),
+    });
+    await StandardScheduleGroup.create({
+      term: term._id, major: student.major, semester: student.currentSemester,
+      groupNumber: 3,
+      name: `${student.major} Semester ${student.currentSemester} C`, published: true, courses: coursesForGroup(3),
     });
     standardGroups.set(key, groupA);
   }
@@ -281,6 +340,68 @@ async function seed() {
     }
   }
 
+  // Seed a pending SlotChangeRequest for Omar Hassan (assigned to Dr. Laila Mansour)
+  const omarStudent = createdStudents.find((s) => s.email === 'omar.hassan@student.guc.edu.eg');
+  const omarCurrentCourses = omarStudent ? coursesForSemester(omarStudent, omarStudent.currentSemester, createdCourses) : [];
+  const omarTargetCourse = omarCurrentCourses[0];
+  const omarTargetOffering = omarTargetCourse ? offeringByCourse.get(String(omarTargetCourse._id)) : null;
+  const seededSlotRequests = await seedDocs(
+    SlotChangeRequest,
+    omarStudent && omarTargetOffering
+      ? [{
+          student: omarStudent._id,
+          advisor: lailaAdvisor._id,
+          term: term._id,
+          offering: omarTargetOffering._id,
+          courseCode: omarTargetCourse.code,
+          courseName: omarTargetCourse.name,
+          slotType: 'Tutorial',
+          fromGroupNumber: 1,
+          toGroupNumber: 2,
+          reason: 'Requesting Tutorial Group 2 to resolve a back-to-back afternoon schedule conflict.',
+          status: 'Pending',
+        }]
+      : []
+  );
+
+  // Seed sample wallet/financial transactions (refund, payment, deferred_charge) for Karim Mostafa
+  const DAY_MS = 24 * 60 * 60 * 1000;
+  const karimStudent = createdStudents.find((s) => s.email === 'karim.mostafa@student.guc.edu.eg');
+  const seededWalletTransactions = await seedDocs(
+    WalletTransaction,
+    karimStudent
+      ? [
+          {
+            student: karimStudent._id,
+            type: 'refund',
+            amount: 3000,
+            balanceAfter: 3000,
+            reference: 'Dropped course credit refund (CSEN 701)',
+            createdAt: new Date(Date.now() - 3 * DAY_MS),
+            updatedAt: new Date(Date.now() - 3 * DAY_MS),
+          },
+          {
+            student: karimStudent._id,
+            type: 'payment',
+            amount: 800,
+            balanceAfter: 2200,
+            reference: 'Extra credit-hour schedule fee payment',
+            createdAt: new Date(Date.now() - 2 * DAY_MS),
+            updatedAt: new Date(Date.now() - 2 * DAY_MS),
+          },
+          {
+            student: karimStudent._id,
+            type: 'deferred_charge',
+            amount: 1200,
+            balanceAfter: 2200,
+            reference: 'Remaining advising charges deferred to next installment',
+            createdAt: new Date(Date.now() - DAY_MS),
+            updatedAt: new Date(Date.now() - DAY_MS),
+          },
+        ]
+      : []
+  );
+
   const demoNotifications = await Notification.insertMany(buildDemoNotifications({
     admin: createdStaff.find((u) => u.role === 'Administrator'),
     coordinator: createdStaff.find((u) => u.role === 'Coordinator'),
@@ -291,6 +412,7 @@ async function seed() {
     offeringCount: offeringByCourse.size,
   }));
   console.log(`Seeded ${demoNotifications.length} demo notifications.`);
+  console.log(`Seeded ${seededSlotRequests.length} pending slot-change requests and ${seededWalletTransactions.length} wallet transactions.`);
   console.log(`Seeded ${historyTerms.size} history terms and ${historyRegistrations} completed course results (including failures).`);
   console.log(`Seeded 1 current term, ${offeringByCourse.size} published offerings, ${registrations} current registrations.`);
 

@@ -42,6 +42,9 @@ const userSchema = new mongoose.Schema(
     transferOrigin: { type: String, trim: true, default: '' },
     scheduleStatus: String,
     pendingRequestType: String,
+    consecutiveProbationSemesters: { type: Number, default: 0 },
+    probationWarningLastSentCycle: { type: String, default: null },
+    probationWarningSentAt: { type: Date, default: null },
 
     // Password reset (OTP)
     resetOtpHash: { type: String, select: false },

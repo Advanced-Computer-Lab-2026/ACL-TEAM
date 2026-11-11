@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { PageHeader, Card, Alert, Badge, Field, Table } from '../../../ui';
+import { PageHeader, Card, Alert, Badge, Button, Field, Table } from '../../../ui';
 import api from '../../../api';
 
 // Advisor: open a student record from the database-wide student list.
@@ -31,8 +31,11 @@ export default function StudentDetails() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [actionError, setActionError] = useState('');
+  const [actionSuccess, setActionSuccess] = useState('');
   const [draftPreferences, setDraftPreferences] = useState(undefined);
   const [projectSemester, setProjectSemester] = useState('Winter');
+  const [slotRequests, setSlotRequests] = useState([]);
+  const [probationInfo, setProbationInfo] = useState(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -40,13 +43,67 @@ export default function StudentDetails() {
     setError('');
     setStudent(null);
     api.get(`${API_PATH}/${id}`)
-      .then(({ data }) => { if (!cancelled) setStudent(data); })
+      .then(({ data }) => {
+        if (cancelled) return;
+        setStudent(data);
+        if (data.studentType === 'Advising Student') {
+          api.get('/schedules/slot-change-requests', { params: { studentId: data._id || id } })
+            .then(({ data: resData }) => { if (!cancelled) setSlotRequests(resData.requests || []); })
+            .catch(() => {});
+          api.get(`/students/${encodeURIComponent(data._id || id)}/probation-status`)
+            .then(({ data: probData }) => { if (!cancelled) setProbationInfo(probData); })
+            .catch(() => {});
+        }
+      })
       .catch((err) => {
         if (!cancelled) setError(err.response?.data?.message || 'Could not load the student');
       })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
   }, [id]);
+
+  const decideSlotRequest = async (requestId, decision) => {
+    setActionError('');
+    setActionSuccess('');
+    try {
+      const { data } = await api.patch(`/schedules/slot-change-requests/${requestId}/decision`, { decision });
+      setSlotRequests((prev) => prev.map((r) => (r._id === requestId ? data.request : r)));
+      setActionSuccess(data.message);
+    } catch (err) {
+      setActionError(err.response?.data?.message || 'Could not decide slot-change request');
+    }
+  };
+
+  const sendProbationWarning = async () => {
+    setActionError('');
+    setActionSuccess('');
+    try {
+      const { data } = await api.post(`/students/${encodeURIComponent(id)}/probation-warning`);
+      setProbationInfo(data);
+      setActionSuccess(data.message);
+    } catch (err) {
+      setActionError(err.response?.data?.message || 'Could not send probation termination warning email');
+    }
+  };
+
+  const triggerStudentDecision = async (endpoint, payload) => {
+    setActionError('');
+    setActionSuccess('');
+    try {
+      const { data } = await api.post(`/students/${encodeURIComponent(id)}/${endpoint}`, payload);
+      setActionSuccess(data.message);
+      if (data.workflowStatus || data.scheduleStatus) {
+        setStudent((current) => ({
+          ...current,
+          ...(data.workflowStatus ? { workflowStatus: data.workflowStatus } : {}),
+          ...(data.scheduleStatus ? { scheduleStatus: data.scheduleStatus } : {}),
+          ...(data.blockingStep !== undefined ? { blockingStep: data.blockingStep } : {}),
+        }));
+      }
+    } catch (err) {
+      setActionError(err.response?.data?.message || 'Could not record advising decision');
+    }
+  };
 
   const openDraftSchedule = async () => {
     setActionError('');
@@ -155,6 +212,7 @@ export default function StudentDetails() {
       />
 
       {actionError && <Alert kind="error">{actionError}</Alert>}
+      {actionSuccess && <Alert kind="success">{actionSuccess}</Alert>}
       {draftPreferences !== undefined && (
         <Card title="Preferences shown on the draft">
           {!draftPreferences ? (
@@ -241,6 +299,84 @@ export default function StudentDetails() {
         <Table columns={historyColumns} rows={student.advisorHistory || []}
                empty="No advisor changes recorded." />
       </Card>
+
+      {isAdvisingStudent && probationInfo && (
+        <Card title="Probation termination warning status">
+          <dl className="details-list">
+            <Row label="Consecutive semesters on probation">{probationInfo.consecutiveProbationSemesters}</Row>
+            <Row label="Evaluation cycle">{show(probationInfo.evaluationCycle)}</Row>
+            <Row label="Termination warning required">
+              <Badge tone={probationInfo.qualifiesForTerminationWarning ? 'warning' : 'success'}>
+                {probationInfo.qualifiesForTerminationWarning ? 'Yes (2+ consecutive semesters)' : 'No'}
+              </Badge>
+            </Row>
+            <Row label="Warning email status">
+              <Badge tone={probationInfo.alreadyWarnedForCycle ? 'info' : 'neutral'}>
+                {probationInfo.alreadyWarnedForCycle ? 'Sent for current cycle' : 'Not sent yet'}
+              </Badge>
+            </Row>
+          </dl>
+          {probationInfo.qualifiesForTerminationWarning && (
+            <div className="toolbar is-flush mt-2">
+              <Button variant="primary" onClick={sendProbationWarning} disabled={probationInfo.alreadyWarnedForCycle}>
+                {probationInfo.alreadyWarnedForCycle ? 'Warning email already sent' : 'Send probation termination warning email'}
+              </Button>
+            </div>
+          )}
+        </Card>
+      )}
+
+      {isAdvisingStudent && (
+        <Card title="Slot-change requests">
+          <Table
+            columns={[
+              { key: 'courseCode', header: 'Course' },
+              { key: 'slotType', header: 'Type' },
+              { key: 'toGroupNumber', header: 'Target group', render: (r) => `Group ${r.toGroupNumber}` },
+              { key: 'reason', header: 'Reason', render: (r) => show(r.reason) },
+              { key: 'status', header: 'Status', render: (r) => <Badge>{r.status}</Badge> },
+              {
+                key: 'actions',
+                header: 'Decision',
+                render: (r) =>
+                  r.status === 'Pending' ? (
+                    <div className="toolbar is-flush">
+                      <Button variant="primary" onClick={() => decideSlotRequest(r._id, 'Approved')}>Approve</Button>
+                      <Button variant="danger" onClick={() => decideSlotRequest(r._id, 'Rejected')}>Reject</Button>
+                    </div>
+                  ) : '—',
+              },
+            ]}
+            rows={slotRequests}
+            empty="No slot-change requests from this student."
+          />
+        </Card>
+      )}
+
+      {isAdvisingStudent && (
+        <Card title="Advising workflow & request decisions" subtitle="Trigger schedule review, lifecycle, extra-hours, or graduation/exit-exam notifications for this advising student">
+          <div className="toolbar is-flush">
+            <Button variant="primary" onClick={() => triggerStudentDecision('schedule-review', { decision: 'Ready for Student Review' })}>
+              Send schedule for review
+            </Button>
+            <Button variant="secondary" onClick={() => triggerStudentDecision('schedule-lifecycle', { action: 'processed' })}>
+              Mark schedule processed
+            </Button>
+            <Button variant="secondary" onClick={() => triggerStudentDecision('schedule-lifecycle', { action: 'reopened', note: 'Advisor reopened schedule for adjustment.' })}>
+              Reopen schedule
+            </Button>
+            <Button variant="secondary" onClick={() => triggerStudentDecision('extra-hours-decision', { decision: 'Approved', requestedHours: 2 })}>
+              Approve extra hours (+2h)
+            </Button>
+            <Button variant="secondary" onClick={() => triggerStudentDecision('graduation-decision', { itemType: 'graduation_plan', decision: 'Approved' })}>
+              Approve graduation plan
+            </Button>
+            <Button variant="secondary" onClick={() => triggerStudentDecision('graduation-decision', { itemType: 'exit_exam', decision: 'Passed' })}>
+              Record exit exam decision
+            </Button>
+          </div>
+        </Card>
+      )}
     </>
   );
 }

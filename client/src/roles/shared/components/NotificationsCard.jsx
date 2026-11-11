@@ -1,7 +1,8 @@
 import { useEffect } from 'react';
 import { Link } from 'react-router-dom';
-import { DetailCard, StatGrid } from '../../../ui';
+import { Badge, DetailCard, StatGrid } from '../../../ui';
 import { useNotifications } from '../../../notifications/NotificationsContext';
+import { categoryLabel } from '../../../notifications/notificationCategories';
 import { formatDate } from '../homeFormat';
 
 // Homepage card (Req 5): unread count and the latest notifications, kept in sync with the header bell.
@@ -20,12 +21,18 @@ export default function NotificationsCard({ allNotificationsPath }) {
         <p className="text-muted m-0">No notifications yet.</p>
       ) : (
         <ul className="detail-list-items" aria-label="Latest notifications">
-          {latest.map((n) => (
-            <li key={n._id} className={n.read ? undefined : 'notification-unread'}>
-              <span>{n.message}</span>
-              <span className="text-muted text-small nowrap">{formatDate(n.createdAt)}</span>
-            </li>
-          ))}
+          {latest.map((n) => {
+            const cat = categoryLabel(n.category);
+            return (
+              <li key={n._id} className={n.read ? undefined : 'notification-unread'}>
+                <span>
+                  {cat ? <Badge tone="info">{cat}</Badge> : null}{' '}
+                  {n.message}
+                </span>
+                <span className="text-muted text-small nowrap">{formatDate(n.createdAt)}</span>
+              </li>
+            );
+          })}
         </ul>
       )}
     </DetailCard>
