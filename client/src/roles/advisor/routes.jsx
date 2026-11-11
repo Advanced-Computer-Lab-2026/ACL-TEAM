@@ -9,6 +9,7 @@ import AcademicHistory from '../shared/pages/AcademicHistory';
 import Transcript from '../shared/pages/Transcript';
 import StudentPreferences from '../shared/pages/StudentPreferences';
 import MandatoryCourses from '../shared/pages/MandatoryCourses';
+import DraftSchedule from '../shared/pages/DraftSchedule';
 import Notifications from '../shared/pages/Notifications';
 import Profile from '../shared/pages/Profile';
 import MandatoryCourseRemovalForm from './pages/MandatoryCourseRemovalForm';
@@ -25,6 +26,7 @@ export default function AdvisorRoutes() {
         <Route path="students/:studentId/transcript" element={<Transcript />} />
         <Route path="students/:studentId/preferences" element={<StudentPreferences />} />
         <Route path="students/:studentId/mandatory-courses" element={<MandatoryCourses />} />
+        <Route path="students/:studentId/draft-schedule" element={<DraftSchedule />} />
         <Route path="students/:studentId/mandatory-course-removal" element={<MandatoryCourseRemovalForm />} />
         <Route path="notifications" element={<Notifications />} />
         <Route path="profile" element={<Profile />} />

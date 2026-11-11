@@ -195,6 +195,7 @@ export default function StudentDetails() {
                 <>
                   <Link className="btn btn-secondary" to={`${base}/students/${student.id}/preferences`}>Scheduling preferences</Link>
                   <Link className="btn btn-secondary" to={`${base}/students/${student.id}/mandatory-courses`}>Mandatory courses</Link>
+                  <Link className="btn btn-primary" to={`${base}/students/${student.id}/draft-schedule`}>Build draft schedule</Link>
                 </>
               )}
             </div>

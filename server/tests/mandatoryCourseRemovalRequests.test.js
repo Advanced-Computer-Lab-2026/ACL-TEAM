@@ -209,4 +209,43 @@ describe('mandatory course removal requests', () => {
       expect(AdvisingScheduleDraft.updateOne).toHaveBeenCalled();
     }
   });
+
+  // Req 69 - approval removes the course from the mandatory list and any unprocessed draft;
+  // rejection leaves it mandatory.
+  it('removes an approved course only from unprocessed drafts and keeps the response note', async () => {
+    const response = await request(app)
+      .patch(`/api/mandatory-course-removal-requests/${requestId}`)
+      .set(authHeader(coordinatorId))
+      .send({ status: 'Approved', responseNote: 'Second makeup applies.' });
+
+    expect(response.status).toBe(200);
+    expect(response.body.request.responseNote).toBe('Second makeup applies.');
+    expect(AdvisingScheduleDraft.updateOne).toHaveBeenCalledWith(
+      expect.objectContaining({ status: { $ne: 'Processed' } }),
+      { $pull: { courses: { courseCode: 'CSEN 201' } } }
+    );
+  });
+
+  it('leaves a rejected course mandatory and in the draft', async () => {
+    const response = await request(app)
+      .patch(`/api/mandatory-course-removal-requests/${requestId}`)
+      .set(authHeader(coordinatorId))
+      .send({ status: 'Rejected', responseNote: 'The failure stands.' });
+
+    expect(response.status).toBe(200);
+    expect(response.body.request.responseNote).toBe('The failure stands.');
+    expect(CourseRegistration.updateMany).not.toHaveBeenCalled();
+    expect(AdvisingScheduleDraft.updateOne).not.toHaveBeenCalled();
+  });
+
+  it('refuses to decide a request twice', async () => {
+    const pending = MandatoryCourseRemovalRequest.findById.getMockImplementation();
+    MandatoryCourseRemovalRequest.findById.mockImplementation(() => ({ ...pending(), status: 'Approved' }));
+    const again = await request(app)
+      .patch(`/api/mandatory-course-removal-requests/${requestId}`)
+      .set(authHeader(coordinatorId))
+      .send({ status: 'Rejected' });
+    expect(again.status).toBe(409);
+    expect(AdvisingScheduleDraft.updateOne).not.toHaveBeenCalled();
+  });
 });

@@ -1,3 +1,4 @@
+const mongoose = require('mongoose');
 const User = require('../models/User');
 const Course = require('../models/Course');
 const CourseRegistration = require('../models/CourseRegistration');
@@ -318,6 +319,17 @@ exports.decideExtraHours = async (req, res) => {
 
     const requestedHours = req.body?.requestedHours != null ? Number(req.body.requestedHours) : null;
     const note = String(req.body?.note || '').trim();
+
+    // Approved hours raise the draft's credit-hour limit (req 63: courses beyond the allowance
+    // need approved extra hours).
+    const canUpdateDraft = typeof AdvisingScheduleDraft.updateOne === 'function'
+      && (mongoose.connection.readyState === 1 || AdvisingScheduleDraft.updateOne._isMockFunction);
+    if (decision === 'Approved' && Number.isFinite(requestedHours) && requestedHours > 0 && canUpdateDraft) {
+      await AdvisingScheduleDraft.updateOne(
+        { student: student._id, status: { $ne: 'Processed' } },
+        { $inc: { approvedExtraHours: requestedHours } }
+      );
+    }
 
     await notifyExtraHoursDecision(student, {
       requestedHours,

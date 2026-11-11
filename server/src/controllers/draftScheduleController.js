@@ -1,0 +1,254 @@
+const mongoose = require('mongoose');
+const User = require('../models/User');
+const Course = require('../models/Course');
+const Term = require('../models/Term');
+const CourseOffering = require('../models/CourseOffering');
+const CourseRegistration = require('../models/CourseRegistration');
+const AdvisingScheduleDraft = require('../models/AdvisingScheduleDraft');
+const MandatoryCourseRemovalRequest = require('../models/MandatoryCourseRemovalRequest');
+const ROLES = require('../constants/roles');
+const { mandatoryCourseCandidates } = require('../utils/mandatoryCourseCandidates');
+const { calculateCreditHourAllowances } = require('../utils/advisingStudentSummary');
+const {
+  pickAdvisingTerm, mandatoryCourseList, eligibleOtherCourses, creditHourSummary,
+} = require('../utils/draftScheduleRules');
+
+// Req 63 - Advisor / Coordinator select the mandatory courses to include in an advising
+//          student's draft. They are chosen before any other course and use up the allowance.
+// Req 70 - Advisor / Coordinator view the other courses the student is eligible to take in the term.
+// Req 71 - Advisor / Coordinator add an eligible non-mandatory course to the draft.
+// The draft itself is opened by req 62 (studentDetailsController.openDraftSchedule).
+
+const EDITABLE = ['Draft', 'Reopened'];
+const STUDENT_FIELDS = 'studentId fullName role advisor faculty major currentSemester gpa academicStanding';
+
+const hoursText = (n) => `${n} credit hour${n === 1 ? '' : 's'}`;
+
+class HttpError extends Error {
+  constructor(status, message) {
+    super(message);
+    this.status = status;
+  }
+}
+
+async function loadStudent(req) {
+  const id = String(req.params.studentId || '');
+  if (!mongoose.Types.ObjectId.isValid(id)) throw new HttpError(404, 'Advising student not found');
+  const student = await User.findById(id).select(STUDENT_FIELDS).lean();
+  if (!student || student.role !== ROLES.ADVISING_STUDENT) throw new HttpError(404, 'Advising student not found');
+  // Same rule as opening the draft: an advisor works only on their own students.
+  if (req.user.role === ROLES.ADVISOR && String(student.advisor) !== String(req.user._id)) {
+    throw new HttpError(404, 'Advising student not found');
+  }
+  return student;
+}
+
+// Loads everything the rules need and works out the mandatory and eligible course lists.
+async function buildContext(student, draft, requestedTermId) {
+  const terms = await Term.find().select('name academicYear termStart termEnd advisingDeadline').lean();
+  let term = null;
+  if (draft?.term) term = terms.find((t) => String(t._id) === String(draft.term)) || null;
+  else if (requestedTermId) term = terms.find((t) => String(t._id) === String(requestedTermId)) || null;
+  if (!term) term = pickAdvisingTerm(terms);
+
+  const [courses, registrations, approvedRemovals, offerings] = await Promise.all([
+    Course.find({ faculty: student.faculty, majors: student.major })
+      .select('code name type creditHours recommendedSemester recommendedSemesterByMajor offeringSeason prerequisites')
+      .lean(),
+    CourseRegistration.find({ student: student._id })
+      .populate({ path: 'offering', populate: { path: 'course', select: 'code name creditHours type' } })
+      .populate('term', 'name academicYear termStart termEnd')
+      .lean(),
+    MandatoryCourseRemovalRequest.find({ student: student._id, status: 'Approved' }).select('courseCode').lean(),
+    term ? CourseOffering.find({ term: term._id }).select('course published eligibleGroups').lean() : [],
+  ]);
+
+  const courseByCode = new Map(courses.map((course) => [course.code, course]));
+  const offeringByCourse = new Map(offerings.map((offering) => [String(offering.course), offering]));
+  const candidates = mandatoryCourseCandidates(courses, registrations, new Date(), approvedRemovals.map((r) => r.courseCode));
+  const mandatory = mandatoryCourseList(candidates, courseByCode, term, offeringByCourse);
+  const mandatoryCodes = new Set(mandatory.map((course) => course.code));
+  const eligible = eligibleOtherCourses({ student, courses, registrations, term, offeringByCourse, mandatoryCodes });
+  const { standardAllowance, allowance } = calculateCreditHourAllowances(student);
+  // Req 59 - probation students get a reduced allowance and cannot receive an increase.
+  const onProbation = allowance != null && allowance < standardAllowance;
+
+  return { terms, term, courseByCode, mandatory, eligible, allowance, onProbation };
+}
+
+function toResponse(student, draft, context) {
+  const draftCourses = draft?.courses || [];
+  const inDraft = new Set(draftCourses.map((course) => course.courseCode));
+  const hours = creditHourSummary(draftCourses, context.allowance, extraHours(context, draft));
+  return {
+    student: { id: student._id, studentId: student.studentId, fullName: student.fullName, major: student.major, currentSemester: student.currentSemester },
+    term: context.term
+      ? { id: context.term._id, name: context.term.name, academicYear: context.term.academicYear }
+      : null,
+    terms: context.terms
+      .slice()
+      .sort((a, b) => new Date(b.termStart) - new Date(a.termStart))
+      .map((t) => ({ id: t._id, name: t.name, academicYear: t.academicYear })),
+    draft: draft
+      ? {
+        status: draft.status,
+        editable: EDITABLE.includes(draft.status),
+        termLocked: Boolean(draft.term),
+        mandatorySelected: Boolean(draft.mandatorySelectedAt),
+        courses: draftCourses.map(({ courseCode, courseName, category, creditHours, mandatory }) =>
+          ({ courseCode, courseName, category, creditHours, mandatory: Boolean(mandatory) })),
+        bachelorProject: draft.bachelorProject || null,
+      }
+      : null,
+    hours: { ...hours, onProbation: context.onProbation },
+    mandatoryCourses: context.mandatory.map((course) => ({ ...course, selected: inDraft.has(course.code) })),
+    eligibleCourses: context.eligible.map((course) => ({ ...course, inDraft: inDraft.has(course.code) })),
+  };
+}
+
+async function loadEditableDraft(student) {
+  const draft = await AdvisingScheduleDraft.findOne({ student: student._id });
+  if (!draft) throw new HttpError(409, 'Open a draft schedule for this student first');
+  if (!EDITABLE.includes(draft.status)) {
+    throw new HttpError(409, `The schedule is "${draft.status}" and can no longer be edited`);
+  }
+  return draft;
+}
+
+const extraHours = (context, draft) => (context.onProbation ? 0 : draft?.approvedExtraHours || 0);
+
+const fail = (res, err, fallback) => {
+  if (err instanceof HttpError) return res.status(err.status).json({ message: err.message });
+  console.error(`${fallback}:`, err.message);
+  return res.status(500).json({ message: fallback });
+};
+
+// GET /api/students/:studentId/draft-schedule?termId=
+exports.getDraftSchedule = async (req, res) => {
+  try {
+    const student = await loadStudent(req);
+    const draft = await AdvisingScheduleDraft.findOne({ student: student._id }).lean();
+    const context = await buildContext(student, draft, req.query.termId);
+    return res.json(toResponse(student, draft, context));
+  } catch (err) {
+    return fail(res, err, 'Could not load the draft schedule');
+  }
+};
+
+// PUT /api/students/:studentId/draft-schedule/mandatory-courses  body: { courseCodes: [...], termId? }
+// Replaces the mandatory part of the draft. Other courses already in the draft are kept.
+exports.selectMandatoryCourses = async (req, res) => {
+  try {
+    const codes = req.body?.courseCodes;
+    if (!Array.isArray(codes) || codes.some((code) => typeof code !== 'string')) {
+      return res.status(400).json({ message: 'Send the selected mandatory courses as a list called courseCodes' });
+    }
+    const student = await loadStudent(req);
+    const draft = await loadEditableDraft(student);
+    const context = await buildContext(student, draft, req.body.termId);
+    if (!context.term) return res.status(409).json({ message: 'No academic term exists to schedule courses in' });
+
+    const mandatoryByCode = new Map(context.mandatory.map((course) => [course.code, course]));
+    const selected = [...new Set(codes.map((code) => code.trim()))];
+    for (const code of selected) {
+      const course = mandatoryByCode.get(code);
+      if (!course) return res.status(400).json({ message: `${code} is not one of this student's mandatory courses` });
+      if (!course.offeredInTerm) {
+        return res.status(400).json({ message: `${code} is not offered in ${context.term.name} ${context.term.academicYear}` });
+      }
+    }
+
+    const others = draft.courses.filter((course) => !course.mandatory && !mandatoryByCode.has(course.courseCode));
+    const chosen = selected.map((code) => {
+      const course = context.courseByCode.get(code);
+      return {
+        course: course._id, courseCode: code, courseName: course.name,
+        category: course.type, creditHours: course.creditHours, mandatory: true,
+      };
+    });
+    const hours = creditHourSummary([...chosen, ...others], context.allowance, extraHours(context, draft));
+    if (hours.remaining != null && hours.remaining < 0) {
+      const mandatoryOver = hours.mandatoryHours - hours.limit;
+      return res.status(409).json({
+        message: mandatoryOver > 0
+          ? `The mandatory courses need ${hoursText(hours.mandatoryHours)} but only ${hoursText(hours.limit)} are allowed. Approved extra hours are needed for ${hoursText(mandatoryOver)}.`
+          : `Mandatory courses come first: remove other courses worth ${hoursText(-hours.remaining)} before adding these.`,
+      });
+    }
+
+    draft.courses = [...chosen, ...others];
+    draft.term = context.term._id;
+    draft.mandatorySelectedAt = new Date();
+    await draft.save();
+
+    const saved = draft.toObject();
+    return res.json({
+      message: selected.length
+        ? `${selected.length} mandatory course${selected.length === 1 ? '' : 's'} saved in the draft schedule.`
+        : 'No mandatory courses were selected for this draft.',
+      ...toResponse(student, saved, context),
+    });
+  } catch (err) {
+    return fail(res, err, 'Could not save the mandatory courses');
+  }
+};
+
+// POST /api/students/:studentId/draft-schedule/courses  body: { courseCode }
+exports.addCourse = async (req, res) => {
+  try {
+    const code = typeof req.body?.courseCode === 'string' ? req.body.courseCode.trim() : '';
+    if (!code) return res.status(400).json({ message: 'Choose a course to add' });
+    const student = await loadStudent(req);
+    const draft = await loadEditableDraft(student);
+    if (!draft.mandatorySelectedAt) {
+      return res.status(409).json({ message: 'Select the mandatory courses first. Other courses can be added after them.' });
+    }
+    const context = await buildContext(student, draft);
+
+    if (context.mandatory.some((course) => course.code === code)) {
+      return res.status(400).json({ message: `${code} is a mandatory course. Add it from the mandatory courses list.` });
+    }
+    if (draft.courses.some((course) => course.courseCode === code)) {
+      return res.status(409).json({ message: `${code} is already in the draft schedule` });
+    }
+    const eligible = context.eligible.find((course) => course.code === code);
+    if (!eligible) {
+      return res.status(400).json({
+        message: `${code} is not an eligible course for this student in ${context.term.name} ${context.term.academicYear}`,
+      });
+    }
+
+    // Req 60 - with the bachelor project, at most two core and two humanities courses.
+    if (draft.bachelorProject) {
+      const isHuma = eligible.category === 'huma';
+      const sameKind = draft.courses.filter((course) => (course.category === 'huma') === isHuma).length;
+      if (sameKind >= 2) {
+        return res.status(409).json({
+          message: `With the bachelor project the schedule may include at most two ${isHuma ? 'humanities' : 'core'} courses`,
+        });
+      }
+    }
+
+    const course = context.courseByCode.get(code);
+    const entry = {
+      course: course._id, courseCode: code, courseName: course.name,
+      category: course.type, creditHours: course.creditHours, mandatory: false,
+    };
+    const hours = creditHourSummary([...draft.courses, entry], context.allowance, extraHours(context, draft));
+    if (hours.remaining != null && hours.remaining < 0) {
+      const left = hours.limit - (hours.selected - entry.creditHours);
+      return res.status(409).json({
+        message: `${code} needs ${hoursText(entry.creditHours)} but only ${hoursText(Math.max(0, left))} ${Math.max(0, left) === 1 ? 'remains' : 'remain'}. Approved extra hours are needed to add it.`,
+      });
+    }
+
+    draft.courses.push(entry);
+    await draft.save();
+    return res.status(201).json({
+      message: `${code} ${course.name} was added to the draft schedule.`,
+      ...toResponse(student, draft.toObject(), context),
+    });
+  } catch (err) {
+    return fail(res, err, 'Could not add the course');
+  }
+};
