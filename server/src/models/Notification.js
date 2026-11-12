@@ -8,10 +8,12 @@ const notificationSchema = new mongoose.Schema(
     type: { type: String, enum: ['info', 'warning', 'success', 'error'], default: 'info' },
     category: { type: String, enum: Object.values(NOTIFICATION_CATEGORIES), default: NOTIFICATION_CATEGORIES.GENERAL },
     read: { type: Boolean, default: false },
+    reminderKey: { type: String },
   },
   { timestamps: true }
 );
 
 notificationSchema.index({ user: 1, createdAt: -1 });
+notificationSchema.index({ reminderKey: 1 }, { unique: true, sparse: true });
 
 module.exports = mongoose.model('Notification', notificationSchema);

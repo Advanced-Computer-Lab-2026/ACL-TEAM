@@ -8,6 +8,7 @@ import { countBy, newestFirst } from '../../shared/homeFormat';
 
 const base = '/coordinator';
 const shortcuts = [
+  { to: `${base}/pending-work`, label: 'Pending work', description: 'Workflow statuses, blocking steps and requests awaiting action', icon: 'history' },
   { to: `${base}/students`, label: 'Students', description: 'Search and filter every student and open their details', icon: 'students' },
   { to: `${base}/advisors`, label: 'Advisors and assignments', description: 'Add or remove advisors and assign students', icon: 'advisors' },
   { to: `${base}/templates?template=new`, label: 'Create schedule template', description: 'New standard schedule for a major, semester and group', icon: 'add' },

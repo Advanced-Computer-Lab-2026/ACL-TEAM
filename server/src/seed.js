@@ -3,6 +3,7 @@
 require('dotenv').config();
 const mongoose = require('mongoose');
 const connectDB = require('./config/db');
+const formatDatabaseError = require('./utils/formatDatabaseError');
 const User = require('./models/User');
 const Course = require('./models/Course');
 const AdvisingSystemAdvisor = require('./models/AdvisingSystemAdvisor');
@@ -424,7 +425,7 @@ async function seed() {
 if (require.main === module) {
   if (process.argv.includes('--preview')) previewSeed();
   else seed().catch((err) => {
-    console.error(`Seed failed (${err.name}).`);
+    console.error(`Seed failed: ${formatDatabaseError(err)}`);
     process.exitCode = 1;
   }).finally(() => mongoose.disconnect());
 }

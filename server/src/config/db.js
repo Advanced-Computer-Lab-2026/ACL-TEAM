@@ -1,4 +1,5 @@
 const mongoose = require('mongoose');
+const formatDatabaseError = require('../utils/formatDatabaseError');
 
 const DEFAULT_MONGO_URI = 'mongodb://127.0.0.1:27017/acl-team';
 
@@ -16,15 +17,15 @@ const connectDB = async () => {
     try {
       await mongoose.connect(uri);
       if (process.env.MONGO_URI !== uri) process.env.MONGO_URI = uri;
-      console.log(`MongoDB connected (${uri})`);
+      console.log(`MongoDB connected (database: ${mongoose.connection.name})`);
       return;
     } catch (err) {
       lastError = err;
-      console.warn(`MongoDB connection failed for ${uri}: ${err.message}`);
+      console.warn(`MongoDB connection failed: ${formatDatabaseError(err)}`);
     }
   }
 
-  console.error('MongoDB connection failed:', lastError?.message || 'Unknown error');
+  console.error('MongoDB connection failed:', lastError ? formatDatabaseError(lastError) : 'Unknown error');
   process.exit(1);
 };
 

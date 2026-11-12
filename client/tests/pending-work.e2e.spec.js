@@ -1,0 +1,202 @@
+import { test, expect } from '@playwright/test';
+const api = 'http://127.0.0.1:5003';
+const row = (page, name) => page.getByRole('row').filter({ has: page.getByRole('link', { name, exact: true }) });
+async function login(page) {
+  await page.goto('/login');
+  await page.getByLabel('GUC email').fill('coordinator@guc.edu.eg');
+  await page.getByLabel('Password', { exact: true }).fill('WorkflowTest123!');
+  await page.getByRole('button', { name: 'Log in', exact: true }).click();
+  await expect(page).toHaveURL(/\/coordinator$/);
+  await page.goto('/coordinator/pending-work');
+  await expect(page.getByRole('heading', { name: 'Pending work', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Refresh dashboard' })).toBeEnabled();
+}
+test.beforeEach(async ({ request }) => { expect((await request.post(`${api}/__e2e/reset`)).ok()).toBeTruthy(); });
+
+async function workflowSnapshot(page) {
+  return page.evaluate(async () => {
+    const response = await fetch('/api/pending-work', { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } });
+    if (!response.ok) throw new Error(`Pending work returned ${response.status}`);
+    return response.json();
+  });
+}
+
+test('Awaiting action opens every counted pending task and excludes completed items', async ({ page }) => {
+  await login(page);
+  const data = await workflowSnapshot(page);
+  const card = page.getByRole('button', { name: /^Awaiting action/ });
+  await expect(card.locator('strong')).toHaveText(String(data.summary.pendingRequests));
+  // The card is a global count, so a previous student filter must not hide its items.
+  await page.getByLabel('Search students').fill('Gamal');
+  await card.click();
+  const heading = page.getByRole('heading', { name: 'Tasks awaiting action', exact: true });
+  await expect(heading).toBeFocused();
+  await expect(card).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByLabel('Search students')).toHaveValue('');
+  await expect(page.getByLabel('Group by', { exact: true })).toHaveValue('requestType');
+  const tables = page.getByRole('table', { name: 'Pending tasks', exact: true });
+  await expect(tables.locator('tbody tr')).toHaveCount(data.summary.pendingRequests);
+  await expect(page.getByRole('status')).toContainText(`${data.summary.pendingRequests} of ${data.summary.pendingRequests} pending tasks`);
+  await expect(page.getByRole('region', { name: 'Group swap tasks' })).not.toContainText('Basma Completed Swap');
+  await expect(page.getByRole('region', { name: 'Extra-hours approval tasks' })).not.toContainText('Jana Processing');
+  expect((await tables.allTextContents()).join(' ')).not.toContain('Karim Processed');
+  const changes = data.students.find((student) => student.fullName === 'Gamal Changes');
+  expect(changes.pendingCount).toBeGreaterThan(1);
+  await expect(tables.getByRole('link', { name: 'Gamal Changes', exact: true })).toHaveCount(changes.pendingCount);
+  const bounds = await heading.boundingBox();
+  const header = await page.locator('.app-header').boundingBox();
+  expect(bounds.y).toBeGreaterThanOrEqual(header.y + header.height);
+  await page.screenshot({ path: 'test-results/pending-work/pending-tasks-desktop.png' });
+});
+
+test('pending tasks support filtering, grouping, reload and relevant follow-up links', async ({ page }) => {
+  await login(page);
+  const data = await workflowSnapshot(page);
+  await page.getByRole('button', { name: /^Awaiting action/ }).click();
+  await page.getByLabel('Request type', { exact: true }).selectOption('slot_change');
+  await expect(page.getByRole('table', { name: 'Pending tasks' }).locator('tbody tr')).toHaveCount(1);
+  await expect(page.getByRole('status')).toContainText('1 of');
+  await page.getByLabel('Group by', { exact: true }).selectOption('advisor');
+  await expect(page.getByRole('region', { name: 'Dr. Omar Hassan tasks' })).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole('button', { name: /^Awaiting action/ })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByLabel('Request type', { exact: true })).toHaveValue('slot_change');
+  await expect(page.getByLabel('Group by', { exact: true })).toHaveValue('advisor');
+  await page.getByRole('table', { name: 'Pending tasks' }).getByRole('link', { name: 'View student', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Gamal Changes', exact: true })).toBeVisible();
+  await page.goBack();
+  await page.getByLabel('Request type', { exact: true }).selectOption('removal');
+  await page.getByRole('table', { name: 'Pending tasks' }).getByRole('link', { name: 'Open request', exact: true }).click();
+  await expect(page).toHaveURL(/\/mandatory-course-removal-requests\//);
+  await page.goBack();
+  await page.getByRole('button', { name: /^Awaiting action/ }).click();
+  const advisor = data.students.find((student) => student.fullName === 'Gamal Changes').advisor._id;
+  await page.getByLabel('Advisor', { exact: true }).selectOption(advisor);
+  const expected = data.students.filter((student) => student.advisor?._id === advisor)
+    .reduce((count, student) => count + student.pendingCount, 0);
+  await expect(page.getByRole('table', { name: 'Pending tasks' }).locator('tbody tr')).toHaveCount(expected);
+  await page.getByLabel('Student type', { exact: true }).selectOption('Normal Student');
+  await expect(page.getByRole('table', { name: 'Pending tasks' }).locator('tbody tr')).toHaveCount(1);
+  await page.getByRole('button', { name: /^All students/ }).click();
+  await expect(page.getByRole('heading', { name: 'Tasks awaiting action', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('table', { name: 'Student workflows' }).first()).toBeVisible();
+});
+
+test('task card is keyboard accessible on mobile and has clear filtered/empty states', async ({ page, request }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await login(page);
+  await page.getByRole('button', { name: /^Awaiting action/ }).focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('heading', { name: 'Tasks awaiting action', exact: true })).toBeFocused();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.screenshot({ path: 'test-results/pending-work/pending-tasks-mobile.png' });
+  await page.getByLabel('Search students').fill('no-such-student');
+  await expect(page.getByText('No pending tasks match these filters. Use Awaiting action to see all pending tasks.')).toBeVisible();
+  await page.getByRole('button', { name: /^Awaiting action/ }).click();
+  await expect(page.getByRole('table', { name: 'Pending tasks' }).first()).toBeVisible();
+  await request.post(`${api}/__e2e/empty`);
+  await page.getByRole('button', { name: 'Refresh dashboard' }).click();
+  await expect(page.getByText('No tasks are awaiting action. You’re all caught up.')).toBeVisible();
+  await expect(page.getByRole('table', { name: 'Pending tasks' })).toHaveCount(0);
+});
+
+test('Coordinator sees every student and all system-derived stages, with completed swap history', async ({ page }) => {
+  await login(page);
+  await expect(page.getByRole('status')).toContainText('14 of 14 students');
+  for (const [name, status] of [['Ali Open Swap', 'Swap request open'], ['Basma Completed Swap', 'Swap completed'],
+    ['Eman Draft', 'Draft in progress'], ['Farah Review', 'Awaiting student review'], ['Gamal Changes', 'Change request pending'],
+    ['Hana Approval', 'Pending approval'], ['Ibrahim Settlement', 'Awaiting settlement'], ['Jana Processing', 'Ready for processing'],
+    ['Karim Processed', 'Processed'], ['Nader Deferred', 'Settlement deferred']]) {
+    await expect(row(page, name)).toContainText(status);
+  }
+  await expect(page.locator('main')).not.toContainText('FORGED');
+  await expect(page.locator('main')).not.toContainText('MANUAL OVERRIDE');
+  await row(page, 'Basma Completed Swap').locator('summary').click();
+  await expect(row(page, 'Basma Completed Swap')).toContainText('Completed');
+  await expect(row(page, 'Basma Completed Swap')).toContainText('Opened (history)');
+  await row(page, 'Gamal Changes').locator('summary').click();
+  await expect(row(page, 'Gamal Changes')).toContainText('Mandatory removal');
+  await expect(row(page, 'Gamal Changes').getByRole('link', { name: 'Open request' })).toBeVisible();
+  await page.screenshot({ path: 'test-results/pending-work/desktop-dashboard.png', fullPage: true });
+});
+
+test('search, filters and all three groupings work and survive a reload', async ({ page, request }) => {
+  const fixture = await (await request.post(`${api}/__e2e/reset`)).json();
+  await login(page);
+  await page.getByLabel('Group by', { exact: true }).selectOption('advisor');
+  await expect(page.getByRole('region', { name: 'Dr. Omar Hassan workflows' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Unassigned workflows' })).toBeVisible();
+  await page.getByLabel('Advisor', { exact: true }).selectOption(fixture.otherAdvisor);
+  await expect(page.getByRole('link', { name: 'Eman Draft', exact: true })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Reset filters' }).click();
+  await page.getByLabel('Student type', { exact: true }).selectOption('Advising Student');
+  await expect(page.getByRole('link', { name: 'Ali Open Swap', exact: true })).toHaveCount(0);
+  await page.getByLabel('Request type', { exact: true }).selectOption('slot_change');
+  await page.getByLabel('Group by', { exact: true }).selectOption('requestType');
+  await expect(page.getByRole('region', { name: 'Slot change workflows' })).toBeVisible();
+  await expect(page.getByRole('status')).toContainText('1 of 14 students');
+  await page.reload();
+  await expect(page.getByLabel('Group by', { exact: true })).toHaveValue('requestType');
+  await expect(row(page, 'Gamal Changes')).toBeVisible();
+  await page.getByRole('button', { name: 'Reset filters' }).click();
+  await page.getByLabel('Search students').fill('70-00005');
+  await expect(page.getByRole('status')).toContainText('1 of 14 students');
+  await row(page, 'Eman Draft').getByRole('link', { name: 'Eman Draft' }).click();
+  await expect(page.getByRole('heading', { name: 'Eman Draft', exact: true })).toBeVisible();
+});
+
+test('real Advisor actions update the Coordinator dashboard without allowing direct status edits', async ({ page, request }) => {
+  const fixture = await (await request.post(`${api}/__e2e/reset`)).json();
+  await login(page);
+  const account = await (await request.post(`${api}/api/auth/login`, { data: { email: 'advisor@guc.edu.eg', password: 'WorkflowTest123!' } })).json();
+  const headers = { Authorization: `Bearer ${account.token}` };
+  expect((await request.patch(`${api}/api/pending-work`, { headers, data: { workflowStatus: 'Processed' } })).status()).toBe(404);
+  expect((await request.get(`${api}/api/pending-work`, { headers })).status()).toBe(403);
+  expect((await request.post(`${api}/api/students/${fixture.draft}/schedule-review`, { headers, data: { status: 'Ready for Student Review' } })).ok()).toBeTruthy();
+  await page.getByRole('button', { name: 'Refresh dashboard' }).click();
+  await expect(row(page, 'Eman Draft')).toContainText('Awaiting student review');
+  expect((await request.post(`${api}/api/students/${fixture.draft}/schedule-lifecycle`, { headers, data: { action: 'processed' } })).ok()).toBeTruthy();
+  await page.getByRole('button', { name: 'Refresh dashboard' }).click();
+  await expect(row(page, 'Eman Draft')).toContainText('Processed');
+  await page.getByRole('button', { name: /^Completed/ }).click();
+  await expect(row(page, 'Eman Draft')).toBeVisible();
+  await expect(row(page, 'Farah Review')).toHaveCount(0);
+  await page.getByRole('button', { name: /^Need follow-up/ }).click();
+  await expect(row(page, 'Eman Draft')).toHaveCount(0);
+  await expect(row(page, 'Farah Review')).toBeVisible();
+});
+
+test('empty results, no students and failed requests have clear recovery paths', async ({ page, request }) => {
+  await login(page);
+  await page.getByLabel('Search students').fill('no-match-exists');
+  await expect(page.getByText('No students match these filters. Reset filters to see every student.')).toBeVisible();
+  await page.getByRole('button', { name: 'Reset filters' }).click();
+  await page.route('**/api/pending-work', (route) => route.abort());
+  await page.getByRole('button', { name: 'Refresh dashboard' }).click();
+  await expect(page.getByRole('alert')).toContainText('Showing the last successful snapshot');
+  await page.unroute('**/api/pending-work');
+  await page.getByRole('button', { name: 'Refresh dashboard' }).click();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await request.post(`${api}/__e2e/empty`);
+  await page.getByRole('button', { name: 'Refresh dashboard' }).click();
+  await expect(page.getByText('No student accounts have been added yet.')).toBeVisible();
+});
+
+test('mobile cards fit the viewport and grouping is operable with a keyboard', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await login(page);
+  await page.getByLabel('Search students').fill('Gamal');
+  await expect(row(page, 'Gamal Changes')).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.getByLabel('Group by', { exact: true }).focus();
+  await page.keyboard.press('End'); await page.keyboard.press('Enter');
+  await expect(page.getByRole('region', { name: 'Dr. Omar Hassan workflows' })).toBeVisible();
+  await row(page, 'Gamal Changes').locator('summary').focus();
+  await page.keyboard.press('Enter');
+  await expect(row(page, 'Gamal Changes').getByRole('link', { name: 'Open request' })).toBeVisible();
+  await page.screenshot({ path: 'test-results/pending-work/mobile-dashboard.png', fullPage: true });
+  await page.setViewportSize({ width: 812, height: 375 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});

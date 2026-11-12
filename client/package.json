@@ -4,6 +4,8 @@
   "version": "1.0.0",
   "type": "module",
   "scripts": {
+    "test:pending-work": "playwright test --config playwright.pending-work.config.js",
+    "test:reminders": "playwright test --config playwright.reminders.config.js",
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",

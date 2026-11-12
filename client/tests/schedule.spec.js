@@ -2,6 +2,7 @@ import { test, expect } from '@playwright/test';
 // Keep schedule/printing tests isolated from a developer's real calendar backend.
 test.beforeEach(async ({ page }) => {
   await page.route('**/api/notifications/unread-count', (route) => route.fulfill({ json: { count: 0 } }));
+  await page.route('**/api/advising-reminders', (route) => route.fulfill({ json: null }));
   await page.route('**/api/calendar/google/status', (route) => route.fulfill({ json: {
     configured: true, connected: false, requiresReconnect: false, scheduleReady: true,
   } }));
