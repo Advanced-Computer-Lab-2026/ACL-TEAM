@@ -175,6 +175,72 @@ student navigation, processing/reopening, category filtering, dismiss/read persi
 deduplication, non-homepage delivery, and responsive/keyboard behavior. Screenshots and
 failure traces are saved under `client/test-results/reminders`.
 
+### Schedule processing history (Req 123)
+
+Coordinators and Administrators can open **Schedule history** from the sidebar
+to see all advising students, or from an advising student's **Related pages** to
+see only that student's activity. Both views are read-only, newest first, with
+search, action and inclusive UTC date filters and 20 entries per page. Filters
+are preserved in the URL. Each entry includes the student ID, action, schedule
+version, staff full name, GUC email and role, UTC date/time and reopening reason.
+
+Validated processing/reopening commands automatically append an identity snapshot
+to the advising draft in the same atomic MongoDB update as its status and version.
+Later staff renames, role changes or account deactivation do not rewrite these
+entries. Every processing action creates the next version, starting at 1;
+reopening refers to the version being revised. A pre-existing processed/reopened
+draft without a version is treated as version 1. Opening or editing a draft does
+not erase its lifecycle history. Reopening now requires a reason of 1–2000
+characters; Advisors click **Reopen schedule** in student details and enter the
+reason in a dialog. Confirming saves the reason; **Mark schedule processed**
+then finishes the revised schedule using the existing processing action.
+
+Earlier processing/reopening `WorkflowAction` records remain visible, labelled
+as earlier events with current account details. Versions, reasons and identity
+snapshots that were never recorded are explicitly shown as unavailable.
+Normal-student processing is excluded. Only Coordinator/Administrator can read
+`GET /api/schedule-history` and `GET /api/schedule-history/student/:studentId`;
+no public history create/edit/delete endpoint exists. Existing command permissions
+remain unchanged (Administrators have viewing access).
+
+Run backend integration tests with `cd server` then
+`npm test -- --runInBand tests/scheduleHistory.test.js`.
+Run real browser tests with `cd client` then `npm run test:schedule-history`.
+The browser suite uses the real API on 5004, Vite on 5178 and a disposable MongoDB
+on the project drive. It never reads `server/.env` or connects to Atlas, and cleans
+up its database after the run. Chrome is the default browser; `SCHEDULE_QA_BROWSER`
+can override its channel. Screenshots and failure traces are saved under
+`client/test-results/schedule-history`.
+
+### Schedule history filters, search and export (Reqs 124–126)
+
+1. **Action and date filters (124):** choose Processed, Reopened or All actions,
+   with either or both UTC date boundaries. Both boundary dates are inclusive.
+   Reversed ranges show an inline error; the API also validates dates and actions.
+2. **Search (125):** enter a student ID, staff member's full/partial name or GUC
+   email. Matching ignores case and surrounding whitespace, treats search text
+   literally, and combines with the date/action filters. New events search the
+   identity snapshot captured when the action occurred. Clear filters resets the
+   search, action, dates and page; URLs retain the selected filters on reload.
+3. **CSV export (126):** use **Export CSV** in the Activity log. It downloads all
+   matching records across every page, retaining the selected student's scope and
+   current search/action/date filters, in the same newest-first order. The button
+   explains this scope, shows progress, disables empty exports and supports retry
+   after failure. Navigating away cancels an unfinished export.
+
+The export includes all displayed history fields plus a record-source column
+distinguishing captured snapshots from earlier records with current account
+details. Missing historical fields retain their explicit unavailable labels.
+CSV uses UTF-8 with a BOM, ISO UTC timestamps, quoted fields and preserved
+multiline reasons. Formula-like values are prefixed with an apostrophe so that
+spreadsheet applications treat them as text.
+
+Authenticated CSV endpoints are `GET /api/schedule-history/export` and
+`GET /api/schedule-history/student/:studentId/export`. They share the list's
+validation, scope and Coordinator/Administrator authorization. Exports ignore
+pagination and stream database results in batches. Use the same backend and
+browser verification commands documented above for requirement 123.
+
 ## Contribute
 ## Credits
 ## License

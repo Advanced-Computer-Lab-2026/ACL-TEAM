@@ -17,6 +17,7 @@ const schema = new mongoose.Schema({
   term: { type: mongoose.Schema.Types.ObjectId, ref: 'Term' },
   targetGroup: { type: mongoose.Schema.Types.ObjectId, ref: 'StandardScheduleGroup' },
   groupName: { type: String, default: '' },
+  scheduleHistoryRecorded: { type: Boolean },
 }, { timestamps: true });
 schema.pre('validate', function () {
   if (!STATES[this.kind]?.includes(this.state)) this.invalidate('state', 'Invalid workflow action');

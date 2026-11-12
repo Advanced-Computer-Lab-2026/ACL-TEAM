@@ -4,6 +4,7 @@
   "version": "1.0.0",
   "type": "module",
   "scripts": {
+    "test:schedule-history": "playwright test --config playwright.schedule-history.config.js",
     "test:pending-work": "playwright test --config playwright.pending-work.config.js",
     "test:reminders": "playwright test --config playwright.reminders.config.js",
     "dev": "vite",

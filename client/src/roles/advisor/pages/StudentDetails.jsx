@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { PageHeader, Card, Alert, Badge, Button, Field, Table } from '../../../ui';
+import { PageHeader, Card, Alert, Badge, Button, Field, Table, ReopenScheduleDialog } from '../../../ui';
 import api from '../../../api';
 import { useAuth } from '../../../context/AuthContext';
+import { useToast } from '../../../feedback/ToastContext';
 
 // Advisor: open a student record from the database-wide student list.
 // Reached from the list at /advisor/students. The preferences button opens req 58's page.
@@ -29,6 +30,7 @@ export default function StudentDetails() {
   const params = useParams();
   const id = params.studentId || params.id; // works with either route parameter name
   const { user } = useAuth();
+  const toast = useToast();
   const [student, setStudent] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -38,6 +40,9 @@ export default function StudentDetails() {
   const [projectSemester, setProjectSemester] = useState('Winter');
   const [slotRequests, setSlotRequests] = useState([]);
   const [probationInfo, setProbationInfo] = useState(null);
+  const [reopeningReason, setReopeningReason] = useState('');
+  const [reopenDialogOpen, setReopenDialogOpen] = useState(false);
+  const [decisionBusy, setDecisionBusy] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -89,11 +94,14 @@ export default function StudentDetails() {
   };
 
   const triggerStudentDecision = async (endpoint, payload) => {
+    if (decisionBusy) return false;
+    setDecisionBusy(true);
     setActionError('');
     setActionSuccess('');
     try {
       const { data } = await api.post(`/students/${encodeURIComponent(id)}/${endpoint}`, payload);
-      setActionSuccess(data.message);
+      if (endpoint === 'schedule-lifecycle') toast.success(data.message);
+      else setActionSuccess(data.message);
       if (data.workflowStatus || data.scheduleStatus) {
         setStudent((current) => ({
           ...current,
@@ -102,8 +110,13 @@ export default function StudentDetails() {
           ...(data.blockingStep !== undefined ? { blockingStep: data.blockingStep } : {}),
         }));
       }
+      return true;
     } catch (err) {
       setActionError(err.response?.data?.message || 'Could not record advising decision');
+      if (endpoint === 'schedule-lifecycle') toast.error(err.response?.data?.message || 'Could not update schedule');
+      return false;
+    } finally {
+      setDecisionBusy(false);
     }
   };
 
@@ -372,12 +385,14 @@ export default function StudentDetails() {
             <Button variant="primary" onClick={() => triggerStudentDecision('schedule-review', { decision: 'Ready for Student Review' })}>
               Send schedule for review
             </Button>
-            <Button variant="secondary" onClick={() => triggerStudentDecision('schedule-lifecycle', { action: 'processed' })}>
+            <Button variant="secondary" disabled={decisionBusy} onClick={() => triggerStudentDecision('schedule-lifecycle', { action: 'processed' })}>
               Mark schedule processed
             </Button>
-            <Button variant="secondary" onClick={() => triggerStudentDecision('schedule-lifecycle', { action: 'reopened', note: 'Advisor reopened schedule for adjustment.' })}>
-              Reopen schedule
-            </Button>
+            <Button variant="secondary" disabled={decisionBusy} onClick={() => {
+              setReopeningReason('');
+              setActionError('');
+              setReopenDialogOpen(true);
+            }}>Reopen schedule</Button>
             <Button variant="secondary" onClick={() => triggerStudentDecision('extra-hours-decision', { decision: 'Approved', requestedHours: 2 })}>
               Approve extra hours (+2h)
             </Button>
@@ -388,6 +403,17 @@ export default function StudentDetails() {
               Record exit exam decision
             </Button>
           </div>
+          <ReopenScheduleDialog open={reopenDialogOpen} reason={reopeningReason} onReasonChange={setReopeningReason}
+            busy={decisionBusy} error={actionError} onCancel={() => {
+              setReopenDialogOpen(false);
+              setReopeningReason('');
+              setActionError('');
+            }} onConfirm={async () => {
+              if (await triggerStudentDecision('schedule-lifecycle', { action: 'reopened', reason: reopeningReason.trim() })) {
+                setReopenDialogOpen(false);
+                setReopeningReason('');
+              }
+            }} />
         </Card>
       )}
     </>
