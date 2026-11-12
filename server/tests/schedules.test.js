@@ -9,6 +9,7 @@ const ROLES = require('../src/constants/roles');
 jest.mock('../src/models/User', () => ({ findById: jest.fn(), findOne: jest.fn() }));
 jest.mock('../src/models/Term', () => ({ findOne: jest.fn() }));
 jest.mock('../src/models/CourseRegistration', () => ({ find: jest.fn() }));
+jest.mock('../src/models/AdvisingScheduleDraft', () => ({ findOne: jest.fn(() => ({ lean: async () => null })) }));
 
 const CALLER = '64b0000000000000000000aa';
 const STUDENT = '64b0000000000000000000bb';

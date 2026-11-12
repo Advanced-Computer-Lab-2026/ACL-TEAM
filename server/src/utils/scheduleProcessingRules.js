@@ -1,0 +1,37 @@
+const validate = require('./validateAdvisingDraft');
+
+module.exports = function processingRules(draft, context) {
+  const validation = validate(draft, context);
+  const issues = [...validation.issues];
+  const add = (code, message) => issues.push({ code, message });
+  if (draft?.processedAt || draft?.status === 'Processed') add('ALREADY_PROCESSED', 'This schedule has already been processed.');
+  if (draft?.status === 'Pending Approval') add('APPROVAL_REQUIRED', 'Resolve the required schedule approval before processing.');
+  if (context.pendingSlotRequests?.length) add('PENDING_SLOT_CHANGES', `Resolve or withdraw all ${context.pendingSlotRequests.length} pending slot-change requests before processing.`);
+  const project = draft?.bachelorProject;
+  if (draft?.settlementDecision === 'Rejected') add('SETTLEMENT_REJECTED', 'Resolve the rejected settlement before processing.');
+  if (project && project.paymentStatus !== 'Not Required' && project.paymentStatus !== 'Paid'
+    && !['Approved', 'Deferred'].includes(draft.settlementDecision) && !draft.paymentChoice) {
+    add('PAYMENT_CHOICE_REQUIRED', 'Choose how to pay the bachelor-project charges before processing.');
+  }
+  const codes = new Set((draft?.courses || []).map((c) => c.courseCode));
+  const resolvedExtraPayment = (context.extraRequests || []).some((r) => r.decision?.status === 'Approved'
+    && r.items?.some((item) => codes.has(item.code)) && ['Paid', 'Deferred to Next Installment'].includes(r.settlement?.status));
+  if (validation.hours?.extraHoursUsed > 0 && !resolvedExtraPayment && !draft.paymentChoice
+    && !['Approved', 'Deferred'].includes(draft.settlementDecision)) {
+    add('PAYMENT_CHOICE_REQUIRED', 'Choose how to pay the approved extra-hour charges before processing.');
+  }
+  for (const request of context.extraRequests || []) {
+    const relevant = request.items?.some((item) => codes.has(item.code) || item.code === project?.courseCode);
+    if (!relevant) continue;
+    const status = request.decision?.status;
+    // Withdrawn requests no longer seek an approval; the live credit-hour
+    // validator still rejects a draft that needs unapproved extra hours.
+    if (status === 'Withdrawn') continue;
+    if (status !== 'Approved') {
+      add('EXTRA_HOURS_APPROVAL_REQUIRED', `Resolve extra-hours request ${request.code}: ${status || 'Pending'}.`);
+    } else if (!['Paid', 'Deferred to Next Installment'].includes(request.settlement?.status)) {
+      add('EXTRA_HOURS_PAYMENT_REQUIRED', `Complete a payment or next-installment choice for extra-hours request ${request.code}.`);
+    }
+  }
+  return { canProcess: issues.length === 0, issues };
+};

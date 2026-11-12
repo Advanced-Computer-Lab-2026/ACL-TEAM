@@ -37,6 +37,7 @@ router.post(
 router.post('/:studentId/open-draft-schedule', protect, authorize(ROLES.ADVISOR, ROLES.COORDINATOR), openDraftSchedule);
 // Reqs 63, 70, 71 - building the advising student's draft schedule
 router.get('/:studentId/draft-schedule', protect, authorize(ROLES.ADVISOR, ROLES.COORDINATOR), draftSchedule.getDraftSchedule);
+router.post('/:studentId/draft-schedule/ready', protect, authorize(ROLES.ADVISOR, ROLES.COORDINATOR), draftSchedule.markReadyForReview);
 router.put('/:studentId/draft-schedule/mandatory-courses', protect, authorize(ROLES.ADVISOR, ROLES.COORDINATOR), draftSchedule.selectMandatoryCourses);
 router.post('/:studentId/draft-schedule/courses', protect, authorize(ROLES.ADVISOR, ROLES.COORDINATOR), draftSchedule.addCourse);
 // Reqs 72, 74 - remove a chosen course; save the incomplete draft to continue later

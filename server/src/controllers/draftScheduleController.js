@@ -7,6 +7,10 @@ const CourseRegistration = require('../models/CourseRegistration');
 const AdvisingScheduleDraft = require('../models/AdvisingScheduleDraft');
 const MandatoryCourseRemovalRequest = require('../models/MandatoryCourseRemovalRequest');
 const ROLES = require('../constants/roles');
+const validateAdvisingDraft = require('../utils/validateAdvisingDraft');
+const recordWorkflowAction = require('../utils/recordWorkflowAction');
+const { notifyAdvisingScheduleReview } = require('../services/notificationService');
+const { notifyAfterCommit } = require('../utils/requestScheduleRules');
 const { mandatoryCourseCandidates } = require('../utils/mandatoryCourseCandidates');
 const { calculateCreditHourAllowances } = require('../utils/advisingStudentSummary');
 const {
@@ -36,8 +40,9 @@ class HttpError extends Error {
 
 async function loadStudent(req) {
   const id = String(req.params.studentId || '');
-  if (!mongoose.Types.ObjectId.isValid(id)) throw new HttpError(404, 'Advising student not found');
-  const student = await User.findById(id).select(STUDENT_FIELDS).lean();
+  const query = mongoose.Types.ObjectId.isValid(id) ? User.findById(id)
+    : User.findOne(id.includes('@') ? { email: id.toLowerCase() } : { studentId: id });
+  const student = await query.select(`${STUDENT_FIELDS} email`).lean();
   if (!student || student.role !== ROLES.ADVISING_STUDENT) throw new HttpError(404, 'Advising student not found');
   // Same rule as opening the draft: an advisor works only on their own students.
   if (req.user.role === ROLES.ADVISOR && String(student.advisor) !== String(req.user._id)) {
@@ -47,16 +52,17 @@ async function loadStudent(req) {
 }
 
 // Loads everything the rules need and works out the mandatory and eligible course lists.
-async function buildContext(student, draft, requestedTermId) {
-  const terms = await Term.find().select('name academicYear termStart termEnd advisingDeadline').lean();
+async function buildContext(student, draft, requestedTermId, session = null) {
+  const read = (query) => session ? query.session(session) : query;
+  const terms = await read(Term.find().select('name academicYear termStart termEnd advisingDeadline').lean());
   let term = null;
   if (draft?.term) term = terms.find((t) => String(t._id) === String(draft.term)) || null;
   else if (requestedTermId) term = terms.find((t) => String(t._id) === String(requestedTermId)) || null;
   if (!term) term = pickAdvisingTerm(terms);
 
-  const [courses, registrations, approvedRemovals, offerings] = await Promise.all([
+  const queries = [
     Course.find({ faculty: student.faculty, majors: student.major })
-      .select('code name type creditHours recommendedSemester recommendedSemesterByMajor offeringSeason prerequisites')
+      .select('code name type creditHours lectureHours tutorialHours labHours recommendedSemester recommendedSemesterByMajor offeringSeason prerequisites')
       .lean(),
     CourseRegistration.find({ student: student._id })
       .populate({ path: 'offering', populate: { path: 'course', select: 'code name creditHours type' } })
@@ -64,7 +70,14 @@ async function buildContext(student, draft, requestedTermId) {
       .lean(),
     MandatoryCourseRemovalRequest.find({ student: student._id, status: 'Approved' }).select('courseCode').lean(),
     term ? CourseOffering.find({ term: term._id }).select('course published eligibleGroups slots').lean() : [],
-  ]);
+    require('../models/SlotChangeRequest').find({ student: student._id, status: 'Pending' }).select('_id').lean(),
+    require('../models/ExtraHoursRequest').find({ student: student._id, term: term?._id || null }).lean(),
+  ];
+  const results = [];
+  if (session) {
+    for (const query of queries) results.push(await (Array.isArray(query) ? query : read(query)));
+  } else results.push(...await Promise.all(queries));
+  const [courses, registrations, approvedRemovals, offerings, pendingSlotRequests, extraRequests] = results;
 
   const courseByCode = new Map(courses.map((course) => [course.code, course]));
   const offeringByCourse = new Map(offerings.map((offering) => [String(offering.course), offering]));
@@ -76,7 +89,7 @@ async function buildContext(student, draft, requestedTermId) {
   // Req 59 - probation students get a reduced allowance and cannot receive an increase.
   const onProbation = allowance != null && allowance < standardAllowance;
 
-  return { terms, term, courseByCode, offeringByCourse, mandatory, eligible, allowance, onProbation };
+  return { terms, term, courseByCode, offeringByCourse, mandatory, eligible, allowance, onProbation, registrations, pendingSlotRequests, extraRequests };
 }
 
 const MAX_NOTE = 1000;
@@ -135,6 +148,8 @@ function toResponse(student, draft, context) {
       }
       : null,
     hours: { ...hours, onProbation: context.onProbation },
+    validation: validateAdvisingDraft(draft, context),
+    processing: require('../utils/scheduleProcessingRules')(draft, context),
     mandatoryCourses: context.mandatory.map((course) => ({ ...course, selected: inDraft.has(course.code) })),
     eligibleCourses: context.eligible.map((course) => ({ ...course, inDraft: inDraft.has(course.code) })),
   };
@@ -143,7 +158,7 @@ function toResponse(student, draft, context) {
 async function loadEditableDraft(student) {
   const draft = await AdvisingScheduleDraft.findOne({ student: student._id });
   if (!draft) throw new HttpError(409, 'Open a draft schedule for this student first');
-  if (!EDITABLE.includes(draft.status)) {
+  if (!EDITABLE.includes(draft.status) || draft.processedAt) {
     throw new HttpError(409, `The schedule is "${draft.status}" and can no longer be edited`);
   }
   return draft;
@@ -340,10 +355,37 @@ exports.saveDraft = async (req, res) => {
     return res.json({
       message: response.draft.outstanding.length
         ? 'Draft saved. You can continue editing it later.'
-        : 'Draft saved. Every required step is done.',
+        : 'Draft saved. Check schedule validation before sending it for student review.',
       ...response,
     });
   } catch (err) {
     return fail(res, err, 'Could not save the draft');
   }
 };
+
+// Requirement 80: the old schedule-review endpoint also delegates here.
+exports.markReadyForReview = async (req, res) => {
+  try {
+    const student = await loadStudent(req);
+    const draft = await AdvisingScheduleDraft.findOne({ student: student._id }).lean();
+    if (!draft || !['Draft', 'Reopened', 'Pending Approval'].includes(draft.status) || draft.processedAt) {
+      return res.status(409).json({ message: 'Only an unprocessed draft can be sent for student review.' });
+    }
+    const context = await buildContext(student, draft);
+    const validation = validateAdvisingDraft(draft, context);
+    if (!validation.valid) return res.status(409).json({ message: 'Resolve all validation issues before sending the schedule for review.', validation });
+    const updated = await AdvisingScheduleDraft.findOneAndUpdate(
+      { _id: draft._id, status: draft.status, updatedAt: draft.updatedAt, __v: draft.__v, processedAt: null },
+      { $set: { status: 'Ready for Student Review', blockingStep: 'Student must review the draft schedule' }, $inc: { __v: 1 } },
+      { new: true }
+    );
+    if (!updated) return res.status(409).json({ message: 'The schedule changed during validation. Refresh and validate it again.' });
+    await notifyAfterCommit(() => recordWorkflowAction(req, student, 'review', 'Ready for Student Review', { term: draft.term }));
+    await notifyAfterCommit(() => notifyAdvisingScheduleReview(student, { status: 'Ready for Student Review', recordStudentId: student._id }));
+    return res.json({ message: 'Schedule is Ready for Student Review.', workflowStatus: updated.status,
+      blockingStep: updated.blockingStep, ...toResponse(student, updated.toObject(), context) });
+  } catch (err) { return fail(res, err, 'Could not send the schedule for review'); }
+};
+
+// Shared with the transactional processing command.
+exports.buildContext = buildContext;

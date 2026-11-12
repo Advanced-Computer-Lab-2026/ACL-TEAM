@@ -13,7 +13,7 @@ let database; let fixture;
 jest.setTimeout(120000);
 const auth = (user) => `Bearer ${jwt.sign({ id: user._id, tokenVersion: 0 }, process.env.JWT_SECRET)}`;
 const row = (data, key) => data.students.find((student) => String(student._id) === String(fixture[key]._id));
-beforeAll(async () => { process.env.JWT_SECRET = 'pending-work-tests'; database = await createDatabase(); await mongoose.connect(database.getUri()); });
+beforeAll(async () => { process.env.JWT_SECRET = 'pending-work-tests'; database = await createDatabase({ replicaSet: true }); await mongoose.connect(database.getUri()); });
 beforeEach(async () => { fixture = await seed(); });
 afterAll(async () => { await mongoose.disconnect(); if (database) await database.stop(); });
 
@@ -51,6 +51,14 @@ test('actual review and processing commands change derived state, while a user-f
   await User.updateOne({ _id: fixture.draft._id }, { workflowStatus: 'Processed', blockingStep: 'none' });
   expect(row(await getPendingWork(), 'draft').workflowStatus).toBe('Draft in progress');
   const url = `/api/students/${fixture.draft._id}`;
+  // Ready-for-review now requires real, reserved session assignments (requirements 79–80).
+  const offering = await require('../src/models/CourseOffering').findOne({ term: fixture.term._id }).populate('course');
+  offering.slots[0].assignedCount = 2;
+  await offering.save();
+  await Draft.updateOne({ student: fixture.draft._id }, { term: fixture.term._id, courses: [{
+    course: offering.course._id, courseCode: offering.course.code, courseName: offering.course.name,
+    category: offering.course.type, creditHours: offering.course.creditHours, assignedSlots: [offering.slots[0]._id],
+  }] });
   expect((await request(app).post(`${url}/schedule-review`).set('Authorization', auth(fixture.advisor)).send({ status: 'Ready for Student Review' })).status).toBe(200);
   expect(row(await getPendingWork(), 'draft').workflowStatus).toBe('Awaiting student review');
   await request(app).post(`${url}/schedule-review`).set('Authorization', auth(fixture.advisor)).send({ status: 'Approved' });
