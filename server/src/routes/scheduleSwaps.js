@@ -1,11 +1,13 @@
 const router = require('express').Router();
-const controller = require('../controllers/scheduleSwapController');
+const c = require('../controllers/swapRequestController');
 const { protect, authorize } = require('../middleware/auth');
 const ROLES = require('../constants/roles');
-
-router.get('/ping', controller.ping);
-router.get('/eligible', protect, authorize(ROLES.NORMAL_STUDENT), controller.eligibleGroups);
-router.post('/', protect, authorize(ROLES.NORMAL_STUDENT), controller.requestOrCompleteSwap);
-router.patch('/:groupId/complete', protect, authorize(ROLES.NORMAL_STUDENT), controller.requestOrCompleteSwap);
-
+router.get('/ping', c.ping);
+router.use(protect, authorize(ROLES.NORMAL_STUDENT));
+router.get('/eligible', c.eligibleGroups);
+router.get('/requests', c.eligibleRequests);
+router.get('/history', c.history);
+router.post('/', c.submit);
+router.patch('/:requestId/complete', c.complete);
+router.patch('/:requestId/withdraw', c.withdraw);
 module.exports = router;
