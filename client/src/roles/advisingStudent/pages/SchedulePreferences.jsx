@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { PageHeader, Card, Field, Button, Table, Alert, Badge } from '../../../ui';
+import { Link } from 'react-router-dom';
+import { PageHeader, Card, Field, Button, Table, Alert } from '../../../ui';
 import api, { getErrorMessage } from '../../../api';
 import { useToast } from '../../../feedback/ToastContext';
 import {
@@ -40,9 +41,6 @@ export default function SchedulePreferences() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState(null); // { kind, text } - load errors only
-  const [slotRequests, setSlotRequests] = useState([]);
-  const [slotDraft, setSlotDraft] = useState({ courseCode: '', slotType: 'Tutorial', toGroupNumber: '', reason: '' });
-  const [submittingSlot, setSubmittingSlot] = useState(false);
   const toast = useToast();
 
   useEffect(() => {
@@ -58,41 +56,7 @@ export default function SchedulePreferences() {
       .catch((err) => setNotice({ kind: 'error', text: err.response?.data?.message || 'Could not load your preferences' }))
       .finally(() => setLoading(false));
 
-    api.get('/schedules/slot-change-requests')
-      .then(({ data }) => setSlotRequests(data.requests || []))
-      .catch(() => {});
   }, []);
-
-  const submitSlotRequest = async (e) => {
-    e.preventDefault();
-    if (!slotDraft.courseCode.trim() || !slotDraft.toGroupNumber) return;
-    setSubmittingSlot(true);
-    try {
-      const { data } = await api.post('/schedules/slot-change-requests', {
-        courseCode: slotDraft.courseCode.trim(),
-        slotType: slotDraft.slotType,
-        toGroupNumber: Number(slotDraft.toGroupNumber),
-        reason: slotDraft.reason.trim(),
-      });
-      setSlotRequests((prev) => [data.request, ...prev]);
-      setSlotDraft({ courseCode: '', slotType: 'Tutorial', toGroupNumber: '', reason: '' });
-      toast.success(data.message);
-    } catch (err) {
-      toast.error(getErrorMessage(err, 'Could not submit slot-change request'));
-    } finally {
-      setSubmittingSlot(false);
-    }
-  };
-
-  const withdrawSlotRequest = async (requestId) => {
-    try {
-      const { data } = await api.delete(`/schedules/slot-change-requests/${requestId}`);
-      setSlotRequests((prev) => prev.map((r) => (r._id === requestId ? data.request : r)));
-      toast.success(data.message);
-    } catch (err) {
-      toast.error(getErrorMessage(err, 'Could not withdraw slot-change request'));
-    }
-  };
 
   const locked = !deadline.open;
   const change = (updater) => { setItems(updater); setDirty(true); setNotice(null); };
@@ -229,93 +193,11 @@ export default function SchedulePreferences() {
         </div>
       </Card>
 
-      <Card title="Slot-change requests">
-        <form onSubmit={submitSlotRequest} className="toolbar mb-3">
-          <Field
-            name="slotCourseCode"
-            label="Course code"
-            placeholder="CSEN 301"
-            value={slotDraft.courseCode}
-            onChange={(e) => setSlotDraft((d) => ({ ...d, courseCode: e.target.value }))}
-            disabled={locked || submittingSlot}
-          />
-          <Field
-            as="select"
-            name="slotType"
-            label="Session type"
-            value={slotDraft.slotType}
-            onChange={(e) => setSlotDraft((d) => ({ ...d, slotType: e.target.value }))}
-            disabled={locked || submittingSlot}
-          >
-            <option value="Lecture">Lecture</option>
-            <option value="Tutorial">Tutorial</option>
-            <option value="Lab">Lab</option>
-          </Field>
-          <Field
-            name="toGroupNumber"
-            label="Target group"
-            type="number"
-            min="1"
-            placeholder="2"
-            value={slotDraft.toGroupNumber}
-            onChange={(e) => setSlotDraft((d) => ({ ...d, toGroupNumber: e.target.value }))}
-            disabled={locked || submittingSlot}
-          />
-          <Field
-            name="slotReason"
-            label="Reason (optional)"
-            placeholder="Avoid clash"
-            value={slotDraft.reason}
-            onChange={(e) => setSlotDraft((d) => ({ ...d, reason: e.target.value }))}
-            disabled={locked || submittingSlot}
-          />
-          <Button
-            type="submit"
-            disabled={locked || submittingSlot || !slotDraft.courseCode.trim() || !slotDraft.toGroupNumber}
-          >
-            {submittingSlot ? 'Submitting…' : 'Submit slot-change request'}
-          </Button>
-        </form>
-
-        <Table
-          columns={[
-            { key: 'courseCode', header: 'Course' },
-            { key: 'slotType', header: 'Type' },
-            { key: 'toGroupNumber', header: 'Target group', render: (r) => `Group ${r.toGroupNumber}` },
-            { key: 'reason', header: 'Reason', render: (r) => r.reason || '—' },
-            {
-              key: 'status',
-              header: 'Status',
-              render: (r) => (
-                <Badge
-                  tone={
-                    r.status === 'Approved'
-                      ? 'success'
-                      : r.status === 'Rejected'
-                        ? 'danger'
-                        : r.status === 'Withdrawn'
-                          ? 'neutral'
-                          : 'warning'
-                  }
-                >
-                  {r.status}
-                </Badge>
-              ),
-            },
-            {
-              key: 'actions',
-              header: '',
-              render: (r) =>
-                r.status === 'Pending' ? (
-                  <Button variant="secondary" onClick={() => withdrawSlotRequest(r._id)}>
-                    Withdraw
-                  </Button>
-                ) : null,
-            },
-          ]}
-          rows={slotRequests}
-          empty="No slot-change requests submitted."
-        />
+      <Card title="Request a change to your completed schedule">
+        <p>Once your completed schedule is Ready for Student Review, you can request a change
+          to one assigned lecture, tutorial or lab before the advising deadline. You may include
+          a preferred group or day in an optional note. Your advisor or coordinator chooses the replacement.</p>
+        <Link to="/advising-student/slot-changes">Request a slot change</Link>
       </Card>
     </>
   );

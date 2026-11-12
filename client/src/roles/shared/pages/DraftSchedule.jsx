@@ -33,6 +33,7 @@ export default function DraftSchedule() {
   const [adding, setAdding] = useState('');
   const [removing, setRemoving] = useState('');
   const [note, setNote] = useState('');
+  const [reviewBusy, setReviewBusy] = useState(false);
   const noteEdited = useRef(false);
 
   const apply = useCallback((result) => {
@@ -126,6 +127,19 @@ export default function DraftSchedule() {
   };
 
   const draft = data?.draft;
+  const reviewAction = async (send = false) => {
+    setReviewBusy(true);
+    setError('');
+    try {
+      const url = `/students/${encodeURIComponent(studentId)}/draft-schedule`;
+      const { data: result } = send ? await api.post(`${url}/ready`) : await api.get(url);
+      apply(result);
+      if (send) toast.success(result.message);
+    } catch (err) {
+      if (err.response?.data?.validation) setData((previous) => ({ ...previous, validation: err.response.data.validation }));
+      setError(getErrorMessage(err, 'Could not validate the schedule'));
+    } finally { setReviewBusy(false); }
+  };
   const editable = Boolean(draft?.editable);
   const hours = data?.hours;
   const selectedHours = data
@@ -224,6 +238,19 @@ export default function DraftSchedule() {
           {draft && !editable && <Alert>This schedule is &quot;{draft.status}&quot; and can no longer be edited.</Alert>}
           {!data.term && <Alert kind="warning">No academic term exists yet, so no courses can be scheduled.</Alert>}
 
+          {draft && <Card title="Schedule validation">
+            {data.validation?.valid
+              ? <Alert kind="success">No blocking validation issues.</Alert>
+              : <><p>Resolve every issue before sending this schedule for student review.</p>
+                <ul>{(data.validation?.issues || []).map((issue, index) => <li key={`${issue.code}-${index}`}>{issue.message}</li>)}</ul></>}
+            <div className="toolbar is-flush">
+              <Button variant="secondary" disabled={reviewBusy || saving || Boolean(adding) || Boolean(removing)} onClick={() => reviewAction()}>Refresh validation</Button>
+              <Button disabled={!['Draft', 'Reopened', 'Pending Approval'].includes(draft.status) || !data.validation?.valid || reviewBusy || saving || Boolean(adding) || Boolean(removing) || mandatoryChanged || noteEdited.current}
+                onClick={() => reviewAction(true)}>Mark Ready for Student Review</Button>
+            </div>
+            {(mandatoryChanged || noteEdited.current) && <p>Save your changes before sending the schedule for review.</p>}
+          </Card>}
+
           <Card title="Term and credit hours">
             {data.term && (
               draft?.termLocked ? (
@@ -284,7 +311,7 @@ export default function DraftSchedule() {
                   <p className="mt-0">Still to do before the schedule is complete:</p>
                   <ul>{draft.outstanding.map((step) => <li key={step}>{step}</li>)}</ul>
                 </>
-              ) : <p className="mt-0">Every required step is done.</p>}
+              ) : <p className="mt-0">Course selection is saved. Check schedule validation before sending for review.</p>}
               <Field as="textarea" label="Draft note (optional)" name="draftNote" rows="3" maxLength={1000} value={note}
                      disabled={!editable}
                      onChange={(event) => { noteEdited.current = true; setNote(event.target.value); }}

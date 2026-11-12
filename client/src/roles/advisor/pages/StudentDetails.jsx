@@ -383,9 +383,9 @@ export default function StudentDetails() {
       {isAdvisingStudent && (
         <Card title="Advising workflow & request decisions" subtitle="Trigger schedule review, lifecycle, extra-hours, or graduation/exit-exam notifications for this advising student">
           <div className="toolbar is-flush">
-            <Button variant="primary" onClick={() => triggerStudentDecision('schedule-review', { decision: 'Ready for Student Review' })}>
-              Send schedule for review
-            </Button>
+            <Link className="btn btn-primary" to={`/advisor/students/${student._id || id}/draft-schedule`}>
+              Validate and send for review
+            </Link>
             <Button variant="secondary" disabled={decisionBusy} onClick={() => triggerStudentDecision('schedule-lifecycle', { action: 'processed' })}>
               Mark schedule processed
             </Button>
