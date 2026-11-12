@@ -7,6 +7,8 @@ const draftCourseSchema = new mongoose.Schema(
     courseName: { type: String, required: true, trim: true },
     category: { type: String, enum: ['core', 'elective', 'huma'], required: true },
     creditHours: { type: Number, required: true, min: 0 },
+    // Exact component assignments retained by slot selection and requests (40–48).
+    assignedSlots: [{ type: mongoose.Schema.Types.ObjectId }],
     // Req 63 - failed or unattended courses picked before any other course
     mandatory: { type: Boolean, default: false },
   },
@@ -33,6 +35,11 @@ const advisingScheduleDraftSchema = new mongoose.Schema(
     term: { type: mongoose.Schema.Types.ObjectId, ref: 'Term', default: null },
     mandatorySelectedAt: { type: Date, default: null },
     approvedExtraHours: { type: Number, default: 0, min: 0 },
+    // Req 74 - an incomplete schedule saved as a draft to continue later
+    note: { type: String, trim: true, maxlength: 1000, default: '' },
+    savedAt: { type: Date, default: null },
+    savedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+    savedByName: { type: String, default: null },
     status: { type: String, enum: ['Draft', 'Pending Approval', 'Ready for Student Review', 'Processed', 'Reopened'], default: 'Draft' },
     blockingStep: { type: String, default: 'Advisor is preparing the draft schedule' },
     preferencesSnapshot: { type: mongoose.Schema.Types.Mixed, default: null },
@@ -41,6 +48,22 @@ const advisingScheduleDraftSchema = new mongoose.Schema(
     settlementDecision: { type: String, enum: ['Pending', 'Approved', 'Deferred', 'Rejected'], default: 'Pending' },
     paymentChoice: { type: String, enum: ['Wallet', 'Bank transfer', 'Cash'], default: null },
     processedAt: { type: Date, default: null },
+    // Lifecycle entries are appended in the same atomic write as the status/version.
+    scheduleVersion: { type: Number, default: 0, min: 0 },
+    lifecycleHistory: { type: [new mongoose.Schema({
+      action: { type: String, enum: ['processed', 'reopened'], required: true },
+      scheduleVersion: { type: Number, required: true, min: 1 },
+      studentId: String,
+      studentName: String,
+      staff: {
+        id: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+        fullName: String,
+        email: String,
+        role: String,
+      },
+      occurredAt: { type: Date, required: true },
+      reason: { type: String, default: '' },
+    })], default: [], select: false },
   },
   { timestamps: true }
 );

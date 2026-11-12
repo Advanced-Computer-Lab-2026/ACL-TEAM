@@ -1,15 +1,19 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { PageHeader, Card, Table, Badge, Alert, Button, Field, StatGrid } from '../../../ui';
 import api, { getErrorMessage } from '../../../api';
 import { useToast } from '../../../feedback/ToastContext';
 import { useAuth } from '../../../context/AuthContext';
 import { ROLE_PATHS } from '../../roleConfig';
+import DraftSchedulePreview from '../components/DraftSchedulePreview';
 
 // Advisor, Coordinator - build an advising student's draft schedule.
 // Req 63: select the mandatory courses first; they use up the credit-hour allowance.
 // Req 70: view the other courses the student is eligible to take in the term.
 // Req 71: add an eligible non-mandatory course to the draft.
+// Req 72: remove a non-mandatory course from the draft.
+// Req 73: see the selected, allowed, extra and remaining credit hours while building.
+// Req 74: save an incomplete schedule as a draft and continue it later.
 // Route: <role>/students/:studentId/draft-schedule  (the student's database id)
 
 const outcomeTone = (status) => (status === 'failed' ? 'warning' : 'danger');
@@ -27,10 +31,15 @@ export default function DraftSchedule() {
   const [selected, setSelected] = useState([]);
   const [saving, setSaving] = useState(false);
   const [adding, setAdding] = useState('');
+  const [removing, setRemoving] = useState('');
+  const [note, setNote] = useState('');
+  const noteEdited = useRef(false);
 
   const apply = useCallback((result) => {
     setData(result);
     setSelected(result.mandatoryCourses.filter((course) => course.selected).map((course) => course.code));
+    // Keep a note that is being typed; otherwise show the one saved with the draft.
+    if (!noteEdited.current) setNote(result.draft?.note || '');
   }, []);
 
   useEffect(() => {
@@ -86,6 +95,33 @@ export default function DraftSchedule() {
       toast.error(getErrorMessage(err, 'Could not add the course'));
     } finally {
       setAdding('');
+    }
+  };
+
+  const removeCourse = async (code) => {
+    setRemoving(code);
+    try {
+      const { data: result } = await api.delete(`/students/${encodeURIComponent(studentId)}/draft-schedule/courses/${encodeURIComponent(code)}`);
+      apply(result);
+      toast.success(result.message);
+    } catch (err) {
+      toast.error(getErrorMessage(err, 'Could not remove the course'));
+    } finally {
+      setRemoving('');
+    }
+  };
+
+  const saveDraft = async () => {
+    setSaving(true);
+    try {
+      const { data: result } = await api.put(`/students/${encodeURIComponent(studentId)}/draft-schedule/save`, { note });
+      noteEdited.current = false;
+      apply(result);
+      toast.success(result.message);
+    } catch (err) {
+      toast.error(getErrorMessage(err, 'Could not save the draft'));
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -153,6 +189,16 @@ export default function DraftSchedule() {
       header: 'Kind',
       render: (course) => (course.mandatory ? <Badge tone="warning">Mandatory</Badge> : <Badge>Chosen</Badge>),
     },
+    {
+      key: 'remove',
+      header: '',
+      render: (course) => (course.mandatory ? null : (
+        <Button variant="secondary" onClick={() => removeCourse(course.courseCode)}
+                disabled={!editable || removing === course.courseCode}>
+          {removing === course.courseCode ? 'Removing…' : 'Remove'}
+        </Button>
+      )),
+    },
   ];
 
   return (
@@ -191,11 +237,15 @@ export default function DraftSchedule() {
               )
             )}
             <StatGrid items={[
-              { label: 'Allowed hours', value: hours.allowance },
-              { label: 'Approved extra hours', value: hours.approvedExtraHours },
               { label: 'Selected hours', value: hours.selected },
+              { label: 'Allowed hours', value: hours.allowance },
+              { label: 'Extra hours (used / approved)', value: `${hours.extraHoursUsed} / ${hours.approvedExtraHours}` },
               { label: 'Remaining hours', value: hours.remaining },
             ]} />
+            <p className="text-muted text-small mb-0">
+              {hours.mandatoryHours} of the selected hours are mandatory courses, which use up the allowance first.
+              {hours.remaining === 0 && ' No hours remain: more courses need approved extra hours.'}
+            </p>
             {hours.onProbation && (
               <p className="text-muted mb-0">The student is on probation: the allowance is reduced and cannot be increased.</p>
             )}
@@ -228,6 +278,29 @@ export default function DraftSchedule() {
           </Card>
 
           {draft && (
+            <Card title="Save and continue later">
+              {draft.outstanding.length ? (
+                <>
+                  <p className="mt-0">Still to do before the schedule is complete:</p>
+                  <ul>{draft.outstanding.map((step) => <li key={step}>{step}</li>)}</ul>
+                </>
+              ) : <p className="mt-0">Every required step is done.</p>}
+              <Field as="textarea" label="Draft note (optional)" name="draftNote" rows="3" maxLength={1000} value={note}
+                     disabled={!editable}
+                     onChange={(event) => { noteEdited.current = true; setNote(event.target.value); }}
+                     hint="Leave a note for whoever continues this schedule. Course changes are kept as you make them." />
+              <div className="toolbar is-flush align-center">
+                <Button onClick={saveDraft} disabled={!editable || saving}>{saving ? 'Saving…' : 'Save draft'}</Button>
+                <span className="text-muted text-small">
+                  {draft.savedAt
+                    ? `Last saved ${new Date(draft.savedAt).toLocaleString()}${draft.savedBy ? ` by ${draft.savedBy}` : ''}`
+                    : 'Not saved as a draft yet'}
+                </span>
+              </div>
+            </Card>
+          )}
+
+          {draft && (
             <Card title="Courses in the draft">
               <Table columns={draftColumns} rows={draft.courses.map((c) => ({ ...c, id: c.courseCode }))}
                      empty="No courses have been added yet." />
@@ -238,6 +311,8 @@ export default function DraftSchedule() {
               )}
             </Card>
           )}
+
+          {draft && <DraftSchedulePreview courses={draft.courses} />}
         </>
       )}
     </>

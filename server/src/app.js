@@ -31,6 +31,7 @@ app.use('/api/offerings', require('./routes/offerings'));
 app.use('/api/schedules', require('./routes/schedules'));
 app.use('/api/history', require('./routes/history'));
 app.use('/api/graduation-plans', require('./routes/graduationPlans'));
+app.use('/api/schedule-history', require('./routes/scheduleHistory'));
 app.use('/api/preferences', require('./routes/preferences'));
 app.use('/api/advisor-assignments', require('./routes/advisorAssignments'));
 app.use('/api/my-advisor', require('./routes/myAdvisor'));

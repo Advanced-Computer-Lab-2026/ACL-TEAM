@@ -6,6 +6,7 @@ import MyAdvisor from './pages/MyAdvisor';
 import SchedulePreferences from './pages/SchedulePreferences';
 import Wallet from './pages/Wallet';
 import Schedule from '../shared/pages/Schedule';
+import SlotChanges from '../shared/pages/SlotChanges';
 import RegisteredCourses from '../shared/pages/RegisteredCourses';
 import AcademicHistory from '../shared/pages/AcademicHistory';
 import Transcript from '../shared/pages/Transcript';
@@ -16,6 +17,7 @@ export default function AdvisingStudentRoutes() {
   return (
     <DashboardLayout roleLabel="Advising Student" nav={nav}>
       <Routes>
+        <Route path="slot-changes" element={<SlotChanges />} />
         <Route index element={<Home />} />
         <Route path="schedule" element={<Schedule />} />
         <Route path="courses" element={<RegisteredCourses />} />

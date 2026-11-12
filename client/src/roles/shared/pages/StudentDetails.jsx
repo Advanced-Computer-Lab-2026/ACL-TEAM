@@ -182,6 +182,7 @@ export default function StudentDetails() {
           <Card title="Related pages">
             <div className="toolbar is-flush">
               <Link className="btn btn-secondary" to={`${base}/students/${student.id}/schedule`}>View current schedule</Link>
+              {isAdvising && <Link className="btn btn-secondary" to={`${base}/students/${student.id}/schedule-history`}>Schedule history</Link>}
               {user.role === 'Administrator' && (
                 <Link className="btn btn-primary" to={`${base}/students/${student.id}/account`}>Manage account</Link>
               )}

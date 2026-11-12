@@ -17,6 +17,9 @@ const {
 //          student's draft. They are chosen before any other course and use up the allowance.
 // Req 70 - Advisor / Coordinator view the other courses the student is eligible to take in the term.
 // Req 71 - Advisor / Coordinator add an eligible non-mandatory course to the draft.
+// Req 72 - Advisor / Coordinator remove a non-mandatory course from the draft.
+// Req 73 - Advisor / Coordinator view the selected, allowed, extra and remaining credit hours.
+// Req 74 - Advisor / Coordinator save an incomplete schedule as a draft and continue it later.
 // The draft itself is opened by req 62 (studentDetailsController.openDraftSchedule).
 
 const EDITABLE = ['Draft', 'Reopened'];
@@ -60,7 +63,7 @@ async function buildContext(student, draft, requestedTermId) {
       .populate('term', 'name academicYear termStart termEnd')
       .lean(),
     MandatoryCourseRemovalRequest.find({ student: student._id, status: 'Approved' }).select('courseCode').lean(),
-    term ? CourseOffering.find({ term: term._id }).select('course published eligibleGroups').lean() : [],
+    term ? CourseOffering.find({ term: term._id }).select('course published eligibleGroups slots').lean() : [],
   ]);
 
   const courseByCode = new Map(courses.map((course) => [course.code, course]));
@@ -73,7 +76,33 @@ async function buildContext(student, draft, requestedTermId) {
   // Req 59 - probation students get a reduced allowance and cannot receive an increase.
   const onProbation = allowance != null && allowance < standardAllowance;
 
-  return { terms, term, courseByCode, mandatory, eligible, allowance, onProbation };
+  return { terms, term, courseByCode, offeringByCourse, mandatory, eligible, allowance, onProbation };
+}
+
+const MAX_NOTE = 1000;
+
+// Req 74 - what an incomplete draft still needs, so whoever continues it knows where to pick up.
+function outstandingSteps(draft, context) {
+  if (!draft) return [];
+  const steps = [];
+  const inDraft = new Set((draft.courses || []).map((course) => course.courseCode));
+  if (!draft.mandatorySelectedAt) steps.push('Select the mandatory courses');
+  const missing = context.mandatory.filter((course) => course.offeredInTerm && !inDraft.has(course.code));
+  if (draft.mandatorySelectedAt && missing.length) {
+    steps.push(`Mandatory courses offered this term but not included: ${missing.map((course) => course.code).join(', ')}`);
+  }
+  if (!(draft.courses || []).length) steps.push('Add courses to the schedule');
+  if (draft.bachelorProject?.approvalStatus === 'Pending') steps.push('Bachelor project waiting for extra-hours approval');
+  return steps;
+}
+
+// The term's lecture, tutorial and lab groups for a draft course, for the schedule preview.
+function slotsFor(code, context) {
+  const course = context.courseByCode.get(code);
+  const offering = course && context.offeringByCourse?.get(String(course._id));
+  return (offering?.slots || []).map(({ _id, type, groupNumber, day, startTime, endTime, room, maxCapacity, assignedCount }) => ({
+    id: _id, type, groupNumber, day, startTime, endTime, room, remainingCapacity: maxCapacity - (assignedCount || 0),
+  }));
 }
 
 function toResponse(student, draft, context) {
@@ -96,8 +125,13 @@ function toResponse(student, draft, context) {
         termLocked: Boolean(draft.term),
         mandatorySelected: Boolean(draft.mandatorySelectedAt),
         courses: draftCourses.map(({ courseCode, courseName, category, creditHours, mandatory }) =>
-          ({ courseCode, courseName, category, creditHours, mandatory: Boolean(mandatory) })),
+          ({ courseCode, courseName, category, creditHours, mandatory: Boolean(mandatory), slots: slotsFor(courseCode, context) })),
         bachelorProject: draft.bachelorProject || null,
+        note: draft.note || '',
+        savedAt: draft.savedAt || null,
+        savedBy: draft.savedByName || null,
+        updatedAt: draft.updatedAt || null,
+        outstanding: outstandingSteps(draft, context),
       }
       : null,
     hours: { ...hours, onProbation: context.onProbation },
@@ -250,5 +284,66 @@ exports.addCourse = async (req, res) => {
     });
   } catch (err) {
     return fail(res, err, 'Could not add the course');
+  }
+};
+
+// DELETE /api/students/:studentId/draft-schedule/courses/:courseCode  (req 72)
+// Only courses chosen on top of the mandatory ones can be removed here. Mandatory courses are
+// changed through the mandatory list (req 63) or an approved removal request (reqs 64, 69).
+exports.removeCourse = async (req, res) => {
+  try {
+    const code = String(req.params.courseCode || '').trim();
+    const student = await loadStudent(req);
+    const draft = await loadEditableDraft(student);
+    const entry = draft.courses.find((course) => course.courseCode === code);
+    if (!entry) return res.status(404).json({ message: `${code} is not in the draft schedule` });
+    if (entry.mandatory) {
+      return res.status(400).json({
+        message: `${code} is a mandatory course. Untick it in the mandatory courses list or request its removal.`,
+      });
+    }
+
+    draft.courses = draft.courses.filter((course) => course.courseCode !== code);
+    await draft.save();
+    const context = await buildContext(student, draft);
+    return res.json({
+      message: `${code} ${entry.courseName} was removed from the draft schedule.`,
+      ...toResponse(student, draft.toObject(), context),
+    });
+  } catch (err) {
+    return fail(res, err, 'Could not remove the course');
+  }
+};
+
+// PUT /api/students/:studentId/draft-schedule/save  body: { note? }  (req 74)
+// Course changes are stored as they are made; this records a checkpoint with a note so the
+// advisor or coordinator can leave an incomplete schedule and continue it later.
+exports.saveDraft = async (req, res) => {
+  try {
+    const note = req.body?.note;
+    if (note !== undefined && typeof note !== 'string') return res.status(400).json({ message: 'The note must be text' });
+    if ((note || '').trim().length > MAX_NOTE) {
+      return res.status(400).json({ message: `The note can be at most ${MAX_NOTE} characters` });
+    }
+    const student = await loadStudent(req);
+    const draft = await loadEditableDraft(student);
+    if (note !== undefined) draft.note = note.trim();
+    draft.savedAt = new Date();
+    draft.savedBy = req.user._id;
+    draft.savedByName = req.user.fullName || null;
+    if (!draft.bachelorProject || draft.bachelorProject.approvalStatus !== 'Pending') {
+      draft.blockingStep = 'Advisor is preparing the draft schedule';
+    }
+    await draft.save();
+    const context = await buildContext(student, draft);
+    const response = toResponse(student, draft.toObject(), context);
+    return res.json({
+      message: response.draft.outstanding.length
+        ? 'Draft saved. You can continue editing it later.'
+        : 'Draft saved. Every required step is done.',
+      ...response,
+    });
+  } catch (err) {
+    return fail(res, err, 'Could not save the draft');
   }
 };

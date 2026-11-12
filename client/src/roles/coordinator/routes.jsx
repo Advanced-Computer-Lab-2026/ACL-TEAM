@@ -8,6 +8,7 @@ import ScheduleTemplates from './pages/ScheduleTemplates';
 import StudentDirectory from '../shared/pages/StudentDirectory';
 import StudentDetails from '../shared/pages/StudentDetails';
 import Schedule from '../shared/pages/Schedule';
+import SlotChanges from '../shared/pages/SlotChanges';
 import AcademicHistory from '../shared/pages/AcademicHistory';
 import Transcript from '../shared/pages/Transcript';
 import StudentPreferences from '../shared/pages/StudentPreferences';
@@ -18,15 +19,19 @@ import Profile from '../shared/pages/Profile';
 import MandatoryCourseRemovalRequests from './pages/MandatoryCourseRemovalRequests';
 import MandatoryCourseRemovalRequestDetails from './pages/MandatoryCourseRemovalRequestDetails';
 import FinancialRecords from '../shared/pages/FinancialRecords';
+import ScheduleHistory from '../shared/pages/ScheduleHistory';
 
 
 export default function CoordinatorRoutes() {
   return (
     <DashboardLayout roleLabel="Coordinator" nav={nav}>
       <Routes>
+        <Route path="slot-changes" element={<SlotChanges />} />
         <Route index element={<Home />} />
         <Route path="pending-work" element={<PendingWork />} />
         <Route path="students" element={<StudentDirectory />} />
+        <Route path="schedule-history" element={<ScheduleHistory />} />
+        <Route path="students/:studentId/schedule-history" element={<ScheduleHistory />} />
         <Route path="students/:studentId" element={<StudentDetails />} />
         <Route path="students/:studentId/schedule" element={<Schedule />} />
         <Route path="students/:studentId/history" element={<AcademicHistory />} />

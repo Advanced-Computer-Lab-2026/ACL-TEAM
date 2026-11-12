@@ -2,6 +2,7 @@ const base = '/administrator';
 export default [
   { to: base, label: 'Home', end: true },
   { to: `${base}/students`, label: 'Students' },
+  { to: `${base}/schedule-history`, label: 'Schedule history', icon: 'history' },
   { to: `${base}/terms`, label: 'Academic terms' },
   { to: `${base}/courses`, label: 'Course catalogue' },
   { to: `${base}/offerings`, label: 'Course offerings' },

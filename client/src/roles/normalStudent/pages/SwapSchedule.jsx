@@ -1,83 +1,73 @@
 import { useEffect, useState } from 'react';
-import { Alert, Button, Card, EmptyState, PageHeader } from '../../../ui';
+import { Alert, Badge, Button, Card, ConfirmDialog, EmptyState, PageHeader } from '../../../ui';
 import api, { getErrorMessage } from '../../../api';
-import { useToast } from '../../../feedback/ToastContext';
-import { useNotifications } from '../../../notifications/NotificationsContext';
 import WeeklySchedule from '../../shared/components/WeeklySchedule';
 
-// Req 34 - view eligible destination groups and their complete weekly schedules,
-// and request or complete a group-based schedule swap.
+// Reqs 35–39: request an exchange, accept another student's request, retain history.
 export default function SwapSchedule() {
   const [data, setData] = useState(null);
+  const [requests, setRequests] = useState([]);
+  const [history, setHistory] = useState([]);
+  const [desired, setDesired] = useState([]);
   const [error, setError] = useState('');
-  const [busyGroupId, setBusyGroupId] = useState('');
-  const toast = useToast();
-  const { loadList } = useNotifications();
-
-  useEffect(() => {
-    let cancelled = false;
-    api.get('/schedule-swaps/eligible')
-      .then(({ data: result }) => { if (!cancelled) setData(result); })
-      .catch((err) => { if (!cancelled) setError(err.response?.data?.message || 'Could not load eligible schedule groups'); });
-    return () => { cancelled = true; };
-  }, []);
-
-  const triggerSwap = async (groupId, status) => {
-    setBusyGroupId(`${groupId}:${status}`);
-    try {
-      const { data: result } = await api.post('/schedule-swaps', { targetGroupId: groupId, status });
-      toast.success(result.message);
-      loadList();
-    } catch (err) {
-      toast.error(getErrorMessage(err, 'Could not process schedule swap request'));
-    } finally {
-      setBusyGroupId('');
-    }
-  };
-
-  const deadline = data?.term?.swapDeadline ? new Date(data.term.swapDeadline).toLocaleString() : null;
-
-  return (
-    <>
-      <PageHeader title="Swap schedule" subtitle="Review eligible destination groups before requesting a whole-schedule swap." />
-      {error && <Alert kind="error">{error}</Alert>}
-      {!data && !error && <Alert>Loading eligible destination groups...</Alert>}
-      {data && !data.term && <EmptyState>There is no active academic term.</EmptyState>}
-      {data?.term && (
-        <>
-          <Alert kind="info">
-            Eligible groups are available until {deadline}.
-          </Alert>
-          {!data.groups.length ? (
-            <EmptyState>No eligible destination groups are currently available.</EmptyState>
-          ) : data.groups.map((group) => {
-            return (
-              <Card key={group.id} title={`Group ${group.groupNumber}`}>
-                <div className="toolbar">
-                  <p className="m-0">{group.name} · {data.term.name} {data.term.academicYear}</p>
-                  <div className="toolbar is-flush">
-                    <Button
-                      variant="secondary"
-                      disabled={Boolean(busyGroupId)}
-                      onClick={() => triggerSwap(group.id, 'open')}
-                    >
-                      {busyGroupId === `${group.id}:open` ? 'Opening…' : 'Open swap request'}
-                    </Button>
-                    <Button
-                      variant="primary"
-                      disabled={Boolean(busyGroupId)}
-                      onClick={() => triggerSwap(group.id, 'completed')}
-                    >
-                      {busyGroupId === `${group.id}:completed` ? 'Completing…' : 'Complete swap'}
-                    </Button>
-                  </div>
-                </div>
-                <WeeklySchedule courses={group.courses} title="Weekly schedule" ariaLabel={`Weekly schedule for group ${group.groupNumber}`} />
-              </Card>
-            );
-          })}
-        </>
-      )}
-    </>
-  );
+  const [message, setMessage] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [confirm, setConfirm] = useState(null);
+  async function load() {
+    // History remains available even if a student no longer has an eligible schedule.
+    const results = await Promise.allSettled([api.get('/schedule-swaps/eligible'), api.get('/schedule-swaps/requests'), api.get('/schedule-swaps/history')]);
+    if (results[0].status === 'fulfilled') setData(results[0].value.data);
+    else { setData(null); setError(getErrorMessage(results[0].reason, 'Could not load swap options')); }
+    if (results[1].status === 'fulfilled') setRequests(results[1].value.data.requests); else { setRequests([]); setError(getErrorMessage(results[1].reason, 'Could not load eligible requests')); }
+    if (results[2].status === 'fulfilled') setHistory(results[2].value.data.requests); else setError(getErrorMessage(results[2].reason, 'Could not load request history'));
+  }
+  useEffect(() => { load(); }, []);
+  async function act(work) {
+    setBusy(true); setError(''); setMessage('');
+    try { const result = await work(); setMessage(result.data.message); setDesired([]); setConfirm(null); await load(); }
+    catch (err) { setError(getErrorMessage(err, 'Could not update swap request')); await load(); }
+    finally { setBusy(false); }
+  }
+  const open = history.some((r) => r.canWithdraw);
+  return <>
+    <PageHeader title="Swap schedule" subtitle="Exchange your complete processed timetable with another eligible student." />
+    {error && <Alert kind="error">{error}</Alert>}{message && <Alert kind="success">{message}</Alert>}
+    {!data && !error && <Alert>Loading swap options…</Alert>}
+    {data && !data.term && <EmptyState>No active academic term.</EmptyState>}
+    {data?.current && <Card title={`Your current group: ${data.current.groupName}`}>
+      <Alert>Your current group and timetable come from your processed schedule and cannot be edited here.</Alert>
+      <WeeklySchedule courses={data.current.courses} />
+    </Card>}
+    {data?.term && <Card title="Open a swap request">
+      <p>Deadline: {new Date(data.term.swapDeadline).toLocaleString()}. You may have one open request.</p>
+      {!data.canSubmit ? <Alert>The swap deadline has passed.</Alert> : open ? <Alert>You already have an open request. Withdraw it before submitting another.</Alert> : <>
+        <fieldset disabled={busy}><legend>Select one or more desired groups</legend>
+          {data.groups.map((g) => <div key={g.id}><label><input type="checkbox" checked={desired.includes(g.id)} onChange={(e) => setDesired(e.target.checked ? [...desired, g.id] : desired.filter((x) => x !== g.id))} /> {g.name}</label>
+            {g.courses?.length > 0 && <details><summary>Preview {g.name} timetable</summary><WeeklySchedule courses={g.courses} /></details>}
+          </div>)}
+          {!data.groups.length && <EmptyState>No other eligible groups.</EmptyState>}
+        </fieldset>
+        <Button disabled={busy || !desired.length} onClick={() => act(() => api.post('/schedule-swaps', { desiredGroupIds: desired }))}>Submit swap request</Button>
+      </>}
+    </Card>}
+    <Card title="Open requests you can complete">
+      {!requests.length && <EmptyState>No eligible open swap requests.</EmptyState>}
+      {requests.map((r) => <section key={r.id} className="card">
+        <h3>Move to {r.sourceGroupName}</h3>
+        <p>Desired groups: {r.desiredGroups.map((g) => g.name).join(', ')}. Requester identity is private.</p>
+        <WeeklySchedule courses={r.courses} />
+        <Button disabled={busy} onClick={() => setConfirm(r)}>Complete this exchange</Button>
+      </section>)}
+    </Card>
+    <Card title="My swap history">
+      {!history.length && <EmptyState>No submitted or completed swap requests.</EmptyState>}
+      {history.map((r) => <section key={r.id} className="card">
+        <h3>{r.sourceGroupName} <Badge>{r.status}</Badge></h3>
+        <p>Desired groups: {r.desiredGroups.join(', ')}{r.destinationGroupName && ` · Exchanged with: ${r.destinationGroupName}`}</p>
+        <p>{r.term?.name} {r.term?.academicYear} · Submitted {new Date(r.createdAt).toLocaleString()}</p>
+        {r.canWithdraw && <Button variant="danger" disabled={busy} onClick={() => act(() => api.patch(`/schedule-swaps/${r.id}/withdraw`))}>Withdraw request</Button>}
+      </section>)}
+    </Card>
+    <ConfirmDialog open={Boolean(confirm)} title="Exchange both complete schedules?" message={`You will move into ${confirm?.sourceGroupName}. The other student will receive your current timetable. Your registered subjects stay the same. Any open request of yours will be withdrawn.`} confirmLabel="Complete exchange" busy={busy} onCancel={() => setConfirm(null)} onConfirm={() => act(() => api.patch(`/schedule-swaps/${confirm.id}/complete`))} />
+  </>;
 }
