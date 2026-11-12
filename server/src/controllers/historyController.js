@@ -3,6 +3,7 @@ const User = require('../models/User');
 const Course = require('../models/Course');
 const CourseRegistration = require('../models/CourseRegistration');
 const MandatoryCourseRemovalRequest = require('../models/MandatoryCourseRemovalRequest');
+const ExitExamDecision = require('../models/ExitExamDecision');
 const Term = require('../models/Term');
 const ROLES = require('../constants/roles');
 const { isStudentRole, numericGrade } = require('../constants/grading');
@@ -83,7 +84,7 @@ function mostRecentUnresolvedOutcome(registrations, passedCodes, removedCodes) {
 
 async function loadHistory(student) {
   const now = new Date();
-  const [registrations, courses, currentTerm] = await Promise.all([
+  const [registrations, courses, currentTerm, approvedRemovals, exitExamDecision] = await Promise.all([
     CourseRegistration.find({ student: student._id })
       .populate({ path: 'offering', populate: { path: 'course' } })
       .populate('term', 'academicYear name termStart termEnd')
@@ -94,19 +95,38 @@ async function loadHistory(student) {
         .lean()
       : Promise.resolve([]),
     findCurrentTerm(now),
+    MandatoryCourseRemovalRequest.find({ student: student._id, status: 'Approved' })
+      .select('courseCode')
+      .lean(),
+    ExitExamDecision.findOne({ student: student._id }).select('courseCode decision').lean(),
   ]);
 
   const currentRegistrations = registrations.filter((registration) => activeRegistration(registration, now));
-  const passedRegistrations = registrations.filter((registration) => registration.academicResult === 'passed');
-  const passedCodes = new Set(passedRegistrations.map((registration) => registration.offering?.course?.code).filter(Boolean));
+  const completedRegistrations = registrations.filter((registration) =>
+    completedRegistration(registration, currentTerm, now)
+  );
+  const passedCodes = new Set(completedRegistrations
+    .map((registration) => registration.offering?.course?.code)
+    .filter(Boolean));
   const currentCodes = new Set(currentRegistrations.map((registration) => registration.offering?.course?.code).filter(Boolean));
   const removedCodes = new Set(registrations
     .filter((registration) => registration.removalApproval?.approved)
     .map((registration) => registration.offering?.course?.code)
     .filter(Boolean));
+  approvedRemovals.forEach(({ courseCode }) => removedCodes.add(courseCode));
+  const unresolvedOutcomes = mostRecentUnresolvedOutcome(registrations, passedCodes, removedCodes);
+  const exitExamSubstitution = exitExamDecision?.decision === 'Passed'
+    && !passedCodes.has(exitExamDecision.courseCode)
+    && !currentCodes.has(exitExamDecision.courseCode)
+    && unresolvedOutcomes.some((registration) =>
+      registration.offering?.course?.code === exitExamDecision.courseCode
+      && registration.academicResult === 'failed'
+    )
+    ? { courseCode: exitExamDecision.courseCode, decision: exitExamDecision.decision }
+    : null;
+  if (exitExamSubstitution) removedCodes.add(exitExamSubstitution.courseCode);
 
-  const completedCourses = registrations
-    .filter((registration) => completedRegistration(registration, currentTerm, now))
+  const completedCourses = completedRegistrations
     .map(courseFromRegistration)
     .filter(Boolean);
   const currentCourses = currentRegistrations.map(courseFromRegistration).filter(Boolean);
@@ -123,6 +143,17 @@ async function loadHistory(student) {
       creditHours: course.creditHours,
       prerequisites: course.prerequisites || [],
       offeringSeason: course.offeringSeason || [],
+    }))
+    .sort((a, b) => a.code.localeCompare(b.code));
+  const failedCourses = unresolvedOutcomes
+    .filter((registration) =>
+      registration.academicResult === 'failed'
+      && !currentCodes.has(registration.offering?.course?.code)
+      && registration.offering?.course?.code !== exitExamSubstitution?.courseCode
+    )
+    .map((registration) => ({
+      code: registration.offering.course.code,
+      name: registration.offering.course.name,
     }))
     .sort((a, b) => a.code.localeCompare(b.code));
 
@@ -146,6 +177,8 @@ async function loadHistory(student) {
     completedCourses,
     currentCourses,
     remainingCourses,
+    failedCourses,
+    exitExamSubstitution,
     electiveOptions: electiveOptions
       .map((course) => ({
         code: course.code,
@@ -211,7 +244,7 @@ exports.mandatoryCourses = async (req, res) => {
       return res.status(404).json({ message: 'Advising student not found' });
     }
 
-    const [registrations, courses, approvedRequests] = await Promise.all([
+    const [registrations, courses, approvedRequests, exitExamDecision] = await Promise.all([
       CourseRegistration.find({ student: student._id })
         .populate({ path: 'offering', populate: { path: 'course' } })
         .populate('term', 'academicYear name termStart termEnd')
@@ -224,13 +257,15 @@ exports.mandatoryCourses = async (req, res) => {
       MandatoryCourseRemovalRequest.find({ student: student._id, status: 'Approved' })
         .select('courseCode')
         .lean(),
+      ExitExamDecision.findOne({ student: student._id }).select('courseCode decision').lean(),
     ]);
+    const approvedExamCourse = exitExamDecision?.decision === 'Passed' ? exitExamDecision.courseCode : null;
     const candidates = mandatoryCourseCandidates(
       courses,
       registrations,
       new Date(),
-      approvedRequests.map((item) => item.courseCode)
-    );
+      [...approvedRequests.map((item) => item.courseCode), approvedExamCourse].filter(Boolean)
+    ).filter((course) => course.code !== approvedExamCourse);
 
     return res.json({
       student: {
@@ -247,3 +282,4 @@ exports.mandatoryCourses = async (req, res) => {
 };
 
 exports.ping = (req, res) => res.json({ module: 'history' });
+exports.loadHistory = loadHistory;

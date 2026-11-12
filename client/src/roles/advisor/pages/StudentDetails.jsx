@@ -198,6 +198,7 @@ export default function StudentDetails() {
             <Link className="btn btn-secondary" to={`${LIST_PATH}/${id}/history`}>Academic history</Link>
             <Link className="btn btn-secondary" to={`${LIST_PATH}/${id}/transcript`}>Transcript</Link>
             <Link className="btn btn-secondary" to={`${LIST_PATH}/${id}/mandatory-courses`}>Mandatory courses</Link>
+            {isMyStudent && <Link className="btn btn-secondary" to="/advisor/graduation-plans">Graduation plans</Link>}
             {isAdvisingStudent && isMyStudent && (
               <>
                 <button type="button" className="btn btn-secondary" onClick={openDraftSchedule}>Open draft schedule</button>
@@ -381,11 +382,8 @@ export default function StudentDetails() {
             <Button variant="secondary" onClick={() => triggerStudentDecision('extra-hours-decision', { decision: 'Approved', requestedHours: 2 })}>
               Approve extra hours (+2h)
             </Button>
-            <Button variant="secondary" onClick={() => triggerStudentDecision('graduation-decision', { itemType: 'graduation_plan', decision: 'Approved' })}>
+            <Button variant="secondary" onClick={() => triggerStudentDecision('graduation-decision', { decisionType: 'graduation_plan', decision: 'Approved' })}>
               Approve graduation plan
-            </Button>
-            <Button variant="secondary" onClick={() => triggerStudentDecision('graduation-decision', { itemType: 'exit_exam', decision: 'Passed' })}>
-              Record exit exam decision
             </Button>
           </div>
         </Card>

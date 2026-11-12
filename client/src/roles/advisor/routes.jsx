@@ -13,6 +13,7 @@ import DraftSchedule from '../shared/pages/DraftSchedule';
 import Notifications from '../shared/pages/Notifications';
 import Profile from '../shared/pages/Profile';
 import MandatoryCourseRemovalForm from './pages/MandatoryCourseRemovalForm';
+import GraduationPlans from './pages/GraduationPlans';
 
 export default function AdvisorRoutes() {
   return (
@@ -28,6 +29,7 @@ export default function AdvisorRoutes() {
         <Route path="students/:studentId/mandatory-courses" element={<MandatoryCourses />} />
         <Route path="students/:studentId/draft-schedule" element={<DraftSchedule />} />
         <Route path="students/:studentId/mandatory-course-removal" element={<MandatoryCourseRemovalForm />} />
+        <Route path="graduation-plans" element={<GraduationPlans />} />
         <Route path="notifications" element={<Notifications />} />
         <Route path="profile" element={<Profile />} />
         <Route path="*" element={<Navigate to="/advisor" replace />} />

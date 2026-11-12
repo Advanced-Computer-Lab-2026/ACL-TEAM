@@ -11,6 +11,8 @@ const courses = require('./data/courses');
 const Term = require('./models/Term');
 const CourseOffering = require('./models/CourseOffering');
 const CourseRegistration = require('./models/CourseRegistration');
+const GraduationPlan = require('./models/GraduationPlan');
+const ExitExamDecision = require('./models/ExitExamDecision');
 const StandardScheduleGroup = require('./models/StandardScheduleGroup');
 const Notification = require('./models/Notification');
 const SlotChangeRequest = require('./models/SlotChangeRequest');
@@ -117,6 +119,8 @@ async function seed() {
     Term.deleteMany({}),
     CourseOffering.deleteMany({}),
     CourseRegistration.deleteMany({}),
+    GraduationPlan.deleteMany({}),
+    ExitExamDecision.deleteMany({}),
     StandardScheduleGroup.deleteMany({}),
     Notification.deleteMany({}),
     clearModel(SlotChangeRequest),
