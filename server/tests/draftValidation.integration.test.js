@@ -1,5 +1,5 @@
 const mongoose = require('mongoose');
-const { MongoMemoryReplSet } = require('mongodb-memory-server');
+const createDatabase = require('./helpers/reminderDatabase');
 const request = require('supertest');
 const jwt = require('jsonwebtoken');
 process.env.JWT_SECRET = 'draft-validation-tests';
@@ -19,7 +19,7 @@ const url = () => `students/${student._id}/draft-schedule`;
 const slot = (type, day, extra = {}) => ({ type, day, groupNumber: 1, startTime: '08:15', endTime: '09:45', room: 'A', maxCapacity: 1, assignedCount: 1, ...extra });
 const entry = (c, slots) => ({ course: c._id, courseCode: c.code, courseName: c.name, category: c.type, creditHours: c.creditHours, assignedSlots: slots.map((s) => s._id) });
 beforeAll(async () => {
-  mongo = await MongoMemoryReplSet.create({ replSet: { count: 1 } });
+  mongo = await createDatabase({ replicaSet: true });
   await mongoose.connect(mongo.getUri());
 }, 180000);
 beforeEach(async () => {
@@ -233,4 +233,76 @@ test('81 approved extra hours still require a payment choice when using the draf
   expect(result.body.processing.issues).toContainEqual(expect.objectContaining({ code: 'PAYMENT_CHOICE_REQUIRED' }));
   await Draft.updateOne({ _id: draft._id }, { settlementDecision: 'Deferred' });
   expect((await processDraft()).status).toBe(200);
+});
+
+const reopenDraft = (reason, actor = advisor) => api('post', `students/${student._id}/schedule-lifecycle`, actor, { action: 'reopened', reason });
+
+test.each(['Advisor', 'Coordinator'])('82 %s reopens to Draft with a reason and hides sessions until validated review', async (role) => {
+  await Term.updateOne({ _id: term._id }, { termStart: new Date(Date.now() - 86400000) });
+  expect((await processDraft()).status).toBe(200);
+  expect((await api('get', 'students/me/registered-courses', student)).body.courses[0].schedule.lecture).toHaveLength(1);
+  const reason = 'Correct the assigned lab group';
+  const result = await reopenDraft(`  ${reason}  `, role === 'Advisor' ? advisor : coordinator);
+  expect(result.status).toBe(200);
+  expect(result.body).toMatchObject({ scheduleStatus: 'Draft', reopeningReason: reason });
+  let saved = await Draft.findById(draft._id).select('+lifecycleHistory');
+  expect(saved).toMatchObject({ status: 'Draft', processedAt: null, reviewRequiredAfterReopen: true, reopeningReason: reason, scheduleVersion: 1 });
+  expect(saved.lifecycleHistory.map((e) => e.action)).toEqual(['processed', 'reopened']);
+  expect(saved.lifecycleHistory[1].reason).toBe(reason);
+  expect(saved.courses[0].assignedSlots.map(String)).toEqual(offering.slots.map((s) => String(s._id)));
+  expect((await User.findById(student._id)).scheduleStatus).toBe('Draft');
+  expect((await api('get', 'schedules/me', student)).body.courses).toEqual([]);
+  expect((await api('get', 'schedules/me/pdf', student)).status).toBe(409);
+  expect((await api('get', 'schedules/slot-change-context', student)).body.courses).toEqual([]);
+  expect((await api('get', 'students/me/registered-courses', student)).body.courses[0].schedule).toEqual({ lecture: [], tutorial: [], lab: [] });
+  expect((await api('get', url(), advisor)).body.draft).toMatchObject({ editable: true, reopeningReason: reason });
+  expect((await processDraft()).body.processing.issues).toContainEqual(expect.objectContaining({ code: 'REVIEW_REQUIRED_AFTER_REOPEN' }));
+  expect((await api('put', `${url()}/save`, advisor, { note: 'Revised' })).status).toBe(200);
+  expect((await processDraft()).status).toBe(409);
+  await Offering.updateOne({ _id: offering._id }, { published: false });
+  expect((await api('post', `${url()}/ready`, advisor)).status).toBe(409);
+  await Offering.updateOne({ _id: offering._id }, { published: true });
+  expect((await api('post', `${url()}/ready`, advisor)).status).toBe(200);
+  expect((await api('get', 'schedules/me', student)).body.courses).toHaveLength(1);
+  expect((await api('get', 'schedules/slot-change-context', student)).body.canRequest).toBe(true);
+  expect((await processDraft()).status).toBe(200);
+  saved = await Draft.findById(draft._id).select('+lifecycleHistory');
+  expect(saved.scheduleVersion).toBe(2);
+  expect(saved.lifecycleHistory.map((e) => e.action)).toEqual(['processed', 'reopened', 'processed']);
+});
+
+test('82 requires a nonblank text reason and an existing processed schedule', async () => {
+  for (const reason of [undefined, null, 42, {}, [], '', '   ', 'x'.repeat(2001)]) {
+    expect((await reopenDraft(reason)).status).toBe(400);
+  }
+  expect((await reopenDraft('Not processed yet')).status).toBe(409);
+  await api('post', `${url()}/ready`, advisor);
+  expect((await reopenDraft('Still under review')).status).toBe(409);
+  await Draft.deleteMany({});
+  expect((await reopenDraft('Missing draft')).status).toBe(409);
+  expect(await Draft.countDocuments()).toBe(0);
+});
+
+test('82 rejects other advisors, student callers and duplicate concurrent reopenings', async () => {
+  await processDraft();
+  expect((await reopenDraft('Not mine', other)).status).toBe(404);
+  expect((await reopenDraft('Student edit', student)).status).toBe(403);
+  const results = await Promise.all([reopenDraft('Correct lab', advisor), reopenDraft('Correct tutorial', coordinator)]);
+  expect(results.map((r) => r.status).sort()).toEqual([200, 409]);
+  const saved = await Draft.findById(draft._id).select('+lifecycleHistory');
+  expect(saved.lifecycleHistory).toHaveLength(2);
+  expect(await require('../src/models/WorkflowAction').countDocuments({ student: student._id, state: 'reopened' })).toBe(1);
+});
+
+test('82 revalidation still requires mandatory courses after registrations were finalized', async () => {
+  const pastTerm = await Term.create({ name: 'Spring', academicYear: '2025/2026', termStart: new Date('2025-02-01'), termEnd: new Date('2025-06-01'),
+    teachingStart: new Date('2025-02-01'), teachingEnd: new Date('2025-05-01'), advisingDeadline: new Date('2025-01-01'), swapDeadline: new Date('2025-01-01') });
+  const pastOffering = await Offering.create({ term: pastTerm._id, course: course._id, published: true });
+  await Registration.create({ student: student._id, term: pastTerm._id, offering: pastOffering._id, academicResult: 'failed' });
+  expect((await processDraft()).status).toBe(200);
+  expect((await reopenDraft('Recheck mandatory courses')).status).toBe(200);
+  await Draft.updateOne({ _id: draft._id }, { courses: [] });
+  const result = await api('post', `${url()}/ready`, advisor);
+  expect(result.status).toBe(409);
+  expect(result.body.validation.issues).toContainEqual(expect.objectContaining({ code: 'MISSING_MANDATORY_COURSE', courseCode: course.code }));
 });

@@ -6,7 +6,6 @@ const AdvisingScheduleDraft = require('../models/AdvisingScheduleDraft');
 const SchedulingPreference = require('../models/SchedulingPreference');
 const ROLES = require('../constants/roles');
 const recordWorkflowAction = require('../utils/recordWorkflowAction');
-const recordScheduleLifecycle = require('../services/scheduleLifecycleService');
 const { buildAdvisingStudentSummary, isBachelorProjectEligible } = require('../utils/advisingStudentSummary');
 const {
   notifyAdvisingScheduleReview,
@@ -283,17 +282,25 @@ exports.updateScheduleLifecycle = async (req, res) => {
       return res.status(400).json({ message: 'Only an advising student schedule can be reopened for advising revision' });
     }
 
+    if (action === 'reopened' && typeof req.body?.reason !== 'string') {
+      return res.status(400).json({ message: 'Provide a reopening reason as text (1–2000 characters).' });
+    }
     const reason = String(req.body?.reason || '').trim();
     const isReopened = action === 'reopened';
     if (isReopened && (!reason || reason.length > 2000)) {
       return res.status(400).json({ message: 'Provide a reopening reason (1–2000 characters)' });
     }
-    const workflowStatus = isReopened ? 'Reopened' : 'Processed';
-    const blockingStep = isReopened ? 'Advisor must revise the reopened schedule' : null;
-
-    if (student.role === ROLES.ADVISING_STUDENT) {
-      await recordScheduleLifecycle(req, student, action, reason);
+    if (isReopened) {
+      const result = await require('../services/reopenAdvisingSchedule')(req, student._id, reason);
+      await require('../utils/requestScheduleRules').notifyAfterCommit(() => notifyScheduleProcessingOrReopening(result.student, {
+        action: 'reopened', reason, recordStudentId: student._id,
+      }));
+      return res.json({ message: 'Schedule reopened as Draft. Validate it and mark it Ready for Student Review before processing again.',
+        workflowStatus: 'Draft', scheduleStatus: 'Draft', blockingStep: result.draft.blockingStep, reopeningReason: reason });
     }
+    // Advising lifecycle commands returned above; retain normal-student processing notifications.
+    const workflowStatus = 'Processed';
+    const blockingStep = null;
 
     await recordWorkflowAction(req, student, 'processing', action, {
       scheduleHistoryRecorded: student.role === ROLES.ADVISING_STUDENT,

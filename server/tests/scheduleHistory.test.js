@@ -23,6 +23,7 @@ test('records processing/reopening/version history with trusted identity snapsho
     scheduleVersion: 999, staff: { fullName: 'Forged actor' }, occurredAt: '2000-01-01',
   })).status).toBe(200);
   expect((await command('reopened', 'Fix tutorial group\n$keep this reason')).status).toBe(200);
+  expect((await request(app).post(`/api/students/${fixture.student._id}/draft-schedule/ready`).set('Authorization', auth(fixture.advisor))).status).toBe(200);
   expect((await command('processed', '', fixture.student, fixture.coordinator)).status).toBe(200);
   await User.updateOne({ _id: fixture.advisor._id }, { fullName: 'Renamed Staff', email: 'renamed@guc.edu.eg', role: 'Administrator', isActive: false });
   await User.updateOne({ _id: fixture.student._id }, { fullName: 'Renamed Student', studentId: '70-99999', isActive: false });
@@ -167,6 +168,7 @@ test('opening a draft preserves history and ordinary draft responses do not expo
   draft.paymentChoice = 'Cash';
   await draft.save();
   expect((await history()).body.total).toBe(2);
+  expect((await request(app).post(`/api/students/${fixture.student._id}/draft-schedule/ready`).set('Authorization', auth(fixture.advisor))).status).toBe(200);
   expect((await command('processed')).status).toBe(200);
   expect((await history()).body.entries[0].scheduleVersion).toBe(2);
 });
@@ -217,9 +219,12 @@ test('Req 126: CSV export shares filters, scope and viewer permissions and inclu
 test('Req 126: CSV preserves Unicode, multiline reasons and quotes, and neutralizes spreadsheet formulas', async () => {
   await User.updateOne({ _id: fixture.advisor._id }, { fullName: '=HYPERLINK("example")' });
   const reason = 'Change "lab", please\nسبب إعادة الفتح';
+  await command('processed');
   await command('reopened', reason);
+  await request(app).post(`/api/students/${fixture.student._id}/draft-schedule/ready`).set('Authorization', auth(fixture.advisor));
+  await command('processed');
   await command('reopened', '=1+1');
-  const { rows, unterminatedQuote } = parseCsv((await history('/api/schedule-history/export')).text);
+  const { rows, unterminatedQuote } = parseCsv((await history('/api/schedule-history/export?action=reopened')).text);
   expect(unterminatedQuote).toBe(false); expect(rows).toHaveLength(3);
   expect(rows[1][4]).toBe('\'=HYPERLINK("example")');
   expect(rows[1][8]).toBe("'=1+1");

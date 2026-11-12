@@ -20,9 +20,10 @@ module.exports = async function recordScheduleLifecycle(req, student, action, re
   return Draft.findOneAndUpdate({ student: student._id, ...options.filter }, [{ $set: {
     student: { $literal: student._id },
     advisor: { $literal: student.advisor || req.user._id },
-    status: reopened ? 'Reopened' : 'Processed',
+    status: reopened ? 'Draft' : 'Processed',
     blockingStep: reopened ? 'Advisor must revise the reopened schedule' : null,
     processedAt: reopened ? null : now,
+    ...(reopened ? { reviewRequiredAfterReopen: true, reopenedAt: now, reopeningReason: { $literal: reason } } : {}),
     ...(options.processedSchedule ? { processedSchedule: { $literal: options.processedSchedule } } : {}),
     createdAt: { $ifNull: ['$createdAt', now] },
     scheduleVersion: version,

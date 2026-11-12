@@ -5,6 +5,7 @@ module.exports = function processingRules(draft, context) {
   const issues = [...validation.issues];
   const add = (code, message) => issues.push({ code, message });
   if (draft?.processedAt || draft?.status === 'Processed') add('ALREADY_PROCESSED', 'This schedule has already been processed.');
+  if (draft?.reviewRequiredAfterReopen || draft?.status === 'Reopened') add('REVIEW_REQUIRED_AFTER_REOPEN', 'Validate the reopened draft and mark it Ready for Student Review before processing again.');
   if (draft?.status === 'Pending Approval') add('APPROVAL_REQUIRED', 'Resolve the required schedule approval before processing.');
   if (context.pendingSlotRequests?.length) add('PENDING_SLOT_CHANGES', `Resolve or withdraw all ${context.pendingSlotRequests.length} pending slot-change requests before processing.`);
   const project = draft?.bachelorProject;

@@ -81,10 +81,13 @@ async function buildContext(student, draft, requestedTermId, session = null) {
 
   const courseByCode = new Map(courses.map((course) => [course.code, course]));
   const offeringByCourse = new Map(offerings.map((offering) => [String(offering.course), offering]));
-  const candidates = mandatoryCourseCandidates(courses, registrations, new Date(), approvedRemovals.map((r) => r.courseCode));
+  // Registrations materialized by processing this same draft are not prior study.
+  // Otherwise reopening would make a mandatory failed course disappear from validation.
+  const academicRegistrations = registrations.filter((r) => r.academicResult || String(r.term?._id) !== String(draft?.term));
+  const candidates = mandatoryCourseCandidates(courses, academicRegistrations, new Date(), approvedRemovals.map((r) => r.courseCode));
   const mandatory = mandatoryCourseList(candidates, courseByCode, term, offeringByCourse);
   const mandatoryCodes = new Set(mandatory.map((course) => course.code));
-  const eligible = eligibleOtherCourses({ student, courses, registrations, term, offeringByCourse, mandatoryCodes });
+  const eligible = eligibleOtherCourses({ student, courses, registrations: academicRegistrations, term, offeringByCourse, mandatoryCodes });
   const { standardAllowance, allowance } = calculateCreditHourAllowances(student);
   // Req 59 - probation students get a reduced allowance and cannot receive an increase.
   const onProbation = allowance != null && allowance < standardAllowance;
@@ -134,6 +137,9 @@ function toResponse(student, draft, context) {
     draft: draft
       ? {
         status: draft.status,
+        reviewRequiredAfterReopen: Boolean(draft.reviewRequiredAfterReopen),
+        reopeningReason: draft.reopeningReason || '',
+        reopenedAt: draft.reopenedAt || null,
         editable: EDITABLE.includes(draft.status),
         termLocked: Boolean(draft.term),
         mandatorySelected: Boolean(draft.mandatorySelectedAt),
@@ -376,7 +382,7 @@ exports.markReadyForReview = async (req, res) => {
     if (!validation.valid) return res.status(409).json({ message: 'Resolve all validation issues before sending the schedule for review.', validation });
     const updated = await AdvisingScheduleDraft.findOneAndUpdate(
       { _id: draft._id, status: draft.status, updatedAt: draft.updatedAt, __v: draft.__v, processedAt: null },
-      { $set: { status: 'Ready for Student Review', blockingStep: 'Student must review the draft schedule' }, $inc: { __v: 1 } },
+      { $set: { status: 'Ready for Student Review', reviewRequiredAfterReopen: false, blockingStep: 'Student must review the draft schedule' }, $inc: { __v: 1 } },
       { new: true }
     );
     if (!updated) return res.status(409).json({ message: 'The schedule changed during validation. Refresh and validate it again.' });

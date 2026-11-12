@@ -3,6 +3,7 @@ const jwt = require('jsonwebtoken');
 const nodemailer = require('nodemailer');
 
 jest.mock('nodemailer', () => ({ createTransport: jest.fn() }));
+jest.mock('../src/services/reopenAdvisingSchedule', () => jest.fn());
 const sendMail = jest.fn().mockResolvedValue({});
 nodemailer.createTransport.mockReturnValue({ sendMail });
 
@@ -428,6 +429,8 @@ describe('Req 1, 2, 3: Student Notifications, Probation Termination Warning Emai
 
 
     it('triggers Advising Student notifications on schedule-review, schedule-lifecycle, extra-hours-decision, graduation-decision, wallet, and probation-warning endpoints', async () => {
+      // Transactional reopening is covered by integration tests; this test isolates notification delivery.
+      require('../src/services/reopenAdvisingSchedule').mockResolvedValue({ student: advisingStudent, draft: { blockingStep: 'Advisor must revise the reopened schedule' } });
       jest.spyOn(User, 'findById').mockImplementation((id) =>
         query(String(id) === COORD_ID ? coordinator : { ...advisingStudent, save: jest.fn() })
       );
