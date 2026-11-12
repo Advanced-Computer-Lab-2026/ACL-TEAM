@@ -5,6 +5,7 @@ import Home from './pages/Home';
 import AdvisingStudentList from './pages/AdvisingStudentList';
 import StudentDetails from './pages/StudentDetails';
 import Schedule from '../shared/pages/Schedule';
+import SlotChanges from '../shared/pages/SlotChanges';
 import AcademicHistory from '../shared/pages/AcademicHistory';
 import Transcript from '../shared/pages/Transcript';
 import StudentPreferences from '../shared/pages/StudentPreferences';
@@ -18,6 +19,7 @@ export default function AdvisorRoutes() {
   return (
     <DashboardLayout roleLabel="Advisor" nav={nav}>
       <Routes>
+        <Route path="slot-changes" element={<SlotChanges />} />
         <Route index element={<Home />} />
         <Route path="students" element={<AdvisingStudentList />} />
         <Route path="students/:studentId" element={<StudentDetails />} />

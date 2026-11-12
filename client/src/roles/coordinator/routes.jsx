@@ -8,6 +8,7 @@ import ScheduleTemplates from './pages/ScheduleTemplates';
 import StudentDirectory from '../shared/pages/StudentDirectory';
 import StudentDetails from '../shared/pages/StudentDetails';
 import Schedule from '../shared/pages/Schedule';
+import SlotChanges from '../shared/pages/SlotChanges';
 import AcademicHistory from '../shared/pages/AcademicHistory';
 import Transcript from '../shared/pages/Transcript';
 import StudentPreferences from '../shared/pages/StudentPreferences';
@@ -25,6 +26,7 @@ export default function CoordinatorRoutes() {
   return (
     <DashboardLayout roleLabel="Coordinator" nav={nav}>
       <Routes>
+        <Route path="slot-changes" element={<SlotChanges />} />
         <Route index element={<Home />} />
         <Route path="pending-work" element={<PendingWork />} />
         <Route path="students" element={<StudentDirectory />} />

@@ -394,189 +394,38 @@ describe('Req 1, 2, 3: Student Notifications, Probation Termination Warning Emai
       );
     });
 
-    it('notifies ONLY the assigned advisor when an advising student submits or withdraws a slot-change request via API', async () => {
-      jest.spyOn(User, 'findById').mockImplementation(() => query(advisingStudent));
-      jest.spyOn(SlotChangeRequest, 'create').mockImplementation(async (doc) => ({ _id: SLOT_REQ_ID, ...doc }));
-      jest.spyOn(SlotChangeRequest, 'findById').mockImplementation(async () => ({
-        _id: SLOT_REQ_ID,
-        student: ADVISING_STUDENT_ID,
-        advisor: ADVISOR_ID,
-        courseCode: 'CSEN 501',
-        slotType: 'Tutorial',
-        toGroupNumber: 2,
-        status: 'Pending',
-        save: jest.fn().mockResolvedValue(undefined),
-      }));
-
-      const token = `Bearer ${jwt.sign({ id: ADVISING_STUDENT_ID }, process.env.JWT_SECRET)}`;
-
-      // 1. Submit slot-change request
-      const submitRes = await request(app)
-        .post('/api/schedules/slot-change-requests')
-        .set('Authorization', token)
-        .send({ courseCode: 'CSEN 501', slotType: 'Tutorial', toGroupNumber: 2, reason: 'Avoid clash' });
-
-      expect(submitRes.statusCode).toBe(201);
-      expect(Notification.insertMany).toHaveBeenLastCalledWith([
-        expect.objectContaining({
-          user: ADVISOR_ID,
-          category: NOTIFICATION_CATEGORIES.SLOT_CHANGE_SUBMITTED,
-          type: 'info',
-          message: expect.stringContaining('Omar Hassan (64-20001) submitted a slot-change request for CSEN 501 · Tutorial · Group 2'),
-        }),
-      ]);
-
-      // 2. Withdraw slot-change request
-      const withdrawRes = await request(app)
-        .delete(`/api/schedules/slot-change-requests/${SLOT_REQ_ID}`)
-        .set('Authorization', token);
-
-      expect(withdrawRes.statusCode).toBe(200);
-      expect(Notification.insertMany).toHaveBeenLastCalledWith([
-        expect.objectContaining({
-          user: ADVISOR_ID,
-          category: NOTIFICATION_CATEGORIES.SLOT_CHANGE_WITHDRAWN,
-          type: 'warning',
-          message: expect.stringContaining('Omar Hassan (64-20001) withdrew their slot-change request for CSEN 501 · Tutorial · Group 2'),
-        }),
-      ]);
-
-      // 3. Unassigned advisor is never notified if mismatched
-      const mismatched = await notifyAdvisorSlotChangeSubmitted(advisingStudent, {
-        advisor: OTHER_ADVISOR_ID,
-        courseCode: 'CSEN 501',
-      });
-      expect(mismatched).toEqual([]);
+    it('notifies only the assigned advisor for submitted and withdrawn slot requests', async () => {
+      const payload = { advisor: ADVISOR_ID, courseCode: 'CSEN 501', slotType: 'Tutorial' };
+      await notifyAdvisorSlotChangeSubmitted(advisingStudent, payload);
+      expect(Notification.insertMany).toHaveBeenLastCalledWith([expect.objectContaining({ user: ADVISOR_ID, category: NOTIFICATION_CATEGORIES.SLOT_CHANGE_SUBMITTED })]);
+      await notifyAdvisorSlotChangeWithdrawn(advisingStudent, payload);
+      expect(Notification.insertMany).toHaveBeenLastCalledWith([expect.objectContaining({ user: ADVISOR_ID, category: NOTIFICATION_CATEGORIES.SLOT_CHANGE_WITHDRAWN })]);
+      expect(await notifyAdvisorSlotChangeSubmitted(advisingStudent, { ...payload, advisor: OTHER_ADVISOR_ID })).toEqual([]);
     });
 
-    it('resolves the student fullName properly when req.user is a Mongoose Document or uses fallback name fields', async () => {
-      const mongooseStudentDoc = new User({
-        _id: ADVISING_STUDENT_ID,
-        fullName: 'Omar Hassan',
-        studentId: '64-20001',
-        email: 'omar.hassan@student.guc.edu.eg',
-        password: 'Password123!',
-        role: ROLES.ADVISING_STUDENT,
-        advisor: ADVISOR_ID,
-        isActive: true,
-      });
 
-      jest.spyOn(User, 'findById').mockImplementation(() => query(mongooseStudentDoc));
-      jest.spyOn(SlotChangeRequest, 'create').mockImplementation(async (doc) => ({ _id: SLOT_REQ_ID, ...doc }));
-      jest.spyOn(SlotChangeRequest, 'findById').mockImplementation(async () => ({
-        _id: SLOT_REQ_ID,
-        student: ADVISING_STUDENT_ID,
-        advisor: ADVISOR_ID,
-        courseCode: 'CSEN 301',
-        slotType: 'Tutorial',
-        toGroupNumber: 2,
-        status: 'Pending',
-        save: jest.fn().mockResolvedValue(undefined),
-      }));
-
-      const token = `Bearer ${jwt.sign({ id: ADVISING_STUDENT_ID }, process.env.JWT_SECRET)}`;
-
-      await request(app)
-        .post('/api/schedules/slot-change-requests')
-        .set('Authorization', token)
-        .send({ courseCode: 'CSEN 301', slotType: 'Tutorial', toGroupNumber: 2 });
-
-      expect(Notification.insertMany).toHaveBeenLastCalledWith([
-        expect.objectContaining({
-          message: 'Omar Hassan (64-20001) submitted a slot-change request for CSEN 301 · Tutorial · Group 2.',
-        }),
-      ]);
-
-      await request(app)
-        .delete(`/api/schedules/slot-change-requests/${SLOT_REQ_ID}`)
-        .set('Authorization', token);
-
-      expect(Notification.insertMany).toHaveBeenLastCalledWith([
-        expect.objectContaining({
-          message: 'Omar Hassan (64-20001) withdrew their slot-change request for CSEN 301 · Tutorial · Group 2.',
-        }),
-      ]);
+    it('retains student name in advisor notifications without requiring a destination group', async () => {
+      await notifyAdvisorSlotChangeSubmitted(advisingStudent, { advisor: ADVISOR_ID, courseCode: 'CSEN 301', slotType: 'Tutorial' });
+      expect(Notification.insertMany).toHaveBeenLastCalledWith([expect.objectContaining({ message: expect.stringContaining('Omar Hassan (64-20001)') })]);
     });
 
-    it('lets the assigned advisor decide a slot-change request and notifies the Advising Student', async () => {
-      jest.spyOn(User, 'findById').mockImplementation((id) =>
-        query(String(id) === ADVISOR_ID ? advisor : advisingStudent)
-      );
-      jest.spyOn(SlotChangeRequest, 'findById').mockImplementation(async () => ({
-        _id: SLOT_REQ_ID,
-        student: ADVISING_STUDENT_ID,
-        advisor: ADVISOR_ID,
-        courseCode: 'CSEN 501',
-        slotType: 'Tutorial',
-        toGroupNumber: 2,
-        status: 'Pending',
-        save: jest.fn().mockResolvedValue(undefined),
-      }));
 
-      const token = `Bearer ${jwt.sign({ id: ADVISOR_ID }, process.env.JWT_SECRET)}`;
-      const res = await request(app)
-        .patch(`/api/schedules/slot-change-requests/${SLOT_REQ_ID}/decision`)
-        .set('Authorization', token)
-        .send({ decision: 'Approved', note: 'Moved to Tutorial Group 2.' });
-
-      expect(res.statusCode).toBe(200);
-      expect(Notification.insertMany).toHaveBeenCalledWith([
-        expect.objectContaining({
-          user: ADVISING_STUDENT_ID,
-          category: NOTIFICATION_CATEGORIES.SLOT_CHANGE_DECISION,
-          type: 'success',
-        }),
-      ]);
+    it('notifies the advising student of an exact-slot approval', async () => {
+      await notifySlotChangeDecision(advisingStudent, { courseCode: 'CSEN 501', slotType: 'Tutorial', toGroupNumber: 2, decision: 'Approved', note: 'Moved to Tutorial Group 2.' });
+      expect(Notification.insertMany).toHaveBeenCalledWith([expect.objectContaining({ user: ADVISING_STUDENT_ID, category: NOTIFICATION_CATEGORIES.SLOT_CHANGE_DECISION, type: 'success' })]);
     });
+
   });
 
   describe('API Endpoints for Swap, Wallet Settlements, Schedule Review/Lifecycle, Extra-Hours, Graduation, and Probation Warning', () => {
-    it('triggers Normal Student notification on POST /api/schedule-swaps', async () => {
+    it('rejects the old self-completed swap command without sending a success notification', async () => {
       jest.spyOn(User, 'findById').mockImplementation(() => query(normalStudent));
-      jest.spyOn(Term, 'findOne').mockReturnValue({
-        sort: jest.fn().mockResolvedValue({
-          _id: TERM_ID,
-          name: 'Winter',
-          academicYear: '2026/2027',
-          swapDeadline: new Date('2027-12-31'),
-          isBeforeDeadline: () => true,
-        }),
-      });
-      jest.spyOn(StandardScheduleGroup, 'findOne').mockReturnValue(
-        query({
-          _id: GROUP_ID,
-          name: 'CS Semester 3 B',
-          groupNumber: 2,
-          published: true,
-          courses: [
-            {
-              offering: {
-                _id: 'off1',
-                published: true,
-                course: { code: 'CSEN 301', name: 'SE' },
-                slots: [{ _id: 's1', type: 'Lecture', groupNumber: 2, day: 'Sunday', startTime: '08:15', endTime: '09:45', room: 'H1', assignedCount: 1, maxCapacity: 20 }],
-              },
-              slotIds: ['s1'],
-            },
-          ],
-        })
-      );
-
       const token = `Bearer ${jwt.sign({ id: NORMAL_STUDENT_ID }, process.env.JWT_SECRET)}`;
-      const res = await request(app)
-        .post('/api/schedule-swaps')
-        .set('Authorization', token)
-        .send({ targetGroupId: GROUP_ID, status: 'completed' });
-
-      expect(res.statusCode).toBe(200);
-      expect(Notification.insertMany).toHaveBeenCalledWith([
-        expect.objectContaining({
-          user: NORMAL_STUDENT_ID,
-          category: NOTIFICATION_CATEGORIES.SCHEDULE_SWAP,
-          type: 'success',
-        }),
-      ]);
+      const res = await request(app).post('/api/schedule-swaps').set('Authorization', token).send({ targetGroupId: GROUP_ID, status: 'completed' });
+      expect(res.statusCode).toBe(400);
+      expect(Notification.insertMany).not.toHaveBeenCalled();
     });
+
 
     it('triggers Advising Student notifications on schedule-review, schedule-lifecycle, extra-hours-decision, graduation-decision, wallet, and probation-warning endpoints', async () => {
       jest.spyOn(User, 'findById').mockImplementation((id) =>

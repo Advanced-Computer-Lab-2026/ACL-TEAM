@@ -59,13 +59,14 @@ test('actual review and processing commands change derived state, while a user-f
   expect(row(await getPendingWork(), 'draft')).toMatchObject({ workflowStatus: 'Processed', complete: true, blockingStep: null });
 });
 
-test('validates action records and persists normal-student swap commands as open and completed work', async () => {
+test('validates action records and refuses the legacy self-completion payload', async () => {
   await expect(Action.create({ student: fixture.openSwap._id, actor: fixture.openSwap._id, kind: 'review', state: 'Anything' })).rejects.toThrow();
-  const api = request(app);
-  expect((await api.post('/api/schedule-swaps').set('Authorization', auth(fixture.noSchedule)).send({ targetGroupId: fixture.group._id, status: 'arbitrary' })).status).toBe(400);
-  expect((await api.post('/api/schedule-swaps').set('Authorization', auth(fixture.noSchedule)).send({ targetGroupId: fixture.group._id, status: 'open' })).status).toBe(201);
+  expect((await request(app).post('/api/schedule-swaps').set('Authorization', auth(fixture.noSchedule))
+    .send({ targetGroupId: fixture.group._id, status: 'completed' })).status).toBe(400);
+  // Dashboard derivation consumes action evidence; real two-student commands are integration-tested separately.
+  await Action.create({ student: fixture.noSchedule._id, actor: fixture.noSchedule._id, kind: 'group_swap', state: 'open', term: fixture.group.term, targetGroup: fixture.group._id });
   expect(row(await getPendingWork(), 'noSchedule').workflowStatus).toBe('Swap request open');
-  expect((await api.patch(`/api/schedule-swaps/${fixture.group._id}/complete`).set('Authorization', auth(fixture.noSchedule))).status).toBe(200);
+  await Action.create({ student: fixture.noSchedule._id, actor: fixture.coordinator._id, kind: 'group_swap', state: 'completed', term: fixture.group.term, targetGroup: fixture.group._id });
   expect(row(await getPendingWork(), 'noSchedule').workflowStatus).toBe('Swap completed');
 });
 

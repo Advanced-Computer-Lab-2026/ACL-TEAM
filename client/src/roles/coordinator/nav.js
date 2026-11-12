@@ -8,6 +8,7 @@ export default [
   { to: `${base}/advisors`, label: 'Advisors' },
   { to: `${base}/templates`, label: 'Schedule templates' },
   { to: `${base}/financial-records`, label: 'Financial records', icon: 'wallet' },
+  { to: `${base}/slot-changes`, label: 'Slot-change requests' },
   { to: `${base}/notifications`, label: 'Notifications' },
   { to: `${base}/profile`, label: 'Profile' },
 ];

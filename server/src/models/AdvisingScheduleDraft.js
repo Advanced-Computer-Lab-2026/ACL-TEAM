@@ -7,6 +7,8 @@ const draftCourseSchema = new mongoose.Schema(
     courseName: { type: String, required: true, trim: true },
     category: { type: String, enum: ['core', 'elective', 'huma'], required: true },
     creditHours: { type: Number, required: true, min: 0 },
+    // Exact component assignments retained by slot selection and requests (40–48).
+    assignedSlots: [{ type: mongoose.Schema.Types.ObjectId }],
     // Req 63 - failed or unattended courses picked before any other course
     mandatory: { type: Boolean, default: false },
   },
