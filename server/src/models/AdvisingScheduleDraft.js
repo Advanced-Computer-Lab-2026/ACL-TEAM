@@ -33,6 +33,11 @@ const advisingScheduleDraftSchema = new mongoose.Schema(
     term: { type: mongoose.Schema.Types.ObjectId, ref: 'Term', default: null },
     mandatorySelectedAt: { type: Date, default: null },
     approvedExtraHours: { type: Number, default: 0, min: 0 },
+    // Req 74 - an incomplete schedule saved as a draft to continue later
+    note: { type: String, trim: true, maxlength: 1000, default: '' },
+    savedAt: { type: Date, default: null },
+    savedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+    savedByName: { type: String, default: null },
     status: { type: String, enum: ['Draft', 'Pending Approval', 'Ready for Student Review', 'Processed', 'Reopened'], default: 'Draft' },
     blockingStep: { type: String, default: 'Advisor is preparing the draft schedule' },
     preferencesSnapshot: { type: mongoose.Schema.Types.Mixed, default: null },

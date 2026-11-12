@@ -29,7 +29,7 @@ const OTHER_ADVISOR_ID = '507f191e810c19729de860ef';
 const STUDENT_ID = '507f191e810c19729de860eb';
 const TERM_ID = '507f191e810c19729de860ec';
 
-const coordinator = { _id: COORD_ID, role: ROLES.COORDINATOR, isActive: true, tokenVersion: 0 };
+const coordinator = { _id: COORD_ID, fullName: 'Coordinator User', role: ROLES.COORDINATOR, isActive: true, tokenVersion: 0 };
 const advisor = { _id: ADVISOR_ID, role: ROLES.ADVISOR, isActive: true, tokenVersion: 0 };
 const otherAdvisor = { _id: OTHER_ADVISOR_ID, role: ROLES.ADVISOR, isActive: true, tokenVersion: 0 };
 // Semester 5 => 30 hours; GPA 3.5 is not probation (probation starts at 3.7).
@@ -236,5 +236,108 @@ describe('POST /api/students/:id/draft-schedule/courses (req 71)', () => {
     makeDraft({ status: 'Processed', mandatorySelectedAt: new Date() });
     const res = await request(app).post(url('/courses')).set(auth(COORD_ID)).send({ courseCode: 'CSEN 303' });
     expect(res.status).toBe(409);
+  });
+});
+
+describe('DELETE /api/students/:id/draft-schedule/courses/:code (req 72)', () => {
+  const entry = (code, creditHours, mandatory) => ({ courseCode: code, courseName: `Course ${code}`, category: 'core', creditHours, mandatory });
+  const del = (code, id = COORD_ID) => request(app).delete(url(`/courses/${encodeURIComponent(code)}`)).set(auth(id));
+
+  beforeEach(() => {
+    makeDraft({ term: TERM_ID, mandatorySelectedAt: new Date(), courses: [entry('CSEN 301', 8, true), entry('CSEN 303', 4, false)] });
+  });
+
+  it('removes a chosen course, frees its hours and lists it as eligible again', async () => {
+    const res = await del('CSEN 303', ADVISOR_ID);
+    expect(res.status).toBe(200);
+    expect(draft.courses.map((c) => c.courseCode)).toEqual(['CSEN 301']);
+    expect(res.body.hours).toMatchObject({ selected: 8, remaining: 22 });
+    expect(res.body.eligibleCourses.find((c) => c.code === 'CSEN 303')).toMatchObject({ inDraft: false });
+  });
+
+  it('keeps mandatory courses', async () => {
+    const res = await del('CSEN 301');
+    expect(res.status).toBe(400);
+    expect(res.body.message).toMatch(/mandatory/);
+    expect(draft.save).not.toHaveBeenCalled();
+  });
+
+  it('reports a course that is not in the draft', async () => {
+    expect((await del('CSEN 307')).status).toBe(404);
+  });
+
+  it("cannot change a processed schedule or another advisor's student", async () => {
+    expect((await del('CSEN 303', OTHER_ADVISOR_ID)).status).toBe(404);
+    makeDraft({ status: 'Processed', courses: [entry('CSEN 303', 4, false)] });
+    expect((await del('CSEN 303')).status).toBe(409);
+  });
+});
+
+describe('schedule preview', () => {
+  it('returns the term slots of every draft course', async () => {
+    const slot = (type, groupNumber, day) => ({ _id: `s-${type}-${groupNumber}`, type, groupNumber, day, startTime: '08:15', endTime: '09:45', room: 'H1', maxCapacity: 30, assignedCount: 12 });
+    CourseOffering.find.mockReturnValue(query(offerings.map((o) => (o.course === 'id-CSEN 301'
+      ? { ...o, slots: [slot('Lecture', 1, 'Sunday'), slot('Lecture', 2, 'Monday')] } : o))));
+    makeDraft({ term: TERM_ID, mandatorySelectedAt: new Date(), courses: [{ courseCode: 'CSEN 301', courseName: 'x', category: 'core', creditHours: 8, mandatory: true }] });
+    const res = await request(app).get(url()).set(auth(COORD_ID));
+    expect(res.body.draft.courses[0].slots).toEqual([
+      expect.objectContaining({ type: 'Lecture', groupNumber: 1, day: 'Sunday', room: 'H1', remainingCapacity: 18 }),
+      expect.objectContaining({ type: 'Lecture', groupNumber: 2, day: 'Monday' }),
+    ]);
+  });
+});
+
+describe('credit hours while building (req 73)', () => {
+  it('reports selected, allowed, extra and remaining hours', async () => {
+    makeDraft({
+      term: TERM_ID, mandatorySelectedAt: new Date(), approvedExtraHours: 6,
+      courses: [{ courseCode: 'CSEN 301', courseName: 'x', category: 'core', creditHours: 8, mandatory: true },
+        { courseCode: 'CSEN 307', courseName: 'y', category: 'core', creditHours: 26, mandatory: false }],
+    });
+    const res = await request(app).get(url()).set(auth(COORD_ID));
+    expect(res.body.hours).toMatchObject({
+      allowance: 30, approvedExtraHours: 6, limit: 36, selected: 34, mandatoryHours: 8, extraHoursUsed: 4, remaining: 2,
+    });
+  });
+
+  it('ignores extra hours for a student on probation', async () => {
+    student.gpa = 3.8; // probation: 30 * 0.75 = 22.5, rounded up to 23
+    try {
+      makeDraft({ approvedExtraHours: 6 });
+      const res = await request(app).get(url()).set(auth(COORD_ID));
+      expect(res.body.hours).toMatchObject({ allowance: 23, approvedExtraHours: 0, limit: 23, onProbation: true });
+    } finally {
+      student.gpa = 3.5;
+    }
+  });
+});
+
+describe('PUT /api/students/:id/draft-schedule/save (req 74)', () => {
+  it('saves an incomplete draft with a note and lists what is still missing', async () => {
+    const res = await request(app).put(url('/save')).set(auth(COORD_ID)).send({ note: '  Waiting for the student to confirm electives  ' });
+    expect(res.status).toBe(200);
+    expect(draft.save).toHaveBeenCalled();
+    expect(draft).toMatchObject({ note: 'Waiting for the student to confirm electives', savedByName: 'Coordinator User', status: 'Draft' });
+    expect(draft.savedAt).toBeInstanceOf(Date);
+    expect(res.body.draft).toMatchObject({ note: 'Waiting for the student to confirm electives', savedBy: 'Coordinator User' });
+    expect(res.body.draft.outstanding).toEqual(['Select the mandatory courses', 'Add courses to the schedule']);
+    expect(res.body.message).toMatch(/continue editing it later/);
+  });
+
+  it('shows the saved draft when it is opened again', async () => {
+    makeDraft({
+      term: TERM_ID, mandatorySelectedAt: new Date(), note: 'Half done', savedAt: new Date('2026-11-01'), savedByName: 'Coordinator User',
+      courses: [{ courseCode: 'CSEN 301', courseName: 'x', category: 'core', creditHours: 8, mandatory: true }],
+    });
+    const res = await request(app).get(url()).set(auth(ADVISOR_ID));
+    expect(res.body.draft).toMatchObject({ note: 'Half done', savedBy: 'Coordinator User', termLocked: true });
+    expect(res.body.draft.courses.map((c) => c.courseCode)).toEqual(['CSEN 301']);
+    expect(res.body.draft.outstanding).toEqual(['Mandatory courses offered this term but not included: CSEN 302']);
+  });
+
+  it('rejects a note that is too long and a processed schedule', async () => {
+    expect((await request(app).put(url('/save')).set(auth(COORD_ID)).send({ note: 'x'.repeat(1001) })).status).toBe(400);
+    makeDraft({ status: 'Processed' });
+    expect((await request(app).put(url('/save')).set(auth(COORD_ID)).send({})).status).toBe(409);
   });
 });
