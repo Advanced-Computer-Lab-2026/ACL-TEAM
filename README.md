@@ -121,6 +121,26 @@ starts a new action cycle so an earlier review/payment cannot complete that draf
 Request-type groups may include the same student more than once; student totals
 count each student once. Completed actions remain available in request details.
 
+### Advisor graduation plans
+
+Advisors can open **Graduation plans** to generate or refresh plans for every
+student assigned to their own account. Plans include all outstanding required
+courses, use each course's catalogue offering seasons, place prerequisites in
+earlier terms, and enforce the student's current standard/probation credit-hour
+allowance plus any approved extra hours applicable to that term. Current-term
+courses may satisfy later prerequisites; the plan labels those placements as
+conditional on passing the current courses. Elective catalogue options are not
+treated as required courses.
+
+Plans are saved per student and advisor. A plan that cannot place every course
+is reported with its blocking prerequisite, offering, or credit-hour constraint
+instead of saving a partial plan. An advisor may record one failed course's exit
+exam result for their assigned advising student. Only a recorded **Passed**
+result removes that specific unresolved failed course from the remaining-course
+plan; a failed result keeps it scheduled. Plan generation is available through
+`POST /api/graduation-plans/mine/generate`; exit-exam results are recorded at
+`POST /api/graduation-plans/:studentId/exit-exam`.
+
 Backend verification: `cd server` then `npm test -- --runInBand tests/pendingWork.test.js`.
 Full browser verification: `cd client` then `npm run test:pending-work`.
 The browser suite launches the real API on 5003 and Vite on 5177, authenticates

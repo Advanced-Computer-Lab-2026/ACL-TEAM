@@ -4,6 +4,7 @@ const User = require('../src/models/User');
 const Course = require('../src/models/Course');
 const CourseRegistration = require('../src/models/CourseRegistration');
 const MandatoryCourseRemovalRequest = require('../src/models/MandatoryCourseRemovalRequest');
+const ExitExamDecision = require('../src/models/ExitExamDecision');
 const Term = require('../src/models/Term');
 const app = require('../src/app');
 
@@ -11,6 +12,7 @@ jest.mock('../src/models/User', () => ({ findById: jest.fn(), findOne: jest.fn()
 jest.mock('../src/models/Course', () => ({ find: jest.fn() }));
 jest.mock('../src/models/CourseRegistration', () => ({ find: jest.fn() }));
 jest.mock('../src/models/MandatoryCourseRemovalRequest', () => ({ find: jest.fn() }));
+jest.mock('../src/models/ExitExamDecision', () => ({ findOne: jest.fn() }));
 jest.mock('../src/models/Term', () => ({ findOne: jest.fn() }));
 
 const STUDENT_ID = '64b0000000000000000000bb';
@@ -106,6 +108,7 @@ beforeEach(() => {
   User.findOne.mockImplementation(() => query(student));
   CourseRegistration.find.mockImplementation(() => query(registrations));
   MandatoryCourseRemovalRequest.find.mockImplementation(() => query([]));
+  ExitExamDecision.findOne.mockImplementation(() => query(null));
   Course.find.mockImplementation(() => query(catalog));
   Term.findOne.mockImplementation(() => query({
     termStart: new Date(Date.now() - 1000 * 60 * 60 * 24),
@@ -171,6 +174,23 @@ describe('academic history API', () => {
       { code: 'CSEN 301', status: 'unattended' },
       { code: 'CSEN 601', status: 'not attempted' },
     ]);
+  });
+
+  it('omits the single failed course covered by a passed exit exam', async () => {
+    callerRole = 'Advisor';
+    ExitExamDecision.findOne.mockImplementation(() => query({
+      courseCode: 'CSEN 201',
+      decision: 'Passed',
+    }));
+
+    const response = await request(app)
+      .get(`/api/history/student/${STUDENT_ID}`)
+      .set('Authorization', `Bearer ${token()}`);
+
+    expect(response.status).toBe(200);
+    expect(response.body.remainingCourses.map(({ code }) => code)).not.toContain('CSEN 201');
+    expect(response.body.exitExamSubstitution).toEqual({ courseCode: 'CSEN 201', decision: 'Passed' });
+    expect(response.body.failedCourses.map(({ code }) => code)).not.toContain('CSEN 201');
   });
 
   it('hides an unattempted course after the coordinator approves its removal request', async () => {
