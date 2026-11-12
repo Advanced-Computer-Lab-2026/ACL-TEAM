@@ -11,6 +11,7 @@ import StudentDetails from '../shared/pages/StudentDetails';
 import Schedule from '../shared/pages/Schedule';
 import Notifications from '../shared/pages/Notifications';
 import Profile from '../shared/pages/Profile';
+import FinancialRecords from '../shared/pages/FinancialRecords';
 
 export default function AdministratorRoutes() {
   return (
@@ -26,6 +27,7 @@ export default function AdministratorRoutes() {
         {/* The CSV import is a panel inside the course catalogue page. */}
         <Route path="courses/import" element={<Navigate to="/administrator/courses" state={{ openImport: true }} replace />} />
         <Route path="offerings" element={<Offerings />} />
+        <Route path="financial-records" element={<FinancialRecords />} />
         <Route path="notifications" element={<Notifications />} />
         <Route path="profile" element={<Profile />} />
         <Route path="*" element={<Navigate to="/administrator" replace />} />
