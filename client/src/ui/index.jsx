@@ -150,6 +150,59 @@ export function ConfirmDialog({
   );
 }
 
+// A reason-entry dialog for the existing schedule reopening command.
+// Native modal behavior contains keyboard focus; closing restores the trigger.
+export function ReopenScheduleDialog({ open, reason, onReasonChange, busy, error, onConfirm, onCancel }) {
+  const dialogRef = useRef(null);
+  const titleId = useId();
+  const descriptionId = useId();
+  useEffect(() => {
+    if (!open) return undefined;
+    const node = dialogRef.current;
+    const trigger = document.activeElement;
+    node.showModal();
+    node.querySelector('textarea')?.focus();
+    return () => {
+      node.close();
+      if (trigger?.isConnected) trigger.focus();
+    };
+  }, [open]);
+
+  return (
+    <dialog ref={dialogRef} className="confirm-dialog schedule-reopen-dialog" aria-labelledby={titleId}
+      aria-describedby={descriptionId} aria-busy={busy || undefined} onKeyDown={event => {
+        if (event.key !== 'Tab') return;
+        const controls = [...event.currentTarget.querySelectorAll('textarea, button')].filter(node => !node.disabled);
+        const first = controls[0];
+        const last = controls[controls.length - 1];
+        if (event.shiftKey && document.activeElement === first) {
+          event.preventDefault(); last?.focus();
+        } else if (!event.shiftKey && document.activeElement === last) {
+          event.preventDefault(); first?.focus();
+        }
+      }} onCancel={event => {
+        event.preventDefault();
+        if (!busy) onCancel();
+      }}>
+      <form onSubmit={event => {
+        event.preventDefault();
+        if (!busy && reason.trim()) onConfirm();
+      }}>
+        <h2 id={titleId}>Reopen schedule</h2>
+        <p id={descriptionId}>Explain why this schedule needs revision. Your reason will be saved in the schedule history.
+          After making changes, use Mark schedule processed to finish the revision.</p>
+        <Field as="textarea" name="reopening-reason" label="Reopening reason" required rows={4} maxLength={2000}
+          value={reason} disabled={busy} onChange={event => onReasonChange(event.target.value)} />
+        {error && <Alert kind="error">{error}</Alert>}
+        <div className="confirm-dialog-actions">
+          <Button variant="secondary" disabled={busy} onClick={onCancel}>Cancel</Button>
+          <Button type="submit" disabled={busy || !reason.trim()}>{busy ? 'Reopening…' : 'Confirm reopening'}</Button>
+        </div>
+      </form>
+    </dialog>
+  );
+}
+
 export function EmptyState({ children }) {
   return <div className="empty-state">{children}</div>;
 }

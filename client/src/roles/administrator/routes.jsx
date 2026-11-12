@@ -12,6 +12,7 @@ import Schedule from '../shared/pages/Schedule';
 import Notifications from '../shared/pages/Notifications';
 import Profile from '../shared/pages/Profile';
 import FinancialRecords from '../shared/pages/FinancialRecords';
+import ScheduleHistory from '../shared/pages/ScheduleHistory';
 
 export default function AdministratorRoutes() {
   return (
@@ -19,6 +20,8 @@ export default function AdministratorRoutes() {
       <Routes>
         <Route index element={<Home />} />
         <Route path="students" element={<StudentDirectory />} />
+        <Route path="schedule-history" element={<ScheduleHistory />} />
+        <Route path="students/:studentId/schedule-history" element={<ScheduleHistory />} />
         <Route path="students/:studentId" element={<StudentDetails />} />
         <Route path="students/:studentId/schedule" element={<Schedule />} />
         <Route path="students/:studentId/account" element={<AccountStatus />} />

@@ -6,6 +6,7 @@ const AdvisingScheduleDraft = require('../models/AdvisingScheduleDraft');
 const SchedulingPreference = require('../models/SchedulingPreference');
 const ROLES = require('../constants/roles');
 const recordWorkflowAction = require('../utils/recordWorkflowAction');
+const recordScheduleLifecycle = require('../services/scheduleLifecycleService');
 const { buildAdvisingStudentSummary, isBachelorProjectEligible } = require('../utils/advisingStudentSummary');
 const {
   notifyAdvisingScheduleReview,
@@ -270,25 +271,19 @@ exports.updateScheduleLifecycle = async (req, res) => {
 
     const reason = String(req.body?.reason || '').trim();
     const isReopened = action === 'reopened';
+    if (isReopened && (!reason || reason.length > 2000)) {
+      return res.status(400).json({ message: 'Provide a reopening reason (1–2000 characters)' });
+    }
     const workflowStatus = isReopened ? 'Reopened' : 'Processed';
     const blockingStep = isReopened ? 'Advisor must revise the reopened schedule' : null;
 
-    if (student.role === ROLES.ADVISING_STUDENT && typeof AdvisingScheduleDraft.findOneAndUpdate === 'function') {
-      await AdvisingScheduleDraft.findOneAndUpdate(
-        { student: student._id },
-        {
-          $set: {
-            advisor: student.advisor || req.user._id,
-            status: workflowStatus,
-            blockingStep,
-            processedAt: isReopened ? null : new Date(),
-          },
-        },
-        { upsert: true, new: true }
-      );
+    if (student.role === ROLES.ADVISING_STUDENT) {
+      await recordScheduleLifecycle(req, student, action, reason);
     }
 
-    await recordWorkflowAction(req, student, 'processing', action);
+    await recordWorkflowAction(req, student, 'processing', action, {
+      scheduleHistoryRecorded: student.role === ROLES.ADVISING_STUDENT,
+    });
     await notifyScheduleProcessingOrReopening(student, {
       action,
       groupName: req.body?.groupName || student.studyGroup || '',
