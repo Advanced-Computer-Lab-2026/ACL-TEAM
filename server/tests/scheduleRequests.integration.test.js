@@ -116,6 +116,48 @@ test('40 blocks unready, processed, incomplete and late drafts', async () => {
   await Draft.updateOne({ _id: f.draft._id }, { 'courses.0.assignedSlots': [f.offering.slots[0]._id] });
   await Term.updateOne({ _id: f.term._id }, { advisingDeadline: new Date(Date.now() - 86400000) }); expect((await submitSlot()).status).toBe(403);
 });
+
+test.each(['Lecture', 'Tutorial', 'Lab'])('40 accepts an assigned %s without a preference and never assigns a destination', async (type) => {
+  await Offering.updateOne({ _id: f.offering._id }, { $set: { 'slots.0.type': type, 'slots.1.type': type, 'slots.2.type': type } });
+  const before = await Offering.findById(f.offering._id).lean();
+  const result = await api('post', 'schedules/slot-change-requests', f.student, {
+    courseCode: f.course.code, currentSlotId: String(f.offering.slots[0]._id),
+  });
+  expect(result.status).toBe(201);
+  expect(result.body.request).toMatchObject({ status: 'Pending', slotType: type, reason: '', toGroupNumber: null });
+  expect(result.body.request.replacementSlot).toBeUndefined();
+  expect((await Offering.findById(f.offering._id).lean()).slots).toEqual(before.slots);
+  expect((await Draft.findById(f.draft._id)).courses[0].assignedSlots.map(String)).toEqual([String(f.offering.slots[0]._id)]);
+});
+
+test('40 rejects unassigned sessions, mismatched courses and invalid preference notes', async () => {
+  const body = { courseCode: f.course.code, currentSlotId: String(f.offering.slots[0]._id) };
+  for (const change of [
+    { currentSlotId: String(f.offering.slots[1]._id) },
+    { courseCode: 'OTHER 101' }, { preferenceNote: 42 }, { preferenceNote: 'x'.repeat(1001) },
+  ]) expect((await api('post', 'schedules/slot-change-requests', f.student, { ...body, ...change })).status).toBe(400);
+  expect(await SlotRequest.countDocuments()).toBe(0);
+});
+
+test('40 blocks a processed timestamp even if the status still says ready', async () => {
+  await Draft.updateOne({ _id: f.draft._id }, { processedAt: new Date() });
+  expect((await submitSlot()).status).toBe(409);
+  expect(await SlotRequest.countDocuments()).toBe(0);
+});
+
+test('40 only advising students may submit and client-supplied decisions cannot change the schedule', async () => {
+  const body = { courseCode: f.course.code, currentSlotId: String(f.offering.slots[0]._id) };
+  for (const actor of [f.a, f.advisor, f.coordinator]) {
+    expect((await api('post', 'schedules/slot-change-requests', actor, body)).status).toBe(403);
+  }
+  const result = await api('post', 'schedules/slot-change-requests', f.student, {
+    ...body, status: 'Approved', replacementSlotId: String(f.offering.slots[1]._id), toGroupNumber: 2,
+  });
+  expect(result.status).toBe(201);
+  expect(result.body.request).toMatchObject({ status: 'Pending', toGroupNumber: null });
+  expect(result.body.request.replacementSlot).toBeUndefined();
+  expect((await Draft.findById(f.draft._id)).courses[0].assignedSlots.map(String)).toEqual([body.currentSlotId]);
+});
 test('41 and 42 show own status/response and allow pending-only withdrawal', async () => {
   const row = (await submitSlot()).body.request;
   expect((await api('get', 'schedules/slot-change-requests', f.student)).body.requests[0].status).toBe('Pending');

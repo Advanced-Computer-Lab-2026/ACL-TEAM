@@ -60,6 +60,23 @@ function summarizeStudent(student) {
 }
 
 async function loadSchedule(student) {
+  if (student.role === ROLES.ADVISING_STUDENT) {
+    const draft = await require('../models/AdvisingScheduleDraft').findOne({ student: student._id }).lean();
+    if (draft?.status === 'Processed' && draft.processedSchedule) {
+      return { ...draft.processedSchedule, student: { ...summarizeStudent(student), status: 'Processed', scheduleStatus: 'Processed' },
+        readOnly: true, message: 'Your final schedule has been processed. You can view, print and download it.' };
+    }
+    if (draft && draft.status !== 'Processed') {
+      const summary = { ...summarizeStudent(student), status: draft.status, scheduleStatus: draft.status };
+      if (draft.status !== 'Ready for Student Review') return { student: summary, term: null, courses: [], message: 'Your advising schedule is not ready for student review yet.' };
+      const draftTerm = await Term.findById(draft.term).lean();
+      const offerings = await require('../models/CourseOffering').find({ term: draft.term, course: { $in: draft.courses.map((c) => c.course) } }).populate('course', 'code name').lean();
+      const courses = draft.courses.map((entry) => buildCourse({ assignedSlots: entry.assignedSlots,
+        offering: offerings.find((o) => String(o.course?._id) === String(entry.course)) })).filter(Boolean);
+      return { student: summary, term: draftTerm ? { id: draftTerm._id, name: draftTerm.name, academicYear: draftTerm.academicYear } : null,
+        courses, readOnly: true, message: 'Ready for Student Review. Review your completed schedule; use Slot-change requests to request a change before the advising deadline.' };
+    }
+  }
   const now = new Date();
   // Date-only term ends are inclusive for their whole UTC calendar day, as with
   // the project's deadline fields. Precise timestamps retain their exact cutoff.

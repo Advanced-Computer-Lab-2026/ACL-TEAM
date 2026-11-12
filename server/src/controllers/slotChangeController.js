@@ -63,7 +63,7 @@ exports.context = async (req, res) => {
     let unavailableReason = '';
     try { reviewable(ctx); } catch (error) { unavailableReason = error.message; }
     return res.json({ status: ctx.draft.status, deadline: ctx.term.advisingDeadline, canRequest: !unavailableReason, unavailableReason,
-      courses: ctx.courses.map((c) => ({ code: c.course.courseCode, name: c.course.courseName,
+      courses: ctx.draft.status !== 'Ready for Student Review' || ctx.draft.processedAt ? [] : ctx.courses.map((c) => ({ code: c.course.courseCode, name: c.course.courseName,
         slots: c.assigned.map((s) => c.offering?.slots.id(s)).filter(Boolean).map(publicSlot) })) });
   } catch (error) {
     if (error.status === 409) return res.json({ canRequest: false, unavailableReason: error.message, courses: [] });
@@ -111,6 +111,7 @@ exports.submit = async (req, res) => {
       const slot = entry.offering.slots.id(req.body.currentSlotId);
       demand(!await Request.exists({ student: req.user._id, draft: ctx.draft._id, currentSlot: slot._id, status: 'Pending' }).session(session), 'A pending request already exists for this slot');
       // Lock the draft against concurrent processing, editing or another submission.
+      ctx.draft.increment();
       ctx.draft.markModified('updatedAt'); await ctx.draft.save({ session });
       const [row] = await Request.create([{ student: req.user._id, advisor: ctx.student.advisor, draft: ctx.draft._id, term: ctx.term._id,
         offering: entry.offering._id, currentSlot: slot._id, currentSlotSnapshot: publicSlot(slot), courseCode: entry.course.courseCode,

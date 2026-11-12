@@ -456,7 +456,7 @@ describe('Req 1, 2, 3: Student Notifications, Probation Termination Warning Emai
         (await request(app)
           .post(`/api/students/${ADVISING_STUDENT_ID}/schedule-review`)
           .set('Authorization', coordToken)
-          .send({ status: 'Ready for Student Review' })).statusCode
+          .send({ status: 'Approved' })).statusCode
       ).toBe(200);
 
       expect(

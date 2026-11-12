@@ -105,7 +105,7 @@ exports.openDraftSchedule = async (req, res) => {
       ? { items: preferences.items || [], note: preferences.note || '', updatedAt: preferences.updatedAt }
       : null;
     const draft = await AdvisingScheduleDraft.findOneAndUpdate(
-      { student: student._id },
+      { student: student._id, status: { $ne: 'Processed' }, processedAt: null },
       {
         $set: {
           advisor: student.advisor || req.user._id,
@@ -123,6 +123,7 @@ exports.openDraftSchedule = async (req, res) => {
       preferences: preferencesSnapshot,
     });
   } catch (error) {
+    if (error.code === 11000) return res.status(409).json({ message: 'Reopen the processed schedule before starting another draft.' });
     console.error('Could not open the draft schedule:', error.message);
     res.status(500).json({ message: 'Could not open the draft schedule' });
   }
@@ -198,6 +199,10 @@ exports.assignBachelorProject = async (req, res) => {
 
 // POST /api/students/:studentId/schedule-review  body: { status?: 'Ready for Student Review' | 'Approved' | 'Revision Requested', note?: '' }
 exports.reviewDraftSchedule = async (req, res) => {
+  const reviewStatus = String(req.body?.status || req.body?.decision || 'Ready for Student Review').trim();
+  if (reviewStatus === 'Ready for Student Review') {
+    return require('./draftScheduleController').markReadyForReview(req, res);
+  }
   try {
     const student = await findStudentDoc(String(req.params.studentId).trim())
       .select('_id studentId fullName email role advisor')
@@ -209,7 +214,7 @@ exports.reviewDraftSchedule = async (req, res) => {
       return res.status(404).json({ message: 'Advising student not found' });
     }
 
-    const status = String(req.body?.status || 'Ready for Student Review').trim();
+    const status = reviewStatus;
     if (!['Ready for Student Review', 'Approved', 'Revision Requested'].includes(status)) {
       return res.status(400).json({ message: 'Choose a valid schedule review action' });
     }
@@ -217,8 +222,8 @@ exports.reviewDraftSchedule = async (req, res) => {
     const blockingStep = status === 'Ready for Student Review' ? 'Student must review the draft schedule' : null;
 
     if (typeof AdvisingScheduleDraft.findOneAndUpdate === 'function') {
-      await AdvisingScheduleDraft.findOneAndUpdate(
-        { student: student._id },
+      const reviewed = await AdvisingScheduleDraft.findOneAndUpdate(
+        { student: student._id, status: { $ne: 'Processed' }, processedAt: null },
         {
           $set: {
             advisor: student.advisor || req.user._id,
@@ -226,8 +231,9 @@ exports.reviewDraftSchedule = async (req, res) => {
             blockingStep,
           },
         },
-        { upsert: true, new: true }
+        { new: true }
       );
+      if (!reviewed) return res.status(409).json({ message: 'An existing unprocessed schedule is required for this review action.' });
     }
 
     await recordWorkflowAction(req, student, 'review', status);
@@ -265,6 +271,14 @@ exports.updateScheduleLifecycle = async (req, res) => {
     if (!['processed', 'reopened'].includes(action)) {
       return res.status(400).json({ message: 'Action must be processed or reopened' });
     }
+    if (action === 'processed' && student.role === ROLES.ADVISING_STUDENT) {
+      const result = await require('../services/processAdvisingSchedule')(req, student._id);
+      await require('../utils/requestScheduleRules').notifyAfterCommit(() => notifyScheduleProcessingOrReopening(result.student, {
+        action: 'processed', recordStudentId: student._id,
+      }));
+      return res.json({ message: 'Schedule processed. The student can view and download the final schedule.',
+        workflowStatus: 'Processed', scheduleStatus: 'Processed', blockingStep: null });
+    }
     if (action === 'reopened' && student.role !== ROLES.ADVISING_STUDENT) {
       return res.status(400).json({ message: 'Only an advising student schedule can be reopened for advising revision' });
     }
@@ -297,6 +311,7 @@ exports.updateScheduleLifecycle = async (req, res) => {
       blockingStep,
     });
   } catch (err) {
+    if (err.status) return res.status(err.status).json({ message: err.message, ...(err.processing ? { processing: err.processing } : {}) });
     console.error('Could not update schedule lifecycle:', err.message);
     return res.status(500).json({ message: 'Could not update schedule lifecycle' });
   }

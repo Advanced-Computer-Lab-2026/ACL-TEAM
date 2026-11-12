@@ -14,7 +14,7 @@ const auth = (user) => `Bearer ${jwt.sign({ id: user._id }, process.env.JWT_SECR
 const command = (action, reason, student = fixture.student, actor = fixture.advisor, extra = {}) => request(app)
   .post(`/api/students/${student._id}/schedule-lifecycle`).set('Authorization', auth(actor)).send({ action, reason, ...extra });
 const history = (path = '/api/schedule-history', user = fixture.coordinator) => request(app).get(path).set('Authorization', auth(user));
-beforeAll(async () => { process.env.JWT_SECRET = 'schedule-history-tests'; database = await createDatabase(); await mongoose.connect(database.getUri()); });
+beforeAll(async () => { process.env.JWT_SECRET = 'schedule-history-tests'; database = await createDatabase({ replicaSet: true }); await mongoose.connect(database.getUri()); });
 beforeEach(async () => { fixture = await seed(); });
 afterAll(async () => { await mongoose.disconnect(); if (database) await database.stop(); });
 
@@ -87,13 +87,13 @@ test('supports action, literal text and inclusive UTC date filters, and rejects 
   }
 });
 
-test('concurrent processing appends each event once and assigns consecutive versions atomically', async () => {
+test('concurrent processing finalizes once and rejects duplicate commands', async () => {
   const responses = await Promise.all(Array.from({ length: 6 }, () => command('processed')));
-  expect(responses.map((response) => response.status)).toEqual([200, 200, 200, 200, 200, 200]);
+  expect(responses.map((response) => response.status).sort()).toEqual([200, 409, 409, 409, 409, 409]);
   const draft = await Draft.findOne({ student: fixture.student._id }).select('+lifecycleHistory').lean();
-  expect(draft.scheduleVersion).toBe(6);
-  expect(draft.lifecycleHistory.map((entry) => entry.scheduleVersion)).toEqual([1, 2, 3, 4, 5, 6]);
-  expect((await history()).body.total).toBe(6);
+  expect(draft.scheduleVersion).toBe(1);
+  expect(draft.lifecycleHistory.map((entry) => entry.scheduleVersion)).toEqual([1]);
+  expect((await history()).body.total).toBe(1);
 });
 
 test('Req 124: combines action and inclusive UTC date boundaries for both viewer roles and scopes', async () => {
@@ -156,6 +156,9 @@ test('preserves earlier workflow events without inventing missing version/reason
 
 test('opening a draft preserves history and ordinary draft responses do not expose the audit trail', async () => {
   await command('processed');
+  expect((await request(app).post(`/api/students/${fixture.student._id}/open-draft-schedule`)
+    .set('Authorization', auth(fixture.advisor))).status).toBe(409);
+  await command('reopened', 'Revise the final timetable');
   const response = await request(app).post(`/api/students/${fixture.student._id}/open-draft-schedule`)
     .set('Authorization', auth(fixture.advisor));
   expect(response.status).toBe(200);
@@ -163,8 +166,8 @@ test('opening a draft preserves history and ordinary draft responses do not expo
   const draft = await Draft.findOne({ student: fixture.student._id });
   draft.paymentChoice = 'Cash';
   await draft.save();
-  expect((await history()).body.total).toBe(1);
-  await command('processed');
+  expect((await history()).body.total).toBe(2);
+  expect((await command('processed')).status).toBe(200);
   expect((await history()).body.entries[0].scheduleVersion).toBe(2);
 });
 

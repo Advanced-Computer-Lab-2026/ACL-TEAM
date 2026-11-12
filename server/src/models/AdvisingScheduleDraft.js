@@ -48,6 +48,8 @@ const advisingScheduleDraftSchema = new mongoose.Schema(
     settlementDecision: { type: String, enum: ['Pending', 'Approved', 'Deferred', 'Rejected'], default: 'Pending' },
     paymentChoice: { type: String, enum: ['Wallet', 'Bank transfer', 'Cash'], default: null },
     processedAt: { type: Date, default: null },
+    // Immutable timetable snapshot for viewing/downloading the finalized version.
+    processedSchedule: { type: mongoose.Schema.Types.Mixed, default: null },
     // Lifecycle entries are appended in the same atomic write as the status/version.
     scheduleVersion: { type: Number, default: 0, min: 0 },
     lifecycleHistory: { type: [new mongoose.Schema({

@@ -20,6 +20,8 @@ jest.mock('../src/models/CourseOffering', () => ({ find: jest.fn() }));
 jest.mock('../src/models/CourseRegistration', () => ({ find: jest.fn() }));
 jest.mock('../src/models/MandatoryCourseRemovalRequest', () => ({ find: jest.fn() }));
 jest.mock('../src/models/AdvisingScheduleDraft', () => ({ findOne: jest.fn() }));
+jest.mock('../src/models/SlotChangeRequest', () => ({ find: jest.fn(() => ({ select: () => ({ lean: async () => [] }) })) }));
+jest.mock('../src/models/ExtraHoursRequest', () => ({ find: jest.fn(() => ({ lean: async () => [] })) }));
 
 // Reqs 63, 70, 71 - selecting mandatory courses and adding eligible courses to a draft schedule.
 
