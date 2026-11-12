@@ -68,6 +68,7 @@ async function setup(page, options = {}) {
       ], tutorial: [], lab: [] } }],
     } });
     if (path.endsWith('/unread-count')) return route.fulfill({ json: { count: 0 } });
+    if (path === '/api/advising-reminders') return route.fulfill({ json: null });
     return route.fulfill({ json: [] });
   });
   const self = ['Normal Student', 'Advising Student'].includes(role);

@@ -5,6 +5,7 @@ import { MenuIcon } from '../ui';
 import { ROLE_PATHS } from '../roles/roleConfig';
 import { NotificationsProvider } from '../notifications/NotificationsContext';
 import NotificationBell from '../notifications/NotificationBell';
+import AdvisingReminderPopup from '../notifications/AdvisingReminderPopup';
 import '../ui/theme.css';
 
 // Every authenticated page uses this same layout (sidebar, header, content), so the whole site looks the same.
@@ -153,6 +154,7 @@ function DashboardShell({ roleLabel, nav, children }) {
         </header>
         <main>{children}</main>
       </div>
+      {!isLogoutDialogOpen && <AdvisingReminderPopup base={home} />}
       {isLogoutDialogOpen && (
         <div className="dialog-backdrop" onMouseDown={(event) => {
           if (event.target === event.currentTarget) dismissLogoutDialog();

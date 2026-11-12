@@ -23,6 +23,7 @@ const Term = require('../src/models/Term');
 const CourseRegistration = require('../src/models/CourseRegistration');
 const AdvisingScheduleDraft = require('../src/models/AdvisingScheduleDraft');
 const WalletTransaction = require('../src/models/WalletTransaction');
+const WorkflowAction = require('../src/models/WorkflowAction');
 const ROLES = require('../src/constants/roles');
 const { NOTIFICATION_CATEGORIES } = require('../src/constants/notifications');
 const {
@@ -78,6 +79,7 @@ describe('Req 1, 2, 3: Student Notifications, Probation Termination Warning Emai
 
   beforeEach(() => {
     jest.restoreAllMocks();
+    jest.spyOn(WorkflowAction, 'create').mockImplementation(async (doc) => doc);
     sendMail.mockClear();
     resetProbationWarningCache();
 

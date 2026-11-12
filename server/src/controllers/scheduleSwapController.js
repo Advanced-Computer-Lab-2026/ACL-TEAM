@@ -2,6 +2,7 @@ const StandardScheduleGroup = require('../models/StandardScheduleGroup');
 const Term = require('../models/Term');
 const User = require('../models/User');
 const ROLES = require('../constants/roles');
+const recordWorkflowAction = require('../utils/recordWorkflowAction');
 const { notifyScheduleSwap } = require('../services/notificationService');
 
 const SLOT_KEYS = { Lecture: 'lecture', Tutorial: 'tutorial', Lab: 'lab' };
@@ -113,6 +114,9 @@ exports.requestOrCompleteSwap = async (req, res) => {
     }
 
     const status = String(req.body?.status || (req.params?.groupId ? 'completed' : 'open')).trim().toLowerCase();
+    if (!['open', 'completed', 'withdrawn'].includes(status)) {
+      return res.status(400).json({ message: 'Swap action must be open, completed or withdrawn' });
+    }
     const isCompleted = status === 'completed';
     const workflowStatus = isCompleted ? 'Swap Completed' : status === 'withdrawn' ? 'Swap Withdrawn' : 'Swap Request Open';
     const blockingStep = workflowStatus === 'Swap Request Open' ? 'Waiting for a matching swap partner' : null;
@@ -130,6 +134,8 @@ exports.requestOrCompleteSwap = async (req, res) => {
       );
     }
 
+    await recordWorkflowAction(req, req.user, 'group_swap', status,
+      { term: term._id, targetGroup: group._id, groupName: group.name });
     await notifyScheduleSwap(req.user, {
       status: isCompleted ? 'completed' : status === 'withdrawn' ? 'withdrawn' : 'open',
       groupName: group.name,

@@ -1,6 +1,7 @@
 const User = require('../models/User');
 const WalletTransaction = require('../models/WalletTransaction');
 const ROLES = require('../constants/roles');
+const recordWorkflowAction = require('../utils/recordWorkflowAction');
 const { notifyPaymentSettlement } = require('../services/notificationService');
 
 // GET /api/wallet – current wallet balance for the Advising Student.
@@ -120,6 +121,8 @@ exports.recordSettlement = async (req, res) => {
       }
     }
 
+    await recordWorkflowAction(req, student, 'settlement',
+      eventType === 'refund' ? 'Refunded' : eventType.startsWith('deferred') ? 'Deferred' : 'Paid');
     await notifyPaymentSettlement(student, {
       eventType: eventType === 'deferred' ? 'deferred_charge' : eventType,
       amount,

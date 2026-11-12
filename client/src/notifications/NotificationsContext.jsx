@@ -1,6 +1,7 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import api, { getErrorMessage } from '../api';
 import { useToast } from '../feedback/ToastContext';
+import { useAuth } from '../context/AuthContext';
 
 // In-app notifications (Req 5) for the signed-in user, shared by the header bell and the
 // Notifications page. The unread count is polled with the normal authenticated client
@@ -21,6 +22,10 @@ export function useNotifications() {
 
 export function NotificationsProvider({ children }) {
   const toast = useToast();
+  const { user } = useAuth();
+  const receivesAdvisingReminders = ['Advisor', 'Coordinator'].includes(user?.role);
+  const [advisingReminder, setAdvisingReminder] = useState(null);
+  const notificationRevision = useRef(0);
   const [unreadCount, setUnreadCount] = useState(0);
   const [notifications, setNotifications] = useState([]);
   const [listState, setListState] = useState({ loading: false, loaded: false, error: '' });
@@ -42,10 +47,19 @@ export function NotificationsProvider({ children }) {
       clearTimeout(timer);
       controller?.abort();
       controller = new AbortController();
+      const revision = notificationRevision.current;
       try {
-        const { data } = await api.get('/notifications/unread-count', { signal: controller.signal });
+        const [count, reminder] = await Promise.all([
+          api.get('/notifications/unread-count', { signal: controller.signal }),
+          receivesAdvisingReminders
+            ? api.get('/advising-reminders', { signal: controller.signal })
+            : Promise.resolve({ data: null }),
+        ]);
         failures = 0;
-        if (!stopped) setUnreadCount(data.count);
+        if (!stopped && revision === notificationRevision.current) {
+          setUnreadCount(count.data.count);
+          setAdvisingReminder(reminder.data?.notification ? reminder.data : null);
+        }
       } catch (err) {
         if (err.code === 'ERR_CANCELED') return; // replaced by a newer poll, or unmounted
         failures += 1;
@@ -66,7 +80,7 @@ export function NotificationsProvider({ children }) {
       controller?.abort();
       document.removeEventListener('visibilitychange', onVisibilityChange);
     };
-  }, []);
+  }, [receivesAdvisingReminders]);
 
   // Loads the full list (newest first) for the dropdown or the Notifications page.
   const loadList = useCallback(async () => {
@@ -75,6 +89,7 @@ export function NotificationsProvider({ children }) {
       const { data } = await api.get('/notifications');
       setNotifications(data);
       setUnreadCount(data.filter((n) => !n.read).length);
+      setAdvisingReminder((current) => current && data.some((n) => n._id === current.notification._id && !n.read) ? current : null);
       setListState({ loading: false, loaded: true, error: '' });
     } catch (err) {
       setListState((s) => ({ ...s, loading: false, error: getErrorMessage(err, 'Could not load notifications') }));
@@ -84,18 +99,24 @@ export function NotificationsProvider({ children }) {
   const markRead = useCallback(async (id) => {
     try {
       const { data } = await api.patch(`/notifications/${id}/read`);
+      notificationRevision.current += 1; // Ignore polls started before this mutation.
       setNotifications((list) => list.map((n) => (n._id === data._id ? data : n)));
       setUnreadCount((count) => Math.max(0, count - 1));
+      setAdvisingReminder((current) => current?.notification._id === data._id ? null : current);
+      return true;
     } catch (err) {
       toast.error(getErrorMessage(err, 'Could not mark the notification as read'));
+      return false;
     }
   }, [toast]);
 
   const markAllRead = useCallback(async () => {
     try {
       await api.patch('/notifications/read-all');
+      notificationRevision.current += 1;
       setNotifications((list) => list.map((n) => ({ ...n, read: true })));
       setUnreadCount(0);
+      setAdvisingReminder(null);
       toast.success('All notifications marked as read');
     } catch (err) {
       toast.error(getErrorMessage(err, 'Could not mark all notifications as read'));
@@ -103,8 +124,8 @@ export function NotificationsProvider({ children }) {
   }, [toast]);
 
   const value = useMemo(() => ({
-    unreadCount, notifications, ...listState, loadList, markRead, markAllRead,
-  }), [unreadCount, notifications, listState, loadList, markRead, markAllRead]);
+    unreadCount, notifications, advisingReminder, ...listState, loadList, markRead, markAllRead,
+  }), [unreadCount, notifications, advisingReminder, listState, loadList, markRead, markAllRead]);
 
   return <NotificationsContext.Provider value={value}>{children}</NotificationsContext.Provider>;
 }

@@ -2,6 +2,7 @@ const ROLES = require('./roles');
 
 const NOTIFICATION_CATEGORIES = Object.freeze({
   GENERAL: 'general',
+  ADVISING_DEADLINE: 'advising_deadline',
   // Normal Student events
   SCHEDULE_SWAP: 'schedule_swap',
   // Advising Student & Normal Student schedule processing
@@ -25,6 +26,7 @@ const NOTIFICATION_CATEGORIES = Object.freeze({
 
 const NOTIFICATION_CATEGORY_LABELS = Object.freeze({
   [NOTIFICATION_CATEGORIES.GENERAL]: 'General',
+  [NOTIFICATION_CATEGORIES.ADVISING_DEADLINE]: 'Advising deadline',
   [NOTIFICATION_CATEGORIES.SCHEDULE_SWAP]: 'Schedule swap',
   [NOTIFICATION_CATEGORIES.SCHEDULE_PROCESSING]: 'Schedule processing',
   [NOTIFICATION_CATEGORIES.ADVISING_SCHEDULE_REVIEW]: 'Advising schedule review',
@@ -64,6 +66,7 @@ const ROLE_ALLOWED_CATEGORIES = Object.freeze({
     NOTIFICATION_CATEGORIES.PROBATION_WARNING,
   ]),
   [ROLES.ADVISOR]: Object.freeze([
+    NOTIFICATION_CATEGORIES.ADVISING_DEADLINE,
     NOTIFICATION_CATEGORIES.GENERAL,
     NOTIFICATION_CATEGORIES.STUDENT_ASSIGNED,
     NOTIFICATION_CATEGORIES.SLOT_CHANGE_SUBMITTED,

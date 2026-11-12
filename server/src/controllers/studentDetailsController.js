@@ -4,6 +4,7 @@ const CourseRegistration = require('../models/CourseRegistration');
 const AdvisingScheduleDraft = require('../models/AdvisingScheduleDraft');
 const SchedulingPreference = require('../models/SchedulingPreference');
 const ROLES = require('../constants/roles');
+const recordWorkflowAction = require('../utils/recordWorkflowAction');
 const { buildAdvisingStudentSummary, isBachelorProjectEligible } = require('../utils/advisingStudentSummary');
 const {
   notifyAdvisingScheduleReview,
@@ -113,6 +114,7 @@ exports.openDraftSchedule = async (req, res) => {
       },
       { upsert: true, new: true, runValidators: true, setDefaultsOnInsert: true }
     ).lean();
+    await recordWorkflowAction(req, student, 'draft', 'Draft');
     return res.json({
       message: 'Open draft schedule created for the student.',
       draft,
@@ -181,6 +183,7 @@ exports.assignBachelorProject = async (req, res) => {
       paymentStatus: 'Awaiting Payment Choice',
     };
     await scheduleDraft.save();
+    await recordWorkflowAction(req, student, 'draft', 'Draft');
     return res.json({
       message: `Bachelor project added to the ${semester} draft schedule. Extra-hours approval and payment are pending.`,
       draft: scheduleDraft,
@@ -205,6 +208,9 @@ exports.reviewDraftSchedule = async (req, res) => {
     }
 
     const status = String(req.body?.status || 'Ready for Student Review').trim();
+    if (!['Ready for Student Review', 'Approved', 'Revision Requested'].includes(status)) {
+      return res.status(400).json({ message: 'Choose a valid schedule review action' });
+    }
     const note = String(req.body?.note || '').trim();
     const blockingStep = status === 'Ready for Student Review' ? 'Student must review the draft schedule' : null;
 
@@ -222,6 +228,7 @@ exports.reviewDraftSchedule = async (req, res) => {
       );
     }
 
+    await recordWorkflowAction(req, student, 'review', status);
     await notifyAdvisingScheduleReview(student, {
       status,
       note,
@@ -280,6 +287,7 @@ exports.updateScheduleLifecycle = async (req, res) => {
       );
     }
 
+    await recordWorkflowAction(req, student, 'processing', action);
     await notifyScheduleProcessingOrReopening(student, {
       action,
       groupName: req.body?.groupName || student.studyGroup || '',
@@ -319,6 +327,7 @@ exports.decideExtraHours = async (req, res) => {
     const requestedHours = req.body?.requestedHours != null ? Number(req.body.requestedHours) : null;
     const note = String(req.body?.note || '').trim();
 
+    await recordWorkflowAction(req, student, 'approval', decision);
     await notifyExtraHoursDecision(student, {
       requestedHours,
       decision,

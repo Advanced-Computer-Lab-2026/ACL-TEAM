@@ -2,6 +2,7 @@ import { Routes, Route, Navigate } from 'react-router-dom';
 import DashboardLayout from '../../layouts/DashboardLayout';
 import nav from './nav';
 import Home from './pages/Home';
+import PendingWork from './pages/PendingWork';
 import AdvisorManagement from './pages/AdvisorManagement';
 import ScheduleTemplates from './pages/ScheduleTemplates';
 import StudentDirectory from '../shared/pages/StudentDirectory';
@@ -22,6 +23,7 @@ export default function CoordinatorRoutes() {
     <DashboardLayout roleLabel="Coordinator" nav={nav}>
       <Routes>
         <Route index element={<Home />} />
+        <Route path="pending-work" element={<PendingWork />} />
         <Route path="students" element={<StudentDirectory />} />
         <Route path="students/:studentId" element={<StudentDetails />} />
         <Route path="students/:studentId/schedule" element={<Schedule />} />

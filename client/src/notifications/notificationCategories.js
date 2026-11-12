@@ -1,5 +1,6 @@
 export const NOTIFICATION_CATEGORY_LABELS = {
   general: 'General',
+  advising_deadline: 'Advising deadline',
   schedule_swap: 'Schedule swap',
   schedule_processing: 'Schedule processing',
   advising_schedule_review: 'Advising schedule review',
@@ -38,6 +39,7 @@ export const ROLE_NOTIFICATION_CATEGORIES = {
     'general',
   ],
   Advisor: [
+    'advising_deadline',
     'student_assigned',
     'slot_change_submitted',
     'slot_change_withdrawn',
