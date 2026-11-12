@@ -15,6 +15,9 @@ exports.myRegisteredCourses = async (req, res) => {
     }).sort({ termStart: -1 }).lean();
 
     if (!term) return res.json({ term: null, courses: [], totalRegisteredCreditHours: 0 });
+    const draft = req.user.role === 'Advising Student'
+      ? await require('../models/AdvisingScheduleDraft').findOne({ student: req.user._id, term: term._id }).select('status').lean() : null;
+    const hideSessions = draft && !['Processed', 'Ready for Student Review'].includes(draft.status);
 
     const registrations = await CourseRegistration.find({
       student: req.user._id,
@@ -31,7 +34,7 @@ exports.myRegisteredCourses = async (req, res) => {
     for (const reg of registrations) {
       const offering = reg.offering;
       if (!offering?.course || String(offering.term) !== String(term._id)) continue;
-      const assigned = new Set((reg.assignedSlots || []).map(String));
+      const assigned = new Set(hideSessions ? [] : (reg.assignedSlots || []).map(String));
       const schedule = { lecture: [], tutorial: [], lab: [] };
       for (const slot of offering.slots || []) {
         if (!assigned.has(String(slot._id)) || !SLOT_KEYS[slot.type]) continue;

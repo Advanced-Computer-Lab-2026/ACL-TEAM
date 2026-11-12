@@ -63,7 +63,7 @@ function deriveStudentWork(student, { draft, actions = [], slots = [], removals 
       && draft.bachelorProject.paymentStatus !== 'Not Required';
     const processed = draft?.status === 'Processed';
     const reviewPending = !processed && draft?.status === 'Ready for Student Review';
-    const revised = !processed && (draft?.status === 'Reopened' || review?.state === 'Revision Requested');
+    const revised = !processed && (draft?.reviewRequiredAfterReopen || draft?.status === 'Reopened' || review?.state === 'Revision Requested');
 
     if (draft?.bachelorProject || latest('approval') || needsApproval) add('approval', approval || 'Pending', !processed && needsApproval,
       approval === 'Rejected' ? 'Revise the extra-hours request' : 'Extra-hours decision');
@@ -121,7 +121,7 @@ async function getPendingWork() {
   const studentIds = students.map((student) => student._id);
   const filter = { student: { $in: studentIds } };
   const [drafts, actions, slots, removals, registrations] = await Promise.all([
-    Draft.find(filter).select('student status bachelorProject settlementDecision updatedAt').lean(),
+    Draft.find(filter).select('student status reviewRequiredAfterReopen bachelorProject settlementDecision updatedAt').lean(),
     Action.find(filter).select('student kind state groupName createdAt').sort({ createdAt: -1, _id: -1 }).lean(),
     SlotChange.find(filter).select('student status courseCode slotType toGroupNumber submittedAt').sort({ submittedAt: -1 }).lean(),
     Removal.find(filter).select('student status courseCode reasonType submittedAt').sort({ submittedAt: -1 }).lean(),
