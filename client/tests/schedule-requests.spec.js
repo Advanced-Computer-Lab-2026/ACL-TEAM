@@ -60,3 +60,31 @@ test('43–48 staff filters, opens details, compares seats/clashes and approves 
   await page.getByLabel('Response note (optional)').fill('Approved'); await page.getByRole('button', { name: 'Approve replacement' }).click();
   await expect(page.getByText('Slot-change request approved.')).toBeVisible(); expect(decision).toEqual({ decision: 'Approved', replacementSlotId: 'slot-2', responseNote: 'Approved' });
 });
+
+test('40 preferences links to assigned-session requests and permits an empty note', async ({ page }) => {
+  let submitted;
+  await setup(page, 'Advising Student', (path, req) => {
+    if (path.endsWith('/preferences/me')) return { deadline: { open: true } };
+    if (path.endsWith('/slot-change-context')) return { canRequest: true, status: 'Ready for Student Review', deadline: '2027-12-31', courses: [{ code: course.code, slots: [slot] }] };
+    if (req.method() === 'POST') { submitted = req.postDataJSON(); return { message: 'Slot-change request submitted.' }; }
+    if (path.endsWith('/slot-change-requests')) return { requests: [], advisors: [] };
+  });
+  await page.goto('/advising-student/preferences');
+  await expect(page.getByLabel('Target group', { exact: true })).toHaveCount(0);
+  await page.getByRole('link', { name: 'Request a slot change', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Submit request', exact: true })).toBeDisabled();
+  await page.getByLabel('Assigned course and session').selectOption('CSEN 301|slot-1');
+  await page.getByRole('button', { name: 'Submit request', exact: true }).click();
+  await expect(page.getByText('Slot-change request submitted.', { exact: true })).toBeVisible();
+  expect(submitted).toEqual({ courseCode: course.code, currentSlotId: slot.id, preferenceNote: '' });
+});
+
+test('40 unavailable schedules explain why submission is blocked', async ({ page }) => {
+  await setup(page, 'Advising Student', (path) => {
+    if (path.endsWith('/slot-change-context')) return { canRequest: false, unavailableReason: 'The advising deadline has passed', courses: [] };
+    if (path.endsWith('/slot-change-requests')) return { requests: [], advisors: [] };
+  });
+  await page.goto('/advising-student/slot-changes');
+  await expect(page.getByText('The advising deadline has passed', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Submit request', exact: true })).toHaveCount(0);
+});

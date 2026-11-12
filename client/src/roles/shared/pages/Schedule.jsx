@@ -249,6 +249,7 @@ export default function Schedule() {
           </div>
         )}
       </div>
+      {data.message && <Alert>{data.message}</Alert>}
       {downloadError && <Alert kind="error">{downloadError}</Alert>}
       <section className="schedule-overview" aria-labelledby="schedule-title">
         <div className="schedule-overview-identity">
