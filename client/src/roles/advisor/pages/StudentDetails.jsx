@@ -214,8 +214,8 @@ export default function StudentDetails() {
             {isMyStudent && <Link className="btn btn-secondary" to="/advisor/graduation-plans">Graduation plans</Link>}
             {isAdvisingStudent && isMyStudent && (
               <>
-                <button type="button" className="btn btn-secondary" onClick={openDraftSchedule}>Open draft schedule</button>
-                <Link className="btn btn-primary" to={`${LIST_PATH}/${id}/draft-schedule`}>Build draft schedule</Link>
+                {student.scheduleStatus !== 'Processed' && <button type="button" className="btn btn-secondary" onClick={openDraftSchedule}>Open draft schedule</button>}
+                <Link className="btn btn-primary" to={`${LIST_PATH}/${id}/draft-schedule`}>{student.scheduleStatus === 'Processed' ? 'View finalized schedule / reopen' : 'Build draft schedule'}</Link>
                 <Field as="select" label="Bachelor project term" name="projectSemester" value={projectSemester}
                        onChange={(event) => setProjectSemester(event.target.value)}>
                   <option value="Winter">Winter</option>
@@ -386,10 +386,10 @@ export default function StudentDetails() {
             <Link className="btn btn-primary" to={`/advisor/students/${student._id || id}/draft-schedule`}>
               Validate and send for review
             </Link>
-            <Button variant="secondary" disabled={decisionBusy} onClick={() => triggerStudentDecision('schedule-lifecycle', { action: 'processed' })}>
-              Mark schedule processed
-            </Button>
-            <Button variant="secondary" disabled={decisionBusy} onClick={() => {
+            <Link className="btn btn-secondary" to={`/advisor/students/${student._id || id}/draft-schedule`}>
+              Review and process schedule
+            </Link>
+            <Button variant="secondary" disabled={decisionBusy || student.scheduleStatus !== 'Processed'} onClick={() => {
               setReopeningReason('');
               setActionError('');
               setReopenDialogOpen(true);

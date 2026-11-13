@@ -190,7 +190,8 @@ export function ReopenScheduleDialog({ open, reason, onReasonChange, busy, error
       }}>
         <h2 id={titleId}>Reopen schedule</h2>
         <p id={descriptionId}>Explain why this schedule needs revision. Your reason will be saved in the schedule history.
-          After making changes, use Mark schedule processed to finish the revision.</p>
+          Reopening returns it to Draft and hides the timetable from the student. After revising it,
+          validate it and mark it Ready for Student Review before processing again.</p>
         <Field as="textarea" name="reopening-reason" label="Reopening reason" required rows={4} maxLength={2000}
           value={reason} disabled={busy} onChange={event => onReasonChange(event.target.value)} />
         {error && <Alert kind="error">{error}</Alert>}

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { PageHeader, Card, Table, Badge, Alert, Button, Field, StatGrid } from '../../../ui';
+import { PageHeader, Card, Table, Badge, Alert, Button, Field, StatGrid, ReopenScheduleDialog } from '../../../ui';
 import api, { getErrorMessage } from '../../../api';
 import { useToast } from '../../../feedback/ToastContext';
 import { useAuth } from '../../../context/AuthContext';
@@ -34,6 +34,10 @@ export default function DraftSchedule() {
   const [removing, setRemoving] = useState('');
   const [note, setNote] = useState('');
   const [reviewBusy, setReviewBusy] = useState(false);
+  const [slotsDirty, setSlotsDirty] = useState(false);
+  const [reopenOpen, setReopenOpen] = useState(false);
+  const [reopeningReason, setReopeningReason] = useState('');
+  const [reopenError, setReopenError] = useState('');
   const noteEdited = useRef(false);
 
   const apply = useCallback((result) => {
@@ -127,6 +131,14 @@ export default function DraftSchedule() {
   };
 
   const draft = data?.draft;
+  const saveSlots = async (assignments) => {
+    setSaving(true); setError('');
+    try {
+      const { data: result } = await api.put(`/students/${encodeURIComponent(studentId)}/draft-schedule/slots`, { assignments });
+      apply(result); toast.success(result.message); return true;
+    } catch (err) { setError(getErrorMessage(err, 'Could not save slot assignments')); return false; }
+    finally { setSaving(false); }
+  };
   const reviewAction = async (send = false) => {
     setReviewBusy(true);
     setError('');
@@ -141,7 +153,28 @@ export default function DraftSchedule() {
     } finally { setReviewBusy(false); }
   };
   const editable = Boolean(draft?.editable);
+  const processSchedule = async () => {
+    setReviewBusy(true); setError('');
+    try {
+      const { data: result } = await api.post(`/students/${encodeURIComponent(studentId)}/schedule-lifecycle`, { action: 'processed' });
+      toast.success(result.message);
+      apply((await api.get(`/students/${encodeURIComponent(studentId)}/draft-schedule`)).data);
+    } catch (err) {
+      if (err.response?.data?.processing) setData((previous) => ({ ...previous, processing: err.response.data.processing }));
+      setError(getErrorMessage(err, 'Could not process the schedule'));
+    } finally { setReviewBusy(false); }
+  };
   const hours = data?.hours;
+  const reopenSchedule = async () => {
+    setReviewBusy(true); setReopenError('');
+    try {
+      const { data: result } = await api.post(`/students/${encodeURIComponent(studentId)}/schedule-lifecycle`, { action: 'reopened', reason: reopeningReason.trim() });
+      setReopenOpen(false); setReopeningReason('');
+      toast.success(result.message);
+      apply((await api.get(`/students/${encodeURIComponent(studentId)}/draft-schedule`)).data);
+    } catch (err) { setReopenError(getErrorMessage(err, 'Could not reopen the schedule')); }
+    finally { setReviewBusy(false); }
+  };
   const selectedHours = data
     ? data.mandatoryCourses.filter((course) => selected.includes(course.code)).reduce((sum, c) => sum + c.creditHours, 0)
     : 0;
@@ -218,7 +251,7 @@ export default function DraftSchedule() {
   return (
     <>
       <PageHeader
-        title="Draft schedule"
+        title={draft?.status === 'Processed' ? 'Processed schedule' : 'Draft schedule'}
         subtitle={data ? `${data.student.fullName} (${data.student.studentId}) · ${data.student.major} · Semester ${data.student.currentSemester}` : undefined}
         meta={draft && <Badge tone={editable ? 'info' : 'neutral'}>{draft.status}</Badge>}
         actions={<Link className="btn btn-secondary" to={`${base}/students/${studentId}`}>Back to student</Link>}
@@ -236,19 +269,40 @@ export default function DraftSchedule() {
             </Card>
           )}
           {draft && !editable && <Alert>This schedule is &quot;{draft.status}&quot; and can no longer be edited.</Alert>}
+          {draft?.status === 'Processed' && <Alert>Opening this page does not change a finalized schedule. Use Reopen schedule and provide a reason to create an editable revision.</Alert>}
+          {draft?.reopeningReason && <Card title="Reopening reason">
+            <p style={{ whiteSpace: 'pre-wrap' }}>{draft.reopeningReason}</p>
+            {draft.reviewRequiredAfterReopen && <Alert>Revise this draft, resolve validation issues and mark it Ready for Student Review. The timetable is hidden from the student until then.</Alert>}
+          </Card>}
+          {draft?.status === 'Processed' && <Card title="Reopen processed schedule">
+            <p>Provide a reason to return this schedule to Draft for revision.</p>
+            <Button disabled={reviewBusy} onClick={() => { setReopeningReason(''); setReopenError(''); setReopenOpen(true); }}>Reopen schedule</Button>
+          </Card>}
+          <ReopenScheduleDialog open={reopenOpen} reason={reopeningReason} onReasonChange={setReopeningReason}
+            busy={reviewBusy} error={reopenError} onConfirm={reopenSchedule} onCancel={() => setReopenOpen(false)} />
           {!data.term && <Alert kind="warning">No academic term exists yet, so no courses can be scheduled.</Alert>}
 
           {draft && <Card title="Schedule validation">
+            {data.validation?.warnings?.length > 0 && <Alert kind="warning"><p>Courses unavailable this term are not required in this draft:</p>
+              <ul>{data.validation.warnings.map((warning) => <li key={warning.courseCode}>{warning.message}</li>)}</ul></Alert>}
             {data.validation?.valid
               ? <Alert kind="success">No blocking validation issues.</Alert>
               : <><p>Resolve every issue before sending this schedule for student review.</p>
                 <ul>{(data.validation?.issues || []).map((issue, index) => <li key={`${issue.code}-${index}`}>{issue.message}</li>)}</ul></>}
             <div className="toolbar is-flush">
               <Button variant="secondary" disabled={reviewBusy || saving || Boolean(adding) || Boolean(removing)} onClick={() => reviewAction()}>Refresh validation</Button>
-              <Button disabled={!['Draft', 'Reopened', 'Pending Approval'].includes(draft.status) || !data.validation?.valid || reviewBusy || saving || Boolean(adding) || Boolean(removing) || mandatoryChanged || noteEdited.current}
+              <Button disabled={!['Draft', 'Reopened', 'Pending Approval'].includes(draft.status) || !data.validation?.valid || reviewBusy || saving || Boolean(adding) || Boolean(removing) || mandatoryChanged || noteEdited.current || slotsDirty}
                 onClick={() => reviewAction(true)}>Mark Ready for Student Review</Button>
             </div>
-            {(mandatoryChanged || noteEdited.current) && <p>Save your changes before sending the schedule for review.</p>}
+            {(mandatoryChanged || noteEdited.current || slotsDirty) && <p>Save your course, note and slot changes before sending the schedule for review.</p>}
+          </Card>}
+          {draft && ['Ready for Student Review', 'Processed'].includes(draft.status) && <Card title="Process schedule">
+            {draft.status === 'Ready for Student Review' && <Alert>{draft.studentReviewedAt ? `Student review confirmed on ${new Date(draft.studentReviewedAt).toLocaleString()}.` : 'Waiting for the student to review My schedule and confirm their review.'}</Alert>}
+            {draft.status === 'Processed' ? <Alert kind="success">This schedule is finalized. The student can view and download it.</Alert> : <>
+              <p>Processing finalizes the assigned timetable. Resolve all validation issues, pending slot-change requests and required approvals or payment choices first.</p>
+              <ul>{(data.processing?.issues || []).map((issue, index) => <li key={`${issue.code}-${index}`}>{issue.message}</li>)}</ul>
+              <Button onClick={processSchedule} disabled={!data.processing?.canProcess || reviewBusy || saving || Boolean(adding) || Boolean(removing) || mandatoryChanged || noteEdited.current}>Process schedule</Button>
+            </>}
           </Card>}
 
           <Card title="Term and credit hours">
@@ -280,7 +334,7 @@ export default function DraftSchedule() {
 
           <Card title="1. Mandatory courses">
             <p className="text-muted mt-0">
-              Failed and unattended courses are mandatory unless a removal was approved. Select them before any other course;
+              Failed and unattended courses offered this term are mandatory unless a removal was approved. Unavailable courses remain outstanding for a later term. Select available mandatory courses before any other course;
               they use up the allowance first.
             </p>
             <Table columns={mandatoryColumns} rows={data.mandatoryCourses.map((c) => ({ ...c, id: c.code }))}
@@ -339,7 +393,7 @@ export default function DraftSchedule() {
             </Card>
           )}
 
-          {draft && <DraftSchedulePreview courses={draft.courses} />}
+          {draft && <DraftSchedulePreview courses={draft.courses} editable={editable} busy={saving || reviewBusy} onSave={saveSlots} onDirtyChange={setSlotsDirty} />}
         </>
       )}
     </>

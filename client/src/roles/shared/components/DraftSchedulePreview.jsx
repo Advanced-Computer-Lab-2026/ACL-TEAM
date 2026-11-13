@@ -1,10 +1,8 @@
-import { useMemo, useState } from 'react';
-import { Card, Table, Alert, EmptyState } from '../../../ui';
+import { useEffect, useMemo, useState } from 'react';
+import { Card, Table, Alert, EmptyState, Button } from '../../../ui';
 import WeeklySchedule from './WeeklySchedule';
 
-// Advisor, Coordinator - preview the weekly timetable of the courses chosen for a draft schedule.
-// Slots are not assigned yet (reqs 75-78), so the advisor picks which lecture, tutorial and lab
-// group to look at for each course. Nothing here is saved.
+// Select actual course groups, preview clashes, then persist exact session IDs.
 
 const TYPES = ['Lecture', 'Tutorial', 'Lab'];
 
@@ -15,13 +13,18 @@ const minutes = (time) => {
 
 const groupsOf = (course, type) => [...new Set(course.slots.filter((s) => s.type === type).map((s) => s.groupNumber))].sort((a, b) => a - b);
 
-// Default: the first group of every type.
-const defaultChoice = (course) => Object.fromEntries(TYPES.map((type) => [type, groupsOf(course, type)[0] ?? null]));
+// Start with saved assignments; an empty draft has no implicit assignments.
+const defaultChoice = (course) => Object.fromEntries(TYPES.map((type) => [type, course.slots.find((s) => s.type === type && (course.assignedSlots || []).includes(s.id))?.groupNumber ?? null]));
 
-export default function DraftSchedulePreview({ courses }) {
+export default function DraftSchedulePreview({ courses, editable = false, busy = false, onSave, onDirtyChange }) {
   const [choices, setChoices] = useState({});
   const choiceFor = (course) => ({ ...defaultChoice(course), ...choices[course.courseCode] });
-  const choose = (code, type, value) => setChoices((all) => ({ ...all, [code]: { ...all[code], [type]: Number(value) } }));
+  const choose = (code, type, value) => setChoices((all) => ({ ...all, [code]: { ...all[code], [type]: value === '' ? null : Number(value) } }));
+
+  const assignments = courses.map((course) => ({ courseCode: course.courseCode,
+    slotIds: course.slots.filter((slot) => slot.groupNumber === choiceFor(course)[slot.type]).map((slot) => slot.id) }));
+  const dirty = assignments.some((entry, index) => JSON.stringify([...entry.slotIds].sort()) !== JSON.stringify([...(courses[index].assignedSlots || [])].sort()));
+  useEffect(() => { onDirtyChange?.(dirty); }, [dirty, onDirtyChange]);
 
   const { preview, clashes } = useMemo(() => {
     const sessions = [];
@@ -49,7 +52,7 @@ export default function DraftSchedulePreview({ courses }) {
 
   if (!courses.length) {
     return (
-      <Card title="Schedule preview">
+      <Card title="Assign lecture, tutorial and lab groups">
         <EmptyState>The weekly preview appears once courses are added to the draft.</EmptyState>
       </Card>
     );
@@ -65,8 +68,9 @@ export default function DraftSchedulePreview({ courses }) {
       const slot = course.slots.find((s) => s.type === type && s.groupNumber === choiceFor(course)[type]);
       return (
         <>
-          <select className="input-md" aria-label={`${course.courseCode} ${type} group`} value={choiceFor(course)[type] ?? ''}
+          <select className="input-md" aria-label={`${course.courseCode} ${type} group`} value={choiceFor(course)[type] ?? ''} disabled={!editable || busy}
                   onChange={(event) => choose(course.courseCode, type, event.target.value)}>
+            <option value="">Unassigned</option>
             {groups.map((group) => <option key={group} value={group}>Group {group}</option>)}
           </select>
           {slot && (
@@ -78,9 +82,9 @@ export default function DraftSchedulePreview({ courses }) {
   });
 
   return (
-    <Card title="Schedule preview">
+    <Card title="Assign lecture, tutorial and lab groups">
       <p className="text-muted mt-0">
-        Preview only: choose a group per course to see the week. Groups are not saved here; slots are assigned in a later step.
+        Choose groups for the courses already added to this draft, then save the slot assignments. A clash-free preview alone does not complete validation.
       </p>
       <Table columns={[{ key: 'courseCode', header: 'Course' }, ...TYPES.map(groupColumn)]}
              rows={courses.map((course) => ({ ...course, id: course.courseCode }))} />
@@ -92,7 +96,11 @@ export default function DraftSchedulePreview({ courses }) {
           These groups clash:
           <ul className="mb-0">{clashes.map((clash) => <li key={clash}>{clash}</li>)}</ul>
         </Alert>
-      ) : <Alert kind="success">No clashes with the selected groups.</Alert>}
+      ) : <Alert kind="success">No clashes in these selections. Saved assignments must also pass the full schedule validation above.</Alert>}
+      {editable && <>
+        {dirty && <Alert>These group selections have not been saved.</Alert>}
+        <Button disabled={busy || !dirty || clashes.length > 0} onClick={async () => { if (await onSave(assignments)) setChoices({}); }}>Save slot assignments</Button>
+      </>}
       <WeeklySchedule courses={preview} title="Weekly preview" ariaLabel="Draft schedule weekly preview" />
     </Card>
   );

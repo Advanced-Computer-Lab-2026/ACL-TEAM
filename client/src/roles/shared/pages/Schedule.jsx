@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useParams } from 'react-router-dom';
-import { Alert, EmptyState, Table } from '../../../ui';
+import { Link, useParams } from 'react-router-dom';
+import { Alert, EmptyState, Table, Card, Button } from '../../../ui';
 import api from '../../../api';
 import WeeklySchedule from '../components/WeeklySchedule';
 import GoogleCalendarPanel from '../components/GoogleCalendarPanel';
@@ -64,6 +64,8 @@ export default function Schedule() {
   const [error, setError] = useState('');
   const [downloading, setDownloading] = useState(false);
   const [downloadError, setDownloadError] = useState('');
+  const [reviewBusy, setReviewBusy] = useState(false);
+  const [reviewError, setReviewError] = useState('');
   const printView = useRef(null);
 
   useEffect(() => {
@@ -118,6 +120,14 @@ export default function Schedule() {
   }, [studentId]);
 
   const courses = data?.courses || [];
+  const confirmReview = async () => {
+    setReviewBusy(true); setReviewError('');
+    try {
+      await api.post('/schedules/me/confirm-review', { reviewVersion: data.review.version });
+      setData((await api.get('/schedules/me')).data);
+    } catch (err) { setReviewError(err.response?.data?.message || 'Could not confirm your review.'); }
+    finally { setReviewBusy(false); }
+  };
   const sessions = useMemo(() => courses.flatMap(getSessions), [courses]);
   const slots = SLOTS;
 
@@ -250,6 +260,17 @@ export default function Schedule() {
         )}
       </div>
       {data.message && <Alert>{data.message}</Alert>}
+      {!studentId && user?.role === 'Advising Student' && data.review && <Card title="Review your proposed schedule">
+        <p>Check your courses and assigned sessions below. Request a slot change if needed, or confirm your review so staff can finalize the schedule.</p>
+        {data.review.reviewedAt && <Alert kind="success">You have confirmed this schedule. Staff will finalize it after resolving any remaining approvals or payment choices.</Alert>}
+        {data.review.pendingRequests && <Alert>Wait for your pending slot-change requests to be resolved before confirming your review.</Alert>}
+        {reviewError && <Alert kind="error">{reviewError}</Alert>}
+        <div className="toolbar is-flush">
+          <Link className="btn btn-secondary" to="/advising-student/slot-changes">Request a slot change</Link>
+          {!data.review.reviewedAt && <Button disabled={reviewBusy || !data.review.canConfirm} onClick={confirmReview}>Confirm I have reviewed this schedule</Button>}
+          <Button variant="secondary" disabled={reviewBusy} onClick={async () => { setReviewBusy(true); setReviewError(''); try { setData((await api.get('/schedules/me')).data); } catch (err) { setReviewError('Could not refresh your schedule.'); } finally { setReviewBusy(false); } }}>Refresh schedule</Button>
+        </div>
+      </Card>}
       {downloadError && <Alert kind="error">{downloadError}</Alert>}
       <section className="schedule-overview" aria-labelledby="schedule-title">
         <div className="schedule-overview-identity">
