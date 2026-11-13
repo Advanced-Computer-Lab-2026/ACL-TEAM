@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { Link, NavLink, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import { MenuIcon } from '../ui';
+import { ConfirmDialog, MenuIcon } from '../ui';
 import { ROLE_PATHS } from '../roles/roleConfig';
 import { NotificationsProvider } from '../notifications/NotificationsContext';
 import NotificationBell from '../notifications/NotificationBell';
@@ -155,30 +155,8 @@ function DashboardShell({ roleLabel, nav, children }) {
         <main>{children}</main>
       </div>
       {!isLogoutDialogOpen && <AdvisingReminderPopup base={home} />}
-      {isLogoutDialogOpen && (
-        <div className="dialog-backdrop" onMouseDown={(event) => {
-          if (event.target === event.currentTarget) dismissLogoutDialog();
-        }}>
-          <section
-            className="confirm-dialog"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="logout-dialog-title"
-            onKeyDown={(event) => {
-              if (event.key === 'Escape') dismissLogoutDialog();
-            }}
-          >
-            <h2 id="logout-dialog-title">Log out?</h2>
-            <p>Are you sure you want to log out?</p>
-            <div className="confirm-dialog-actions">
-              <button className="btn btn-secondary" onClick={dismissLogoutDialog} autoFocus>
-                Cancel
-              </button>
-              <button className="btn btn-danger" onClick={confirmLogout}>Log out</button>
-            </div>
-          </section>
-        </div>
-      )}
+      <ConfirmDialog open={isLogoutDialogOpen} title="Log out?" message="Are you sure you want to log out?"
+                     confirmLabel="Log out" onConfirm={confirmLogout} onCancel={dismissLogoutDialog} />
     </div>
   );
 }

@@ -193,7 +193,7 @@ export default function Terms() {
       {loadError && <Alert kind="error">{loadError}</Alert>}
       {loading ? (
         <Alert>Loading academic terms…</Alert>
-      ) : (
+      ) : loadError && !terms.length ? null : (
         <Table columns={columns} rows={terms}
                empty="No academic terms yet. Use “New term” to create the first one." />
       )}

@@ -50,7 +50,7 @@ export default function Wallet() {
     }
   };
 
-  if (loading && balance === null) return <PageHeader title="Wallet" subtitle="Loading…" />;
+  if (loading && balance === null) return <><PageHeader title="Wallet" /><Alert>Loading wallet…</Alert></>;
   if (error) return <><PageHeader title="Wallet" /><Alert kind="error">{error}</Alert></>;
 
   const columns = [

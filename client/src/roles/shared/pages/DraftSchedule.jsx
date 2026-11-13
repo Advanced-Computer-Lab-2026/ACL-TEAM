@@ -271,7 +271,7 @@ export default function DraftSchedule() {
           {draft && !editable && <Alert>This schedule is &quot;{draft.status}&quot; and can no longer be edited.</Alert>}
           {draft?.status === 'Processed' && <Alert>Opening this page does not change a finalized schedule. Use Reopen schedule and provide a reason to create an editable revision.</Alert>}
           {draft?.reopeningReason && <Card title="Reopening reason">
-            <p style={{ whiteSpace: 'pre-wrap' }}>{draft.reopeningReason}</p>
+            <p className="pre-wrap">{draft.reopeningReason}</p>
             {draft.reviewRequiredAfterReopen && <Alert>Revise this draft, resolve validation issues and mark it Ready for Student Review. The timetable is hidden from the student until then.</Alert>}
           </Card>}
           {draft?.status === 'Processed' && <Card title="Reopen processed schedule">

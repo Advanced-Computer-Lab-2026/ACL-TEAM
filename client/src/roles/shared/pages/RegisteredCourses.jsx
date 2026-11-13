@@ -53,7 +53,7 @@ export default function RegisteredCourses() {
   }, [selectedId]);
 
   if (error) return <><PageHeader title="Registered courses" /><Alert kind="error">{error}</Alert></>;
-  if (!data) return <PageHeader title="Registered courses" subtitle="Loading…" />;
+  if (!data) return <><PageHeader title="Registered courses" /><Alert>Loading registered courses…</Alert></>;
 
   const toggleCourse = (id) => setSelectedId((current) => current === id ? null : id);
 

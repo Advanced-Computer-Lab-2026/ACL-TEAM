@@ -266,7 +266,7 @@ export default function Courses() {
       {loadError && <Alert kind="error">{loadError}</Alert>}
       {loading ? (
         <Alert>Loading course catalogue…</Alert>
-      ) : (
+      ) : loadError && !courses.length ? null : (
         <Table columns={columns} rows={courses}
                empty="No courses yet. Use “New course” to create the first one, or import a CSV file." />
       )}

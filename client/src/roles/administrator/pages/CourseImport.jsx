@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { Button } from '../../../ui';
 import { COLUMNS, TEMPLATE_CSV, validateCourseCsv } from './CourseCsv';
 
 // CSV import panel shown inside the course catalogue.
@@ -96,7 +97,7 @@ export default function CourseImport({ existingCodes, onImport, onClose }) {
           <div className="table-wrap">
             <table className="table">
               <thead>
-                <tr><th>Line</th><th>Column</th><th>Problem</th></tr>
+                <tr><th scope="col">Line</th><th scope="col">Column</th><th scope="col">Problem</th></tr>
               </thead>
               <tbody>
                 {result.rowErrors.slice(0, MAX_SHOWN).map((e, i) => (
@@ -126,9 +127,9 @@ export default function CourseImport({ existingCodes, onImport, onClose }) {
             <table className="table">
               <thead>
                 <tr>
-                  <th>Code</th><th>Name</th><th>Credits</th><th>Type</th>
-                  <th>Faculty/major</th><th>Semester</th><th>Season</th>
-                  <th>Prerequisites</th><th>Action</th>
+                  <th scope="col">Code</th><th scope="col">Name</th><th scope="col">Credits</th><th scope="col">Type</th>
+                  <th scope="col">Faculty/major</th><th scope="col">Semester</th><th scope="col">Season</th>
+                  <th scope="col">Prerequisites</th><th scope="col">Action</th>
                 </tr>
               </thead>
               <tbody>
@@ -163,15 +164,15 @@ export default function CourseImport({ existingCodes, onImport, onClose }) {
       {error && <div className="alert alert-error" role="alert">{error}</div>}
 
       <div className="toolbar">
-        <button type="button" className="btn btn-primary" onClick={handleImport} disabled={!canImport}>
+        <Button onClick={handleImport} disabled={!canImport}>
           {busy ? 'Importing…' : canImport ? `Import ${result.courses.length} courses` : 'Import'}
-        </button>
-        <button type="button" className="btn btn-secondary" onClick={downloadTemplate}>
+        </Button>
+        <Button variant="secondary" onClick={downloadTemplate}>
           Download template
-        </button>
-        <button type="button" className="btn btn-secondary" onClick={onClose} disabled={busy}>
+        </Button>
+        <Button variant="secondary" onClick={onClose} disabled={busy}>
           Cancel
-        </button>
+        </Button>
       </div>
     </div>
   );

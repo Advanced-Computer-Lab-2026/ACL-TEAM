@@ -80,14 +80,14 @@ export default function SlotChanges() {
       </form>
     </Card>}
     <Card title={student ? 'My requests' : 'Student requests'}>
-      <Table rows={rows.map((r) => ({ ...r, id: r._id }))} empty="No slot-change requests found." columns={[
+      {!(error && !rows.length) && <Table rows={rows.map((r) => ({ ...r, id: r._id }))} empty="No slot-change requests found." columns={[
         ...(!student ? [{ key: 'student', header: 'Student', render: (r) => `${r.student?.fullName} (${r.student?.studentId})` }, { key: 'advisor', header: 'Advisor', render: (r) => r.advisor?.fullName || 'Unassigned' }] : []),
         { key: 'courseCode', header: 'Course' }, { key: 'slotType', header: 'Component' },
         { key: 'status', header: 'Status', render: (r) => <Badge>{r.status}</Badge> },
         { key: 'submittedAt', header: 'Submitted', render: (r) => new Date(r.submittedAt).toLocaleString() },
         { key: 'responseNote', header: 'Response', render: (r) => r.responseNote || '—' },
         { key: 'actions', header: 'Actions', render: (r) => <><Button variant="secondary" disabled={busy} onClick={() => open(r)}>Details</Button>{student && r.status === 'Pending' && <> <Button variant="danger" disabled={busy} onClick={() => act(() => api.patch(`/schedules/slot-change-requests/${r._id}/withdraw`))}>Withdraw</Button></>}</> },
-      ]} />
+      ]} />}
     </Card>
     {detail && <Card title={`Request details — ${detail.request.courseCode}`}>
       <p>{!student && `${detail.student.fullName} (${detail.student.studentId}) · `}{detail.request.status}</p>

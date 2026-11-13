@@ -17,7 +17,7 @@ export default function Notifications() {
 
   useEffect(() => { loadList(); }, [loadList]);
 
-  if (!loaded && !error) return <PageHeader title="Notifications" subtitle="Loading…" />;
+  if (!loaded && !error) return <><PageHeader title="Notifications" /><Alert>Loading notifications…</Alert></>;
 
   const typeTone = { info: 'neutral', warning: 'warning', success: 'success', error: 'danger' };
   const roleCategories = categoriesForRole(user?.role);
@@ -72,7 +72,7 @@ export default function Notifications() {
         </Button>
       </div>
 
-      {visibleNotifications.length === 0 ? (
+      {error && notifications.length === 0 ? null : visibleNotifications.length === 0 ? (
         <EmptyState>No notifications yet.</EmptyState>
       ) : (
         <div className="stack">

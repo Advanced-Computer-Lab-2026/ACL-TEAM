@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { PageHeader, Card, Button, Field, Table, Alert, Badge, EmptyState } from '../../../ui';
+import { PageHeader, Card, Button, Field, Table, Alert, Badge } from '../../../ui';
 import api from '../../../api';
 import { useToast } from '../../../feedback/ToastContext';
 import TemplateForm from '../components/TemplateForm';
@@ -90,8 +90,8 @@ export default function ScheduleTemplates() {
           actions={<Button variant="secondary" onClick={() => openForm(null)}>Back to templates</Button>}
         />
         {editError && <Alert kind="error">{editError}</Alert>}
-        {open !== 'new' && !editing && !editError && <EmptyState>Loading template…</EmptyState>}
-        {terms.length === 0 && !loadError && <EmptyState>Loading academic terms…</EmptyState>}
+        {open !== 'new' && !editing && !editError && <Alert>Loading template…</Alert>}
+        {terms.length === 0 && !loadError && <Alert>Loading academic terms…</Alert>}
         {terms.length > 0 && (open === 'new' || editing) && (
           <TemplateForm
             key={editing?._id || 'new'}
@@ -134,8 +134,8 @@ export default function ScheduleTemplates() {
           </Field>
         </div>
         {loading
-          ? <EmptyState>Loading templates…</EmptyState>
-          : <Table columns={columns} rows={templates} onRowClick={(t) => openForm(t._id)}
+          ? <Alert>Loading templates…</Alert>
+          : loadError && !templates.length ? null : <Table columns={columns} rows={templates} onRowClick={(t) => openForm(t._id)}
                    empty="No schedule templates yet. Create one with “New template”." />}
       </Card>
     </>
