@@ -53,10 +53,11 @@ export function PageHeader({ title, subtitle, meta, actions }) {
   );
 }
 
-export function Card({ title, children }) {
+// titleAs: heading tag for the title; use 'h1' when the card is the page's main heading.
+export function Card({ title, titleAs: Heading = 'h2', children }) {
   return (
     <section className="card">
-      {title && <h2>{title}</h2>}
+      {title && <Heading>{title}</Heading>}
       {children}
     </section>
   );
@@ -70,12 +71,13 @@ export function Button({ variant = 'primary', type = 'button', ...props }) {
 // as: 'input' (default) | 'select' | 'textarea'. For select, pass <option>s as children.
 export function Field({ label, error, hint, as: Tag = 'input', children, ...props }) {
   const id = props.id || props.name;
+  const describedBy = [hint && `${id}-hint`, error && `${id}-error`].filter(Boolean).join(' ') || undefined;
   return (
     <div className="field">
       <label htmlFor={id}>{label}</label>
-      <Tag id={id} {...props}>{children}</Tag>
-      {hint && <p className="field-hint">{hint}</p>}
-      {error && <p className="field-error">{error}</p>}
+      <Tag id={id} aria-describedby={describedBy} aria-invalid={error ? true : undefined} {...props}>{children}</Tag>
+      {hint && <p className="field-hint" id={`${id}-hint`}>{hint}</p>}
+      {error && <p className="field-error" id={`${id}-error`}>{error}</p>}
     </div>
   );
 }
@@ -136,7 +138,17 @@ export function ConfirmDialog({
       if (event.target === event.currentTarget && !busy) onCancel();
     }}>
       <section className="confirm-dialog" role="dialog" aria-modal="true" aria-labelledby={titleId}
-               aria-busy={busy || undefined}>
+               aria-busy={busy || undefined} onKeyDown={(event) => {
+                 if (event.key !== 'Tab') return;
+                 const controls = [...event.currentTarget.querySelectorAll('button')].filter((node) => !node.disabled);
+                 const first = controls[0];
+                 const last = controls[controls.length - 1];
+                 if (event.shiftKey && document.activeElement === first) {
+                   event.preventDefault(); last?.focus();
+                 } else if (!event.shiftKey && document.activeElement === last) {
+                   event.preventDefault(); first?.focus();
+                 }
+               }}>
         <h2 id={titleId}>{title}</h2>
         {message && <p>{message}</p>}
         <div className="confirm-dialog-actions">
@@ -215,12 +227,16 @@ export function Table({ columns, rows, onRowClick, empty = 'Nothing to show yet.
     <div className="table-wrap">
       <table className="table">
         <thead>
-          <tr>{columns.map((c) => <th key={c.key}>{c.header}</th>)}</tr>
+          <tr>{columns.map((c) => <th key={c.key} scope="col">{c.header}</th>)}</tr>
         </thead>
         <tbody>
           {rows.map((row, i) => (
             <tr key={row._id || row.id || i} className={onRowClick ? 'clickable' : undefined}
-                onClick={onRowClick ? () => onRowClick(row) : undefined}>
+                tabIndex={onRowClick ? 0 : undefined}
+                onClick={onRowClick ? () => onRowClick(row) : undefined}
+                onKeyDown={onRowClick ? (event) => {
+                  if (event.key === 'Enter' && event.target === event.currentTarget) onRowClick(row);
+                } : undefined}>
               {columns.map((c) => <td key={c.key}>{c.render ? c.render(row) : row[c.key]}</td>)}
             </tr>
           ))}

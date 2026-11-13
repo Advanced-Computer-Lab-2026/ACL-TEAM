@@ -214,15 +214,15 @@ export default function StudentDetails() {
             {isMyStudent && <Link className="btn btn-secondary" to="/advisor/graduation-plans">Graduation plans</Link>}
             {isAdvisingStudent && isMyStudent && (
               <>
-                {student.scheduleStatus !== 'Processed' && <button type="button" className="btn btn-secondary" onClick={openDraftSchedule}>Open draft schedule</button>}
+                {student.scheduleStatus !== 'Processed' && <Button variant="secondary" onClick={openDraftSchedule}>Open draft schedule</Button>}
                 <Link className="btn btn-primary" to={`${LIST_PATH}/${id}/draft-schedule`}>{student.scheduleStatus === 'Processed' ? 'View finalized schedule / reopen' : 'Build draft schedule'}</Link>
                 <Field as="select" label="Bachelor project term" name="projectSemester" value={projectSemester}
                        onChange={(event) => setProjectSemester(event.target.value)}>
                   <option value="Winter">Winter</option>
                   <option value="Spring">Spring</option>
                 </Field>
-                <button type="button" className="btn btn-primary" onClick={addBachelorProject}
-                        disabled={!student.bachelorProjectEligible}>Add bachelor project</button>
+                <Button onClick={addBachelorProject}
+                        disabled={!student.bachelorProjectEligible}>Add bachelor project</Button>
                 <Link className="btn btn-primary" to={`${LIST_PATH}/${id}/mandatory-course-removal`}>Request course removal</Link>
               </>
             )}

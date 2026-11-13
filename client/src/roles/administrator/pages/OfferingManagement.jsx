@@ -394,7 +394,7 @@ export default function OfferingManagement({ initialTermId = '' }) {
         {!open && (loading ? (
           <Alert>Loading offerings…</Alert>
         ) : offerings.length === 0 ? (
-          <EmptyState>No course offerings in this term yet.</EmptyState>
+          !error && <EmptyState>No course offerings in this term yet.</EmptyState>
         ) : (
           <>
             <Table columns={columns} rows={offerings} />

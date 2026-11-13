@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import api, { getErrorMessage } from '../api';
 import { useToast } from '../feedback/ToastContext';
-import { Card, Field, Button, Alert } from '../ui';
+import { Card, Field, Button, Alert, MenuIcon } from '../ui';
 
 const isGucEmail = (email) =>
   email.endsWith('@guc.edu.eg') || email.endsWith('@student.guc.edu.eg');
@@ -103,8 +103,9 @@ export default function ResetPassword() {
   };
 
   return (
-    <div className="auth-page">
-      <Card title="Reset password">
+    <main className="auth-page">
+      <p className="auth-brand"><MenuIcon name="schedule" />Schedule Management</p>
+      <Card title="Reset password" titleAs="h1">
         {message && <Alert kind="success">{message}</Alert>}
         {error && <Alert kind="error">{error}</Alert>}
 
@@ -147,24 +148,14 @@ export default function ResetPassword() {
               {loading ? 'Verifying...' : 'Verify code'}
             </Button>
             <p>
-              <button
-                className="btn btn-secondary"
-                type="button"
-                disabled={loading}
-                onClick={() => requestCode()}
-              >
+              <Button variant="secondary" disabled={loading} onClick={() => requestCode()}>
                 Resend code
-              </button>
+              </Button>
             </p>
             <p>
-              <button
-                className="btn btn-secondary"
-                type="button"
-                disabled={loading}
-                onClick={useDifferentEmail}
-              >
+              <Button variant="secondary" disabled={loading} onClick={useDifferentEmail}>
                 Use a different email
-              </button>
+              </Button>
             </p>
           </form>
         ) : (
@@ -196,20 +187,15 @@ export default function ResetPassword() {
               {loading ? 'Resetting...' : 'Reset password'}
             </Button>
             <p>
-              <button
-                className="btn btn-secondary"
-                type="button"
-                disabled={loading}
-                onClick={useDifferentEmail}
-              >
+              <Button variant="secondary" disabled={loading} onClick={useDifferentEmail}>
                 Use a different email
-              </button>
+              </Button>
             </p>
           </form>
         )}
 
         <p><Link to="/login">Back to log in</Link></p>
       </Card>
-    </div>
+    </main>
   );
 }

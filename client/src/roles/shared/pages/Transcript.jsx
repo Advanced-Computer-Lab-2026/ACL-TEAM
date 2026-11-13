@@ -145,7 +145,7 @@ export default function Transcript() {
       )}
 
       {error && <Alert kind="error">{error}</Alert>}
-      {loading && <p>Loading…</p>}
+      {loading && <Alert>Loading transcript…</Alert>}
 
       {years.length > 0 && (
         <Card>

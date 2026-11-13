@@ -143,7 +143,7 @@ export default function StudentDirectory() {
 
       {loading && !students.length ? (
         <Alert>Loading students…</Alert>
-      ) : (
+      ) : error && !students.length ? null : (
         <Table columns={columns} rows={students} onRowClick={open}
                empty={hasFilters ? (
                  <>

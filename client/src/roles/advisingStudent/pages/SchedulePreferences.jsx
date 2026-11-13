@@ -179,7 +179,7 @@ export default function SchedulePreferences() {
       </Card>
 
       <Card title="Your preferences (most important first)">
-        <Table columns={columns} rows={rows} empty="You have not added any preferences. You will still receive a schedule." />
+        {notice?.kind !== 'error' && <Table columns={columns} rows={rows} empty="You have not added any preferences. You will still receive a schedule." />}
         <div className="mt-3">
           <Field as="textarea" name="note" label="Note for your advisor (optional)" rows={3} maxLength={500}
                  value={note} disabled={locked} hint={`${note.length}/500`}

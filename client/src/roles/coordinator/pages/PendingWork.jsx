@@ -184,7 +184,7 @@ export default function PendingWork() {
       </div>
       <section className="card pending-work-filters" aria-label="Filter pending work">
         <div className="pending-work-filter-heading"><h2>Find the work that needs you</h2>
-          <button type="button" className="btn btn-secondary" onClick={() => setParams({}, { replace: true })}>Reset filters</button></div>
+          <Button variant="secondary" onClick={() => setParams({}, { replace: true })}>Reset filters</Button></div>
         <div className="pending-work-filter-grid">
           <Field label="Search students" name="work-search" type="search" placeholder="Name, student ID or email" value={value('search')} onChange={(event) => change('search', event.target.value)} />
           <Field label="Student type" name="work-type" as="select" value={value('type')} onChange={(event) => change('type', event.target.value)}>

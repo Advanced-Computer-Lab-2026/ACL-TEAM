@@ -85,7 +85,7 @@ export default function MandatoryCourseRemovalRequests() {
       </Card>
       <Card title={`Requests (${requests.length})`}>
         {error && <Alert kind="error">{error}</Alert>}
-        {loading ? <Alert>Loading requests…</Alert> : <Table columns={columns} rows={requests} empty="No mandatory-course removal requests match the current filters." />}
+        {loading ? <Alert>Loading requests…</Alert> : error && !requests.length ? null : <Table columns={columns} rows={requests} empty="No mandatory-course removal requests match the current filters." />}
       </Card>
     </>
   );

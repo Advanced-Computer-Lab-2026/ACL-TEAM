@@ -95,7 +95,7 @@ export default function FinancialRecords() {
         {error && <Alert kind="error">{error}</Alert>}
         {loading ? (
           <Alert>Loading financial records…</Alert>
-        ) : (
+        ) : error && !records.length ? null : (
           <>
             <p className="result-count text-muted">
               {records.length} record{records.length === 1 ? '' : 's'}

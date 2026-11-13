@@ -199,7 +199,7 @@ export default function AdvisingSystemAdvisors() {
         {confirmFor('list')}
         {loadingList
           ? <Alert>Loading advisors…</Alert>
-          : <Table columns={columns} rows={advisors} empty="No advisors have been added to the advising system yet." />}
+          : error && !advisors.length ? null : <Table columns={columns} rows={advisors} empty="No advisors have been added to the advising system yet." />}
       </Card>
 
       {assigning && <AssignAdvisorPanel advisor={assigning} onClose={() => setAssigning(null)} />}
