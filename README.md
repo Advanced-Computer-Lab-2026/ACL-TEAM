@@ -153,6 +153,9 @@ assigned to upcoming Winter, Spring, or Summer terms, except for one failed
 course represented by an approved exit exam. Submitted plans are read-only
 while awaiting a Coordinator decision; Coordinator acceptance or rejection of
 graduation plans is not yet implemented.
+From a student's details page, the assigned Advisor can open that student's
+draft or submitted plan. Coordinators can open a plan from student details only
+after it has been submitted; private drafts remain unavailable to them.
 The advisor page has a separate generate/regenerate action for each student.
 Draft edits can move planned courses between terms; a course cannot be moved
 before a planned prerequisite, into a term when it is not offered, or beyond a
