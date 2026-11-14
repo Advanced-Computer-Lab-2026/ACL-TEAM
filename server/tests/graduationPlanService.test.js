@@ -1,4 +1,10 @@
-const { buildGraduationPlan, futureTerms, GraduationPlanError } = require('../src/services/graduationPlanService');
+const {
+  buildGraduationPlan,
+  buildPlanWithUnassignedFailedCourse,
+  futureTerms,
+  GraduationPlanError,
+  reassignGraduationPlan,
+} = require('../src/services/graduationPlanService');
 
 const currentTerm = {
   name: 'Winter',
@@ -70,6 +76,111 @@ describe('graduation plan service', () => {
     expect(plan.exitExamSubstitution.courseCode).toBe('CSEN 201');
   });
 
+  it('keeps a sole unplaceable failed course unassigned for an exit-exam request', () => {
+    const failed = course('CSEN 201', 4, []);
+    const plan = buildPlanWithUnassignedFailedCourse({
+      remainingCourses: [failed],
+      failedCourses: [{ code: failed.code, name: failed.name }],
+      catalogCourses: [failed],
+      completedCodes: [],
+      currentCodes: [],
+      terms: futureTerms([currentTerm], new Date('2026-11-12T00:00:00.000Z'), 3),
+      baseCreditHourLimit: 21,
+    });
+
+    expect(plan.remainingCourseCount).toBe(1);
+    expect(plan.terms.map(({ name }) => name)).toEqual(['Spring', 'Summer', 'Winter']);
+    expect(plan.unassignedCourses).toEqual([{
+      code: 'CSEN 201',
+      name: 'CSEN 201 course',
+      reason: 'No offering season is configured for CSEN 201.',
+      creditHours: 4,
+      prerequisites: [],
+      offeringSeasons: [],
+    }]);
+  });
+
+  it('allows an unassigned course to be scheduled into a valid term after a request is rejected', () => {
+    const failed = course('CSEN 201', 4, ['Summer']);
+    const plan = {
+      terms: [
+        {
+          name: 'Spring',
+          academicYear: '2026/2027',
+          creditHourLimit: 6,
+          creditHours: 0,
+          courses: [],
+        },
+        {
+          name: 'Summer',
+          academicYear: '2026/2027',
+          creditHourLimit: 6,
+          creditHours: 0,
+          courses: [],
+        },
+        {
+          name: 'Winter',
+          academicYear: '2027/2028',
+          creditHourLimit: 6,
+          creditHours: 0,
+          courses: [],
+        },
+      ],
+      unassignedCourses: [{
+        code: failed.code,
+        name: failed.name,
+        reason: 'No room remained in the original terms.',
+        creditHours: failed.creditHours,
+        prerequisites: failed.prerequisites,
+        offeringSeasons: failed.offeringSeason,
+      }],
+    };
+
+    const revised = reassignGraduationPlan({
+      plan,
+      catalogCourses: [failed],
+      assignments: [{ courseCode: 'CSEN 201', termKey: '2026/2027:Summer' }],
+    });
+
+    expect(revised.unassignedCourses).toEqual([]);
+    expect(revised.terms.find((term) => term.name === 'Summer').courses).toEqual([
+      expect.objectContaining({ code: 'CSEN 201', creditHours: 4 }),
+    ]);
+    expect(revised.remainingCourseCount).toBe(1);
+    expect(revised.totalCreditHours).toBe(4);
+  });
+
+  it('keeps an approved exit-exam substitution unassigned while editing other course terms', () => {
+    const planned = course('CSEN 101', 4, ['Spring']);
+    const plan = {
+      terms: [{
+        name: 'Spring',
+        academicYear: '2027/2028',
+        creditHourLimit: 6,
+        creditHours: 4,
+        courses: [planned],
+      }],
+      unassignedCourses: [{
+        code: 'CSEN 201',
+        name: 'Advanced',
+        reason: 'Approved exit exam.',
+        creditHours: 3,
+      }],
+      exitExamSubstitution: { courseCode: 'CSEN 201', decision: 'Approved' },
+      remainingCourseCount: 2,
+    };
+
+    const revised = reassignGraduationPlan({
+      plan,
+      catalogCourses: [planned],
+      assignments: [{ courseCode: 'CSEN 101', termKey: '2027/2028:Spring' }],
+    });
+
+    expect(revised.unassignedCourses).toEqual(plan.unassignedCourses);
+    expect(revised.remainingCourseCount).toBe(2);
+    expect(revised.exitExamSubstitution).toEqual(plan.exitExamSubstitution);
+  });
+
   it('reports unmet prerequisites instead of saving an incomplete plan', () => {
     const dependent = course('CSEN 201', 4, ['Spring'], ['CSEN 101']);
     expect(() => buildGraduationPlan({
@@ -88,6 +199,153 @@ describe('graduation plan service', () => {
       terms: futureTerms([currentTerm], new Date('2026-11-12T00:00:00.000Z'), 3),
       baseCreditHourLimit: 12,
     })).toThrow('exceeds the student\'s approved term credit-hour limit');
+  });
+
+  it('moves planned courses only after their prerequisites and recalculates term hours', () => {
+    const plan = {
+      terms: [
+        {
+          name: 'Spring',
+          academicYear: '2026/2027',
+          creditHourLimit: 6,
+          creditHours: 4,
+          courses: [{
+            code: 'CSEN 101',
+            name: 'CSEN 101 course',
+            creditHours: 4,
+            prerequisites: [],
+            conditionalPrerequisites: [],
+            offeringSeasons: ['Spring'],
+          }],
+        },
+        {
+          name: 'Winter',
+          academicYear: '2027/2028',
+          creditHourLimit: 6,
+          creditHours: 4,
+          courses: [{
+            code: 'CSEN 201',
+            name: 'CSEN 201 course',
+            creditHours: 4,
+            prerequisites: ['CSEN 101'],
+            conditionalPrerequisites: [],
+            offeringSeasons: ['Winter'],
+          }],
+        },
+        {
+          name: 'Winter',
+          academicYear: '2028/2029',
+          creditHourLimit: 6,
+          creditHours: 0,
+          courses: [],
+        },
+      ],
+      totalCreditHours: 8,
+      remainingCourseCount: 2,
+    };
+    const catalogCourses = [
+      course('CSEN 101', 4, ['Spring']),
+      course('CSEN 201', 4, ['Winter'], ['CSEN 101']),
+    ];
+
+    const revised = reassignGraduationPlan({
+      plan,
+      catalogCourses,
+      assignments: [
+        { courseCode: 'CSEN 101', termKey: '2026/2027:Spring' },
+        { courseCode: 'CSEN 201', termKey: '2028/2029:Winter' },
+      ],
+    });
+
+    expect(revised.terms.map((term) => term.courses.map((item) => item.code))).toEqual([
+      ['CSEN 101'],
+      [],
+      ['CSEN 201'],
+    ]);
+  });
+
+  it('rejects placing a prerequisite in the same or later term than its dependent course', () => {
+    const plan = {
+      terms: [
+        {
+          name: 'Spring',
+          academicYear: '2026/2027',
+          creditHourLimit: 6,
+          creditHours: 4,
+          courses: [{
+            code: 'CSEN 101',
+            name: 'CSEN 101 course',
+            creditHours: 4,
+            prerequisites: [],
+            offeringSeasons: ['Spring'],
+          }],
+        },
+        {
+          name: 'Winter',
+          academicYear: '2027/2028',
+          creditHourLimit: 6,
+          creditHours: 4,
+          courses: [{
+            code: 'CSEN 201',
+            name: 'CSEN 201 course',
+            creditHours: 4,
+            prerequisites: ['CSEN 101'],
+            offeringSeasons: ['Winter'],
+          }],
+        },
+      ],
+    };
+
+    expect(() => reassignGraduationPlan({
+      plan,
+      catalogCourses: [
+        course('CSEN 101', 4, ['Spring', 'Winter']),
+        course('CSEN 201', 4, ['Spring', 'Winter'], ['CSEN 101']),
+      ],
+      assignments: [
+        { courseCode: 'CSEN 101', termKey: '2027/2028:Winter' },
+        { courseCode: 'CSEN 201', termKey: '2026/2027:Spring' },
+      ],
+    })).toThrow('CSEN 201 must be scheduled after its prerequisite CSEN 101.');
+  });
+
+  it('rejects manual assignments that exceed term credit limits or violate course offerings', () => {
+    const plan = {
+      terms: [
+        {
+          name: 'Spring',
+          academicYear: '2026/2027',
+          creditHourLimit: 6,
+          creditHours: 4,
+          courses: [
+            { code: 'CSEN 101', name: 'Intro', creditHours: 4, prerequisites: [], offeringSeasons: ['Spring'] },
+            { code: 'CSEN 102', name: 'Basics', creditHours: 4, prerequisites: [], offeringSeasons: ['Spring'] },
+          ],
+        },
+      ],
+    };
+    const catalogCourses = [
+      course('CSEN 101', 4, ['Spring']),
+      course('CSEN 102', 4, ['Spring']),
+    ];
+
+    expect(() => reassignGraduationPlan({
+      plan,
+      catalogCourses,
+      assignments: [
+        { courseCode: 'CSEN 101', termKey: '2026/2027:Spring' },
+        { courseCode: 'CSEN 102', termKey: '2026/2027:Spring' },
+      ],
+    })).toThrow('Spring 2026/2027 exceeds its 6-credit limit.');
+
+    expect(() => reassignGraduationPlan({
+      plan: { ...plan, terms: plan.terms.map((term) => ({ ...term, creditHourLimit: 10 })) },
+      catalogCourses: [course('CSEN 101', 4, ['Winter']), catalogCourses[1]],
+      assignments: [
+        { courseCode: 'CSEN 101', termKey: '2026/2027:Spring' },
+        { courseCode: 'CSEN 102', termKey: '2026/2027:Spring' },
+      ],
+    })).toThrow('CSEN 101 is not offered in Spring.');
   });
 
   it('plans the assigned students’ audited remaining CS courses without exceeding probation limits', () => {
