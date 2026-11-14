@@ -5,6 +5,8 @@ import Home from './pages/Home';
 import MyAdvisor from './pages/MyAdvisor';
 import SchedulePreferences from './pages/SchedulePreferences';
 import Wallet from './pages/Wallet';
+import ExtraHours from './pages/ExtraHours';
+import ExtraHoursRequest from './pages/ExtraHoursRequest';
 import Schedule from '../shared/pages/Schedule';
 import SlotChanges from '../shared/pages/SlotChanges';
 import RegisteredCourses from '../shared/pages/RegisteredCourses';
@@ -26,6 +28,8 @@ export default function AdvisingStudentRoutes() {
         <Route path="preferences" element={<SchedulePreferences />} />
         <Route path="advisor" element={<MyAdvisor />} />
         <Route path="wallet" element={<Wallet />} />
+        <Route path="extra-hours" element={<ExtraHours />} />
+        <Route path="extra-hours/:id" element={<ExtraHoursRequest />} />
         <Route path="notifications" element={<Notifications />} />
         <Route path="profile" element={<Profile />} />
         <Route path="*" element={<Navigate to="/advising-student" replace />} />
