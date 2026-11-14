@@ -37,9 +37,9 @@ Every check is saved on the request in `eligibility` (`notes` holds the readable
 
 - `items[].creditHours` is the number of that course's hours requested as extra hours, not the course's full credit hours.
 - New requests start with `decision.status: 'Pending'`, `settlement.status: null` and `hoursActive: false`. The first history entry is `Submitted` with the Advisor's optional note.
-- Req 87 (approve or reject): rerun `checkEligibility` from `server/src/utils/extraHoursRules.js` at approval time, since the draft may have changed.
+- Reqs 86, 87, 95 and 97 are done; see `docs/requirements-86-87-95-97.md`.
 - Reqs 91–92 (activation): when the hours become active, also add `requestedHours` to the draft's `approvedExtraHours`; the draft validator reads that field.
-- Not part of this change: notifying the Coordinator of a new request (req 120), showing pending requests on the pending-work dashboard (req 122), and filters on the Coordinator list (req 86).
+- Not part of this change: notifying the Coordinator of a new request (req 120) and showing pending requests on the pending-work dashboard (req 122).
 
 ## Tests
 
