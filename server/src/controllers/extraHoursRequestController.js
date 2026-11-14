@@ -4,7 +4,9 @@ const Term = require('../models/Term');
 const AdvisingScheduleDraft = require('../models/AdvisingScheduleDraft');
 const ExtraHoursRequest = require('../models/ExtraHoursRequest');
 const ROLES = require('../constants/roles');
-const { PRICE_PER_HOUR, MAX_TOTAL_HOURS, MAX_EXTRA_NOT_GRADUATING } = require('../constants/extraHours');
+const {
+  PRICE_PER_HOUR, MAX_TOTAL_HOURS, MAX_EXTRA_NOT_GRADUATING, DECISIONS, SETTLEMENT_OPTIONS, SETTLEMENT_STATUSES,
+} = require('../constants/extraHours');
 const { buildContext } = require('./draftScheduleController');
 const { loadHistory } = require('./historyController');
 const { buildGraduationPlan, futureTerms, GraduationPlanError } = require('../services/graduationPlanService');
@@ -18,6 +20,7 @@ const {
 // The request is made for the term of the student's draft schedule.
 // Req 84 - Coordinator: view all extra-hours requests and their details.
 // Req 85 - Coordinator: search extra-hours requests by student ID.
+// Req 86 - Coordinator: filter them by requesting Advisor, decision, settlement option and status.
 
 const OPEN_DRAFT = ['Draft', 'Reopened', 'Pending Approval'];
 const STUDENT_FIELDS = 'studentId fullName email role advisor faculty major currentSemester gpa academicStanding';
@@ -249,24 +252,43 @@ exports.create = async (req, res) => {
 const OBJECT_ID = /^[a-f\d]{24}$/i;
 const escapeRegExp = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-// GET /api/extra-hours-requests?search=&student=
+// GET /api/extra-hours-requests?search=&student=&advisor=&decision=&settlementOption=&settlementStatus=
 // Req 84 - every request with its details, newest first. Advisors see only their own requests.
 // Req 85 - search by student ID: part of an ID also matches ("12345" finds 61-12345), and
 // several IDs can be separated by commas. `student` (database id) narrows to one student.
+// Req 86 - filters by requesting Advisor, Coordinator decision, settlement option and settlement
+// status; they combine with each other and with the search.
 exports.list = async (req, res) => {
   try {
-    const search = String(req.query.search || '').trim();
-    const studentId = String(req.query.student || '').trim();
-    if (search && !/^[\d\s,-]+$/.test(search)) {
+    const text = (name) => String(req.query[name] || '').trim();
+    const search = text('search');
+    const studentId = text('student');
+    const advisor = text('advisor');
+    const decision = text('decision');
+    const settlementOption = text('settlementOption');
+    const settlementStatus = text('settlementStatus');
+
+    const errors = {};
+    if (search && !/^[\d\s,-]+$/.test(search)) errors.search = 'Use the digits and hyphen of a student ID, for example 61-12345';
+    if (advisor && !OBJECT_ID.test(advisor)) errors.advisor = 'Unknown Advisor';
+    if (decision && !DECISIONS.includes(decision)) errors.decision = 'Unknown decision';
+    if (settlementOption && !SETTLEMENT_OPTIONS.includes(settlementOption)) errors.settlementOption = 'Unknown settlement option';
+    if (settlementStatus && !SETTLEMENT_STATUSES.includes(settlementStatus)) errors.settlementStatus = 'Unknown settlement status';
+    if (Object.keys(errors).length) {
+      const onlySearch = Object.keys(errors).length === 1 && errors.search;
       return res.status(400).json({
-        message: 'Search by student ID, for example 61-12345',
-        errors: { search: 'Use the digits and hyphen of a student ID, for example 61-12345' },
+        message: onlySearch ? 'Search by student ID, for example 61-12345' : 'Please fix the highlighted filters',
+        errors,
       });
     }
     if (studentId && !OBJECT_ID.test(studentId)) return res.status(400).json({ message: 'Unknown student' });
 
     const filter = {};
     if (req.user.role === ROLES.ADVISOR) filter.advisor = req.user._id;
+    else if (advisor) filter.advisor = advisor;
+    if (decision) filter['decision.status'] = decision;
+    if (settlementOption) filter['settlement.option'] = settlementOption;
+    if (settlementStatus) filter['settlement.status'] = settlementStatus;
     const conditions = [];
     if (studentId) conditions.push({ student: studentId });
     const terms = search.split(',').map((term) => term.trim()).filter(Boolean).slice(0, 10);
@@ -283,7 +305,15 @@ exports.list = async (req, res) => {
       .sort({ createdAt: -1 })
       .limit(500)
       .lean();
-    return res.json({ requests: requests.map(toRow), total: requests.length });
+
+    // Filter choices (req 86). The Advisor list holds only Advisors who have made a request.
+    const filterOptions = { decisions: DECISIONS, settlementOptions: SETTLEMENT_OPTIONS, settlementStatuses: SETTLEMENT_STATUSES };
+    if (req.user.role === ROLES.COORDINATOR) {
+      const advisorIds = await ExtraHoursRequest.distinct('advisor');
+      const advisors = await User.find({ _id: { $in: advisorIds } }).select('fullName').sort({ fullName: 1 }).lean();
+      filterOptions.advisors = advisors.map((a) => ({ _id: a._id, fullName: a.fullName }));
+    }
+    return res.json({ requests: requests.map(toRow), total: requests.length, filterOptions });
   } catch (err) {
     return fail(res, err, 'Could not load extra-hours requests');
   }

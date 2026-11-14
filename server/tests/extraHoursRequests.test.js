@@ -307,7 +307,11 @@ describe('GET /api/extra-hours-requests (reqs 84, 85)', () => {
       queryChain = chain([stored(), stored({ _id: '64c000000000000000000002', code: 'EHR-DEF456', decision: { status: 'Approved', note: 'OK', by: users[COORD_ID], at: new Date('2026-11-11') }, settlement: { option: 'Pay now', status: 'Paid' }, hoursActive: true })]);
       return queryChain;
     });
-    User.find.mockReturnValue(chain([{ _id: STUDENT_ID }]));
+    jest.spyOn(ExtraHoursRequest, 'distinct').mockResolvedValue([ADVISOR_ID, OTHER_ADVISOR_ID]);
+    // Student-ID search looks up students; the filter choices look up Advisors
+    User.find.mockImplementation((query) => (query.studentId
+      ? chain([{ _id: STUDENT_ID }])
+      : chain([{ _id: ADVISOR_ID, fullName: 'Dr. Advisor' }, { _id: OTHER_ADVISOR_ID, fullName: 'Other Advisor' }])));
   });
   const list = (query = '', as = COORD_ID) => request(app).get(`/api/extra-hours-requests${query}`).set('Authorization', tokenFor(as));
 
@@ -355,6 +359,53 @@ describe('GET /api/extra-hours-requests (reqs 84, 85)', () => {
     expect(res.statusCode).toBe(400);
     expect(res.body.errors.search).toMatch(/digits and hyphen of a student ID/);
     expect(ExtraHoursRequest.find).not.toHaveBeenCalled();
+  });
+
+  it('filters by requesting Advisor, decision, settlement option and settlement status (req 86)', async () => {
+    const res = await list(`?advisor=${ADVISOR_ID}&decision=Approved&settlementOption=${encodeURIComponent('Pay now')}&settlementStatus=Paid`);
+    expect(res.statusCode).toBe(200);
+    expect(lastFilter).toEqual({
+      advisor: ADVISOR_ID, 'decision.status': 'Approved', 'settlement.option': 'Pay now', 'settlement.status': 'Paid',
+    });
+  });
+
+  it('combines the filters with the student-ID search', async () => {
+    await list(`?search=61-12345&decision=Pending&settlementStatus=${encodeURIComponent('Awaiting Payment Choice')}`);
+    expect(lastFilter).toEqual({
+      'decision.status': 'Pending',
+      'settlement.status': 'Awaiting Payment Choice',
+      $and: [{ student: { $in: [STUDENT_ID] } }],
+    });
+  });
+
+  it('gives the filter choices, listing only Advisors who made requests', async () => {
+    const res = await list();
+    expect(User.find).toHaveBeenCalledWith({ _id: { $in: [ADVISOR_ID, OTHER_ADVISOR_ID] } });
+    expect(res.body.filterOptions).toEqual({
+      advisors: [{ _id: ADVISOR_ID, fullName: 'Dr. Advisor' }, { _id: OTHER_ADVISOR_ID, fullName: 'Other Advisor' }],
+      decisions: ['Pending', 'Approved', 'Rejected', 'Withdrawn'],
+      settlementOptions: ['Pay now', 'Next installment'],
+      settlementStatuses: ['Awaiting Payment Choice', 'Paid', 'Deferred to Next Installment', 'Failed', 'Cancelled', 'Refunded'],
+    });
+  });
+
+  it('rejects unknown filter values with a message for each filter', async () => {
+    const res = await list('?advisor=someone&decision=Maybe&settlementOption=Cash&settlementStatus=Lost');
+    expect(res.statusCode).toBe(400);
+    expect(res.body.message).toBe('Please fix the highlighted filters');
+    expect(res.body.errors).toEqual({
+      advisor: 'Unknown Advisor',
+      decision: 'Unknown decision',
+      settlementOption: 'Unknown settlement option',
+      settlementStatus: 'Unknown settlement status',
+    });
+    expect(ExtraHoursRequest.find).not.toHaveBeenCalled();
+  });
+
+  it('keeps Advisors to their own requests even with an Advisor filter', async () => {
+    const res = await list(`?advisor=${OTHER_ADVISOR_ID}&decision=Rejected`, ADVISOR_ID);
+    expect(lastFilter).toEqual({ advisor: ADVISOR_ID, 'decision.status': 'Rejected' });
+    expect(res.body.filterOptions.advisors).toBeUndefined();
   });
 
   it('shows Advisors only the requests they made, optionally for one student', async () => {

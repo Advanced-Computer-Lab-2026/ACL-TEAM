@@ -8,7 +8,8 @@ router.get('/ping', c.ping);
 // Req 83 - the Advisor loads the request form for one of their students, then submits it
 router.get('/options/:studentId', protect, authorize(ROLES.ADVISOR), c.options);
 router.post('/', protect, authorize(ROLES.ADVISOR), c.create);
-// Reqs 84, 85 - the Coordinator lists every request (searchable by student ID) and opens one.
+// Reqs 84-86 - the Coordinator lists every request (searchable by student ID, filterable by
+// Advisor, decision, settlement option and status) and opens one.
 // Advisors see only the requests they made.
 router.get('/', protect, authorize(ROLES.COORDINATOR, ROLES.ADVISOR), c.list);
 router.get('/:id', protect, authorize(ROLES.COORDINATOR, ROLES.ADVISOR), c.get);
