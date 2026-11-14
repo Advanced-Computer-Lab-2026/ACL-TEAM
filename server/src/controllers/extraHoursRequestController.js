@@ -16,6 +16,8 @@ const {
 // Req 83 - Member 4 (Advisor): request extra credit hours for an advising student and
 // choose the courses and the hours for each. The rules are in utils/extraHoursRules.js.
 // The request is made for the term of the student's draft schedule.
+// Req 84 - Coordinator: view all extra-hours requests and their details.
+// Req 85 - Coordinator: search extra-hours requests by student ID.
 
 const OPEN_DRAFT = ['Draft', 'Reopened', 'Pending Approval'];
 const STUDENT_FIELDS = 'studentId fullName email role advisor faculty major currentSemester gpa academicStanding';
@@ -241,6 +243,64 @@ exports.create = async (req, res) => {
     });
   } catch (err) {
     return fail(res, err, 'Could not submit the extra-hours request');
+  }
+};
+
+const OBJECT_ID = /^[a-f\d]{24}$/i;
+const escapeRegExp = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+// GET /api/extra-hours-requests?search=&student=
+// Req 84 - every request with its details, newest first. Advisors see only their own requests.
+// Req 85 - search by student ID: part of an ID also matches ("12345" finds 61-12345), and
+// several IDs can be separated by commas. `student` (database id) narrows to one student.
+exports.list = async (req, res) => {
+  try {
+    const search = String(req.query.search || '').trim();
+    const studentId = String(req.query.student || '').trim();
+    if (search && !/^[\d\s,-]+$/.test(search)) {
+      return res.status(400).json({
+        message: 'Search by student ID, for example 61-12345',
+        errors: { search: 'Use the digits and hyphen of a student ID, for example 61-12345' },
+      });
+    }
+    if (studentId && !OBJECT_ID.test(studentId)) return res.status(400).json({ message: 'Unknown student' });
+
+    const filter = {};
+    if (req.user.role === ROLES.ADVISOR) filter.advisor = req.user._id;
+    const conditions = [];
+    if (studentId) conditions.push({ student: studentId });
+    const terms = search.split(',').map((term) => term.trim()).filter(Boolean).slice(0, 10);
+    if (terms.length) {
+      const students = await User.find({
+        role: ROLES.ADVISING_STUDENT,
+        studentId: { $in: terms.map((term) => new RegExp(escapeRegExp(term))) },
+      }).select('_id').lean();
+      conditions.push({ student: { $in: students.map((s) => s._id) } });
+    }
+    if (conditions.length) filter.$and = conditions;
+
+    const requests = await withPeople(ExtraHoursRequest.find(filter))
+      .sort({ createdAt: -1 })
+      .limit(500)
+      .lean();
+    return res.json({ requests: requests.map(toRow), total: requests.length });
+  } catch (err) {
+    return fail(res, err, 'Could not load extra-hours requests');
+  }
+};
+
+// GET /api/extra-hours-requests/:id - one request with all its details (req 84)
+exports.get = async (req, res) => {
+  try {
+    const id = String(req.params.id || '');
+    const found = OBJECT_ID.test(id) ? await withPeople(ExtraHoursRequest.findById(id)).lean() : null;
+    const ownerId = found?.advisor?._id || found?.advisor;
+    if (!found || (req.user.role === ROLES.ADVISOR && String(ownerId) !== String(req.user._id))) {
+      return res.status(404).json({ message: 'Extra-hours request not found' });
+    }
+    return res.json({ request: toRow(found) });
+  } catch (err) {
+    return fail(res, err, 'Could not load the extra-hours request');
   }
 };
 

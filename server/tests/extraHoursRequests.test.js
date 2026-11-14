@@ -276,3 +276,116 @@ describe('GET /api/extra-hours-requests/options/:studentId (req 83)', () => {
     expect((await load(OTHER_ADVISOR_ID)).statusCode).toBe(404);
   });
 });
+
+// Reqs 84, 85 - the Coordinator views every request with its details and searches by student ID.
+describe('GET /api/extra-hours-requests (reqs 84, 85)', () => {
+  const stored = (over = {}) => ({
+    _id: '64c000000000000000000001',
+    code: 'EHR-ABC123',
+    student,
+    advisor: users[ADVISOR_ID],
+    term,
+    items: [
+      { code: 'CSEN 501', name: 'Data Base I', creditHours: 2, repeated: true, pricePerHour: 1000, subtotal: 2000 },
+      { code: 'CSEN 702', name: 'Microprocessors', creditHours: 1, repeated: false, pricePerHour: 800, subtotal: 800 },
+    ],
+    requestedHours: 3,
+    totalCost: 2800,
+    eligibility: { onProbation: false, graduatingWithinYear: false, standardAllowance: 30, currentHours: 28, maxAllowedHours: 33, passed: true, notes: ['Not on probation.'] },
+    decision: { status: 'Pending' },
+    settlement: { option: null, status: null },
+    history: [{ action: 'Submitted', by: users[ADVISOR_ID], note: 'Graduation', at: new Date('2026-11-10') }],
+    createdAt: new Date('2026-11-10T09:00:00Z'),
+    ...over,
+  });
+  let lastFilter;
+  let queryChain;
+  beforeEach(() => {
+    lastFilter = undefined;
+    ExtraHoursRequest.find.mockImplementation((filter) => {
+      lastFilter = filter;
+      queryChain = chain([stored(), stored({ _id: '64c000000000000000000002', code: 'EHR-DEF456', decision: { status: 'Approved', note: 'OK', by: users[COORD_ID], at: new Date('2026-11-11') }, settlement: { option: 'Pay now', status: 'Paid' }, hoursActive: true })]);
+      return queryChain;
+    });
+    User.find.mockReturnValue(chain([{ _id: STUDENT_ID }]));
+  });
+  const list = (query = '', as = COORD_ID) => request(app).get(`/api/extra-hours-requests${query}`).set('Authorization', tokenFor(as));
+
+  it('lists every request with student, Advisor, courses and hours, eligibility, itemized cost, decision, settlement and submission date', async () => {
+    const res = await list();
+    expect(res.statusCode).toBe(200);
+    expect(res.body.total).toBe(2);
+    expect(lastFilter).toEqual({});
+    expect(queryChain.sort).toHaveBeenCalledWith({ createdAt: -1 });
+    expect(res.body.requests[0]).toEqual({
+      _id: '64c000000000000000000001',
+      code: 'EHR-ABC123',
+      student: { _id: STUDENT_ID, fullName: 'Mariam Adel', studentId: '61-12345', email: 'mariam@student.guc.edu.eg', major: 'CS', currentSemester: 5 },
+      advisor: { _id: ADVISOR_ID, fullName: 'Dr. Advisor', email: 'advisor@guc.edu.eg' },
+      term: { _id: TERM_ID, name: 'Spring', academicYear: '2026/2027' },
+      items: [
+        { code: 'CSEN 501', name: 'Data Base I', creditHours: 2, repeated: true, pricePerHour: 1000, subtotal: 2000 },
+        { code: 'CSEN 702', name: 'Microprocessors', creditHours: 1, repeated: false, pricePerHour: 800, subtotal: 800 },
+      ],
+      requestedHours: 3,
+      totalCost: 2800,
+      eligibility: { onProbation: false, graduatingWithinYear: false, standardAllowance: 30, currentHours: 28, maxAllowedHours: 33, passed: true, notes: ['Not on probation.'] },
+      decision: { status: 'Pending', note: '', by: null, at: null },
+      settlement: { option: null, status: null },
+      hoursActive: false,
+      submittedAt: '2026-11-10T09:00:00.000Z',
+      history: [{ action: 'Submitted', by: { _id: ADVISOR_ID, fullName: 'Dr. Advisor', email: 'advisor@guc.edu.eg' }, note: 'Graduation', at: '2026-11-10T00:00:00.000Z' }],
+    });
+    expect(res.body.requests[1]).toMatchObject({
+      decision: { status: 'Approved', note: 'OK', by: { fullName: 'Coordinator' } },
+      settlement: { option: 'Pay now', status: 'Paid' },
+      hoursActive: true,
+    });
+  });
+
+  it('searches by student ID, including part of an ID and several comma-separated IDs (req 85)', async () => {
+    const res = await list(`?search=${encodeURIComponent('61-12345, 2003')}`);
+    expect(res.statusCode).toBe(200);
+    expect(User.find).toHaveBeenCalledWith({ role: ROLES.ADVISING_STUDENT, studentId: { $in: [/61-12345/, /2003/] } });
+    expect(lastFilter).toEqual({ $and: [{ student: { $in: [STUDENT_ID] } }] });
+  });
+
+  it('explains that the search is by student ID', async () => {
+    const res = await list('?search=Mariam');
+    expect(res.statusCode).toBe(400);
+    expect(res.body.errors.search).toMatch(/digits and hyphen of a student ID/);
+    expect(ExtraHoursRequest.find).not.toHaveBeenCalled();
+  });
+
+  it('shows Advisors only the requests they made, optionally for one student', async () => {
+    await list(`?student=${STUDENT_ID}`, ADVISOR_ID);
+    expect(lastFilter).toEqual({ advisor: ADVISOR_ID, $and: [{ student: STUDENT_ID }] });
+    expect((await list('?student=nope', ADVISOR_ID)).statusCode).toBe(400);
+  });
+
+  it('is not open to students', async () => {
+    users.S1 = { _id: 'S1', role: ROLES.ADVISING_STUDENT, isActive: true, tokenVersion: 0 };
+    expect((await list('', 'S1')).statusCode).toBe(403);
+    delete users.S1;
+  });
+
+  describe('GET /api/extra-hours-requests/:id (req 84)', () => {
+    const open = (id, as = COORD_ID) => request(app).get(`/api/extra-hours-requests/${id}`).set('Authorization', tokenFor(as));
+    beforeEach(() => {
+      jest.spyOn(ExtraHoursRequest, 'findById').mockImplementation((id) => chain(id === '64c000000000000000000001' ? stored() : null));
+    });
+
+    it('returns one request with all its details', async () => {
+      const res = await open('64c000000000000000000001');
+      expect(res.statusCode).toBe(200);
+      expect(res.body.request).toMatchObject({ code: 'EHR-ABC123', totalCost: 2800, eligibility: { passed: true }, history: [{ action: 'Submitted' }] });
+    });
+
+    it('answers 404 for unknown ids and for requests made by another Advisor', async () => {
+      expect((await open('64c000000000000000000009')).statusCode).toBe(404);
+      expect((await open('not-an-id')).statusCode).toBe(404);
+      expect((await open('64c000000000000000000001', OTHER_ADVISOR_ID)).statusCode).toBe(404);
+      expect((await open('64c000000000000000000001', ADVISOR_ID)).statusCode).toBe(200);
+    });
+  });
+});
