@@ -2,10 +2,14 @@ import { Link } from 'react-router-dom';
 import { PageHeader, Card, Alert, Table, Badge } from '../../../ui';
 import api from '../../../api';
 import useApiData from '../../../hooks/useApiData';
-import { DECISION_TONE, SETTLEMENT_TONE, egp, day, hoursText } from '../../shared/extraHoursFormat';
+import {
+  DECISION_TONE, SETTLEMENT_TONE, RECORD_TONE, egp, day, hoursText, settlementText,
+} from '../../shared/extraHoursFormat';
 
 // Req 95 - Advising Student: the extra-hours requests my Advisor made for me, with the
 // Coordinator's decision and the settlement status. Each request opens its full history.
+// Req 97 - my extra-hours payment and deferred-charge history, with each record's settlement
+// option and status.
 
 const requestColumns = [
   {
@@ -33,10 +37,30 @@ const requestColumns = [
   { key: 'submittedAt', header: 'Submitted', render: (r) => <span className="text-nowrap">{day(r.submittedAt)}</span> },
 ];
 
+// Req 97 - one row per payment attempt or deferred charge
+const recordColumns = [
+  { key: 'date', header: 'Date', render: (record) => <span className="text-nowrap">{day(record.relevantDate)}</span> },
+  {
+    key: 'request', header: 'Request',
+    render: (record) => <Link className="text-nowrap" to={`/advising-student/extra-hours/${record.request}`}>{record.requestCode}</Link>,
+  },
+  {
+    key: 'option', header: 'Settlement option',
+    render: (record) => <>{settlementText(record)}{record.installment && <><br /><span className="text-muted text-small">{record.installment}</span></>}</>,
+  },
+  { key: 'amount', header: 'Amount', render: (record) => <span className="text-nowrap">{egp(record.amount)}</span> },
+  { key: 'reference', header: 'Reference', render: (record) => <span className="text-small text-nowrap">{record.reference}</span> },
+  { key: 'status', header: 'Status', render: (record) => <Badge tone={RECORD_TONE[record.status] || 'neutral'}>{record.status}</Badge> },
+];
+
 export default function ExtraHours() {
   const requests = useApiData(
     () => api.get('/extra-hours-requests').then((res) => res.data.requests),
     'Could not load your extra-hours requests'
+  );
+  const records = useApiData(
+    () => api.get('/financial-records/mine').then((res) => res.data.records),
+    'Could not load your payment history'
   );
 
   return (
@@ -49,6 +73,16 @@ export default function ExtraHours() {
         {!requests.loading && !requests.error && (
           <Table columns={requestColumns} rows={requests.data}
                  empty="Your Advisor has not requested extra hours for you." />
+        )}
+      </Card>
+
+      <Card title="Payment and deferred-charge history">
+        <p className="text-muted mt-0">Every payment attempt and every amount added to an installment for your extra hours, newest first.</p>
+        {records.loading && <Alert>Loading your payment history…</Alert>}
+        {records.error && <Alert kind="error">{records.error}</Alert>}
+        {!records.loading && !records.error && (
+          <Table columns={recordColumns} rows={records.data}
+                 empty="You have no extra-hours payments or deferred charges yet." />
         )}
       </Card>
     </>
