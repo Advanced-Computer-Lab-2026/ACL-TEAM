@@ -2,19 +2,23 @@ const User = require('../models/User');
 const Draft = require('../models/AdvisingScheduleDraft');
 const SlotChange = require('../models/SlotChangeRequest');
 const Removal = require('../models/MandatoryCourseRemovalRequest');
+const ExitExamRequest = require('../models/ExitExamRequest');
 const Action = require('../models/WorkflowAction');
 const Registration = require('../models/CourseRegistration');
 const ROLES = require('../constants/roles');
 
 const REQUEST_TYPES = Object.freeze({ draft: 'Draft preparation', group_swap: 'Group swap',
   review: 'Student review', slot_change: 'Slot change', removal: 'Mandatory removal',
-  approval: 'Extra-hours approval', settlement: 'Payment / settlement', processing: 'Schedule processing' });
+  approval: 'Extra-hours approval', settlement: 'Payment / settlement', processing: 'Schedule processing',
+  exit_exam: 'Exit-exam request' });
 const id = (value) => String(value?._id || value || '');
 const when = (record) => new Date(record?.createdAt || record?.submittedAt || 0).getTime();
 
 // Pure derivation: deliberately never reads User.workflowStatus, blockingStep or
 // pendingRequestType, or a draft's free-text blockingStep.
-function deriveStudentWork(student, { draft, actions = [], slots = [], removals = [], registered = false } = {}) {
+function deriveStudentWork(student, {
+  draft, actions = [], slots = [], removals = [], exitExamRequests = [], registered = false,
+} = {}) {
   const advising = student.role === ROLES.ADVISING_STUDENT;
   const ordered = [...actions].sort((a, b) => when(b) - when(a) || id(b._id).localeCompare(id(a._id)));
   const cycleIndex = ordered.findIndex((event) => event.kind === 'draft');
@@ -52,6 +56,8 @@ function deriveStudentWork(student, { draft, actions = [], slots = [], removals 
       `${request.courseCode} · ${request.slotType} · Group ${request.toGroupNumber}`, id(request._id));
     for (const request of removals) add('removal', request.status, request.status === 'Pending',
       `${request.courseCode} · ${request.reasonType}`, id(request._id));
+    for (const request of exitExamRequests) add('exit_exam', request.status, request.status === 'Pending',
+      `${request.courseCode} · ${request.reason}`, id(request._id));
     const review = latest('review');
     const approval = latest('approval')?.state || draft?.bachelorProject?.approvalStatus;
     const settlement = cycleActions.find((event) => event.kind === 'settlement' && event.state !== 'Refunded')?.state
@@ -120,11 +126,17 @@ async function getPendingWork() {
     .populate('advisor', 'fullName email').sort({ fullName: 1, _id: 1 }).lean();
   const studentIds = students.map((student) => student._id);
   const filter = { student: { $in: studentIds } };
-  const [drafts, actions, slots, removals, registrations] = await Promise.all([
+  const [drafts, actions, slots, removals, exitExamRequests, registrations] = await Promise.all([
     Draft.find(filter).select('student status reviewRequiredAfterReopen bachelorProject settlementDecision updatedAt').lean(),
     Action.find(filter).select('student kind state groupName createdAt').sort({ createdAt: -1, _id: -1 }).lean(),
     SlotChange.find(filter).select('student status courseCode slotType toGroupNumber submittedAt').sort({ submittedAt: -1 }).lean(),
     Removal.find(filter).select('student status courseCode reasonType submittedAt').sort({ submittedAt: -1 }).lean(),
+    ExitExamRequest.find(filter)
+      .select('student advisor courseCode reason status responseNote submittedAt reviewedAt')
+      .populate('student', 'fullName studentId email')
+      .populate('advisor', 'fullName email')
+      .sort({ submittedAt: -1 })
+      .lean(),
     Registration.find({ ...filter, status: 'registered', academicResult: { $exists: false } }).select('student').lean(),
   ]);
   const group = (records) => {
@@ -134,10 +146,12 @@ async function getPendingWork() {
   };
   const byDraft = new Map(drafts.map((draft) => [id(draft.student), draft]));
   const byAction = group(actions); const bySlot = group(slots); const byRemoval = group(removals);
+  const byExitExamRequest = group(exitExamRequests);
   const registered = new Set(registrations.map((record) => id(record.student)));
   const rows = students.map((student) => deriveStudentWork(student, { draft: byDraft.get(id(student)),
-    actions: byAction.get(id(student)), slots: bySlot.get(id(student)), removals: byRemoval.get(id(student)), registered: registered.has(id(student)) }));
-  return { generatedAt: new Date(), students: rows, requestTypes: REQUEST_TYPES,
+    actions: byAction.get(id(student)), slots: bySlot.get(id(student)), removals: byRemoval.get(id(student)),
+    exitExamRequests: byExitExamRequest.get(id(student)), registered: registered.has(id(student)) }));
+  return { generatedAt: new Date(), students: rows, exitExamRequests, requestTypes: REQUEST_TYPES,
     summary: { students: rows.length, needsAction: rows.filter((row) => row.needsAction).length,
       pendingRequests: rows.reduce((sum, row) => sum + row.pendingCount, 0), completed: rows.filter((row) => row.complete && !row.needsAction).length } };
 }

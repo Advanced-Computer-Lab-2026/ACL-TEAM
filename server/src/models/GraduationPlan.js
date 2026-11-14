@@ -7,6 +7,7 @@ const plannedCourseSchema = new mongoose.Schema(
     creditHours: { type: Number, required: true, min: 0 },
     prerequisites: { type: [String], default: [] },
     conditionalPrerequisites: { type: [String], default: [] },
+    offeringSeasons: { type: [String], default: [] },
   },
   { _id: false }
 );
@@ -23,14 +24,28 @@ const plannedTermSchema = new mongoose.Schema(
   { _id: false }
 );
 
+const unassignedCourseSchema = new mongoose.Schema(
+  {
+    code: { type: String, required: true },
+    name: { type: String, required: true },
+    reason: { type: String, required: true },
+    creditHours: { type: Number, min: 0 },
+    prerequisites: { type: [String], default: [] },
+    offeringSeasons: { type: [String], default: [] },
+  },
+  { _id: false }
+);
+
 const graduationPlanSchema = new mongoose.Schema(
   {
     student: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, unique: true, index: true },
     advisor: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, index: true },
+    status: { type: String, enum: ['Draft', 'Submitted'], default: 'Draft' },
     terms: { type: [plannedTermSchema], default: [] },
+    unassignedCourses: { type: [unassignedCourseSchema], default: [] },
     exitExamSubstitution: {
       courseCode: { type: String, default: null },
-      decision: { type: String, enum: ['Passed', 'Failed', null], default: null },
+      decision: { type: String, enum: ['Approved', 'Passed', 'Failed', null], default: null },
     },
     assumptions: { type: [String], default: [] },
     totalCreditHours: { type: Number, required: true, min: 0 },
