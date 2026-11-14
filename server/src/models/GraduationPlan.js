@@ -36,13 +36,24 @@ const unassignedCourseSchema = new mongoose.Schema(
   { _id: false }
 );
 
+const coordinatorDecisionSchema = new mongoose.Schema(
+  {
+    decision: { type: String, enum: ['Accepted', 'Rejected', null], default: null },
+    responseNote: { type: String, trim: true, default: '' },
+    reviewedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+    reviewedAt: { type: Date, default: null },
+  },
+  { _id: false }
+);
+
 const graduationPlanSchema = new mongoose.Schema(
   {
     student: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, unique: true, index: true },
     advisor: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, index: true },
-    status: { type: String, enum: ['Draft', 'Submitted'], default: 'Draft' },
+    status: { type: String, enum: ['Draft', 'Submitted', 'Accepted'], default: 'Draft' },
     terms: { type: [plannedTermSchema], default: [] },
     unassignedCourses: { type: [unassignedCourseSchema], default: [] },
+    coordinatorDecision: { type: coordinatorDecisionSchema, default: () => ({}) },
     exitExamSubstitution: {
       courseCode: { type: String, default: null },
       decision: { type: String, enum: ['Approved', 'Passed', 'Failed', null], default: null },
@@ -51,6 +62,7 @@ const graduationPlanSchema = new mongoose.Schema(
     totalCreditHours: { type: Number, required: true, min: 0 },
     remainingCourseCount: { type: Number, required: true, min: 0 },
     generatedAt: { type: Date, default: Date.now },
+    submittedAt: { type: Date, default: null },
   },
   { timestamps: true }
 );

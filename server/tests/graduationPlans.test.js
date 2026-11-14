@@ -7,6 +7,7 @@ const ExitExamDecision = require('../src/models/ExitExamDecision');
 const ExitExamRequest = require('../src/models/ExitExamRequest');
 const Term = require('../src/models/Term');
 const { loadHistory } = require('../src/controllers/historyController');
+const { futureTerms } = require('../src/services/graduationPlanService');
 const app = require('../src/app');
 
 jest.mock('../src/models/Course', () => ({
@@ -33,6 +34,7 @@ jest.mock('../src/controllers/historyController', () => ({
   loadHistory: jest.fn(),
 }));
 jest.mock('../src/models/GraduationPlan', () => ({
+  find: jest.fn(),
   findOne: jest.fn(),
   findOneAndUpdate: jest.fn(),
   findOneAndDelete: jest.fn(),
@@ -185,7 +187,7 @@ describe('advisor graduation-plan permissions', () => {
     expect(response.status).toBe(404);
     expect(GraduationPlan.findOne).toHaveBeenCalledWith({
       student: STUDENT_ID,
-      status: 'Submitted',
+      status: { $in: ['Submitted', 'Accepted'] },
     });
   });
 
@@ -215,7 +217,7 @@ describe('advisor graduation-plan permissions', () => {
     expect(response.body.student.fullName).toBe('Ada Student');
     expect(GraduationPlan.findOne).toHaveBeenCalledWith({
       student: STUDENT_ID,
-      status: 'Submitted',
+      status: { $in: ['Submitted', 'Accepted'] },
     });
   });
 
@@ -288,6 +290,33 @@ describe('advisor graduation-plan permissions', () => {
 
     expect(rejected.status).toBe(409);
     expect(rejected.body.message).toBe('A submitted graduation plan cannot be updated.');
+  });
+
+  it('keeps an accepted graduation plan read-only and prevents deletion', async () => {
+    User.findOne.mockImplementation(() => query({
+      _id: STUDENT_ID,
+      advisor: ADVISOR_ID,
+      role: 'Advising Student',
+    }));
+    GraduationPlan.findOne.mockImplementation(() => query({
+      student: STUDENT_ID,
+      advisor: ADVISOR_ID,
+      status: 'Accepted',
+    }));
+
+    const updated = await request(app)
+      .put(`/api/graduation-plans/${STUDENT_ID}`)
+      .set('Authorization', authHeader())
+      .send({ status: 'Draft', terms: [] });
+    const deleted = await request(app)
+      .delete(`/api/graduation-plans/${STUDENT_ID}`)
+      .set('Authorization', authHeader());
+
+    expect(updated.status).toBe(409);
+    expect(updated.body.message).toBe('An accepted graduation plan cannot be updated.');
+    expect(deleted.status).toBe(409);
+    expect(deleted.body.message).toBe('An accepted graduation plan cannot be deleted.');
+    expect(GraduationPlan.findOneAndDelete).not.toHaveBeenCalled();
   });
 
   it('lets an Advisor assign a rejected exit-exam course to a valid planned term', async () => {
@@ -414,7 +443,7 @@ describe('advisor graduation-plan permissions', () => {
     expect(submitted.status).toBe(200);
     expect(submitted.body.message).toContain('awaiting the Coordinator');
     expect(GraduationPlan.findOneAndUpdate).toHaveBeenCalledWith(
-      expect.objectContaining({ status: { $ne: 'Submitted' } }),
+      expect.objectContaining({ status: { $nin: ['Submitted', 'Accepted'] } }),
       expect.objectContaining({ $set: expect.objectContaining({ status: 'Submitted' }) }),
       expect.any(Object)
     );
@@ -583,6 +612,123 @@ describe('advisor graduation-plan permissions', () => {
     expect(GraduationPlan.findOneAndUpdate).not.toHaveBeenCalled();
   });
 
+  it('lets the Coordinator accept a submitted plan within one year and stores the response note', async () => {
+    role = 'Coordinator';
+    const plan = {
+      student: STUDENT_ID,
+      advisor: ADVISOR_ID,
+      status: 'Submitted',
+      terms: futureTerms([], new Date(), 3).slice(0, 2).map((term) => ({
+        ...term,
+        creditHourLimit: 21,
+        creditHours: 3,
+        courses: [{ code: 'CSEN 101', name: 'Intro', creditHours: 3 }],
+      })),
+    };
+    GraduationPlan.findOne.mockImplementation(() => query(plan));
+    GraduationPlan.findOneAndUpdate.mockImplementation((_filter, update) => query({
+      ...plan,
+      ...update.$set,
+    }));
+
+    const response = await request(app)
+      .patch(`/api/graduation-plans/${STUDENT_ID}`)
+      .set('Authorization', authHeader())
+      .send({
+        graduationPlanDecision: {
+          status: 'Accepted',
+          responseNote: 'Requirements are achievable within one year.',
+        },
+      });
+
+    expect(response.status).toBe(200);
+    expect(response.body.plan).toMatchObject({
+      status: 'Accepted',
+      coordinatorDecision: {
+        decision: 'Accepted',
+        responseNote: 'Requirements are achievable within one year.',
+        reviewedBy: COORDINATOR_ID,
+      },
+    });
+    expect(GraduationPlan.findOneAndUpdate).toHaveBeenCalledWith(
+      { student: STUDENT_ID, status: 'Submitted' },
+      expect.objectContaining({
+        $set: expect.objectContaining({
+          status: 'Accepted',
+          coordinatorDecision: expect.objectContaining({ decision: 'Accepted' }),
+        }),
+      }),
+      expect.any(Object)
+    );
+  });
+
+  it('rejects acceptance when a submitted plan extends beyond one year', async () => {
+    role = 'Coordinator';
+    const plan = {
+      student: STUDENT_ID,
+      status: 'Submitted',
+      terms: futureTerms([], new Date(), 4).slice(0, 4).map((term) => ({
+        ...term,
+        courses: [{ code: 'CSEN 101' }],
+      })),
+    };
+    GraduationPlan.findOne.mockImplementation(() => query(plan));
+
+    const response = await request(app)
+      .patch(`/api/graduation-plans/${STUDENT_ID}`)
+      .set('Authorization', authHeader())
+      .send({
+        graduationPlanDecision: {
+          status: 'Accepted',
+          responseNote: 'Requirements are achievable within one year.',
+        },
+      });
+
+    expect(response.status).toBe(400);
+    expect(response.body.message).toContain('extends beyond the next year');
+    expect(GraduationPlan.findOneAndUpdate).not.toHaveBeenCalled();
+  });
+
+  it('returns a rejected plan to its private draft owner with the Coordinator note', async () => {
+    role = 'Coordinator';
+    const plan = { student: STUDENT_ID, advisor: ADVISOR_ID, status: 'Submitted', terms: [] };
+    GraduationPlan.findOne.mockImplementation(() => query(plan));
+    GraduationPlan.findOneAndUpdate.mockImplementation((_filter, update) => query({
+      ...plan,
+      ...update.$set,
+    }));
+
+    const rejected = await request(app)
+      .patch(`/api/graduation-plans/${STUDENT_ID}`)
+      .set('Authorization', authHeader())
+      .send({
+        graduationPlanDecision: {
+          status: 'Rejected',
+          responseNote: 'Please revise the completion schedule.',
+        },
+      });
+
+    expect(rejected.status).toBe(200);
+    expect(rejected.body.plan).toMatchObject({
+      status: 'Draft',
+      advisor: ADVISOR_ID,
+      coordinatorDecision: {
+        decision: 'Rejected',
+        responseNote: 'Please revise the completion schedule.',
+      },
+    });
+    expect(GraduationPlan.findOneAndUpdate).toHaveBeenCalledWith(
+      { student: STUDENT_ID, status: 'Submitted' },
+      expect.objectContaining({
+        $set: expect.objectContaining({
+          status: 'Draft',
+          coordinatorDecision: expect.objectContaining({ decision: 'Rejected' }),
+        }),
+      }),
+      expect.any(Object)
+    );
+  });
+
   it('rejects advisor edits that schedule a course before its prerequisite', async () => {
     User.findOne.mockImplementation(() => query({
       _id: STUDENT_ID,
@@ -650,7 +796,7 @@ describe('advisor graduation-plan permissions', () => {
     expect(GraduationPlan.findOneAndDelete).toHaveBeenCalledWith({
       student: STUDENT_ID,
       advisor: ADVISOR_ID,
-      status: { $ne: 'Submitted' },
+      status: { $nin: ['Submitted', 'Accepted'] },
     });
 
     GraduationPlan.findOne.mockImplementation(() => query({

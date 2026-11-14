@@ -13,6 +13,60 @@ async function login(page) {
 }
 test.beforeEach(async ({ request }) => { expect((await request.post(`${api}/__e2e/reset`)).ok()).toBeTruthy(); });
 
+test('submitted graduation plans can be searched by student ID, Advisor name, or GUC email', async ({ page }) => {
+  await page.route('**/api/pending-work', async (route) => {
+    const response = await route.fetch();
+    const data = await response.json();
+    data.graduationPlanRequests = [
+      {
+        _id: 'plan-ada',
+        student: { fullName: 'Ada Plan Student', studentId: '70-12345', email: 'ada.student@guc.edu.eg' },
+        advisor: { fullName: 'Alex Advisor', email: 'alex.advisor@guc.edu.eg' },
+        status: 'Submitted',
+        terms: [],
+        totalCreditHours: 0,
+        remainingCourseCount: 0,
+      },
+      {
+        _id: 'plan-basma',
+        student: { fullName: 'Basma Plan Student', studentId: '70-67890', email: 'basma.student@guc.edu.eg' },
+        advisor: { fullName: 'Samira Advisor', email: 'samira.advisor@guc.edu.eg' },
+        status: 'Submitted',
+        terms: [],
+        totalCreditHours: 0,
+        remainingCourseCount: 0,
+      },
+    ];
+    await route.fulfill({ response, json: data });
+  });
+  await login(page);
+
+  const card = page.getByRole('heading', { name: 'Graduation plan requests (2)' }).locator('..');
+  const plans = card.locator('h3');
+  const search = page.getByLabel('Search submitted plans');
+  await expect(plans).toHaveCount(2);
+
+  await search.fill('70-12345');
+  await expect(plans).toHaveCount(1);
+  await expect(plans.first()).toContainText('Ada Plan Student');
+
+  await search.fill('ada.student@guc.edu.eg');
+  await expect(plans).toHaveCount(1);
+  await expect(plans.first()).toContainText('Ada Plan Student');
+
+  await search.fill('Samira Advisor');
+  await expect(plans).toHaveCount(1);
+  await expect(plans.first()).toContainText('Basma Plan Student');
+
+  await search.fill('alex.advisor@guc.edu.eg');
+  await expect(plans).toHaveCount(1);
+  await expect(plans.first()).toContainText('Ada Plan Student');
+
+  await search.fill('not-found');
+  await expect(plans).toHaveCount(0);
+  await expect(card.getByText('No submitted graduation plans match this search.')).toBeVisible();
+});
+
 async function workflowSnapshot(page) {
   return page.evaluate(async () => {
     const response = await fetch('/api/pending-work', { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } });

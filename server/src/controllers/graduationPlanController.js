@@ -20,6 +20,7 @@ const { notifyGraduationOrExitExamDecision } = require('../services/notification
 
 const STUDENT_ROLES = [ROLES.ADVISING_STUDENT];
 const STUDENT_FIELDS = '_id studentId fullName email role faculty major gpa academicStanding currentSemester advisor';
+const LOCKED_PLAN_STATUSES = ['Submitted', 'Accepted'];
 
 async function assignedStudents(advisorId) {
   return User.find({ advisor: advisorId, role: { $in: STUDENT_ROLES } })
@@ -143,7 +144,7 @@ exports.getOne = async (req, res) => {
       }
       planQuery.advisor = req.user._id;
     } else {
-      planQuery.status = 'Submitted';
+      planQuery.status = { $in: ['Submitted', 'Accepted'] };
     }
 
     const plan = await GraduationPlan.findOne(planQuery).lean();
@@ -170,8 +171,8 @@ async function generateForStudent(student, advisorId, calendarTerms, now) {
   if (existingPlan && String(existingPlan.advisor) !== String(advisorId)) {
     throw new GraduationPlanError('A graduation plan already exists but is not available to this advisor.');
   }
-  if (existingPlan?.status === 'Submitted') {
-    throw new GraduationPlanError('This graduation plan has been submitted and cannot be regenerated.');
+  if (LOCKED_PLAN_STATUSES.includes(existingPlan?.status)) {
+    throw new GraduationPlanError(`This graduation plan has been ${existingPlan.status.toLowerCase()} and cannot be regenerated.`);
   }
 
   const [history, courses, draft, approvedExamRequest, exitExamDecision] = await Promise.all([
@@ -244,12 +245,13 @@ async function generateForStudent(student, advisorId, calendarTerms, now) {
   }
   try {
     const savedPlan = await GraduationPlan.findOneAndUpdate(
-      { student: student._id, advisor: advisorId, status: { $ne: 'Submitted' } },
+      { student: student._id, advisor: advisorId, status: { $nin: LOCKED_PLAN_STATUSES } },
       {
         $set: {
           advisor: advisorId,
           status: 'Draft',
           ...planData,
+          coordinatorDecision: { decision: null, responseNote: '', reviewedBy: null, reviewedAt: null },
           generatedAt: now,
         },
       },
@@ -430,9 +432,73 @@ async function decideExitExamRequest(req, res) {
   return res.json({ message: `Exit-exam request ${status.toLowerCase()}.`, request });
 }
 
+function graduationPlanFitsOneYear(plan, calendarTerms, now = new Date()) {
+  const allowedTerms = new Set(futureTerms(calendarTerms, now, 3).map(graduationTermKey));
+  return (plan.terms || []).every((term) =>
+    !term.courses?.length || allowedTerms.has(graduationTermKey(term))
+  );
+}
+
+async function decideGraduationPlan(req, res) {
+  if (!mongoose.Types.ObjectId.isValid(req.params.studentId)) {
+    return res.status(404).json({ message: 'Graduation plan not found' });
+  }
+  const decision = req.body?.graduationPlanDecision || {};
+  const status = String(decision.status || '').trim();
+  const responseNote = String(decision.responseNote || '').trim();
+  if (!['Accepted', 'Rejected'].includes(status)
+    || responseNote.length < 3 || responseNote.length > 1000) {
+    return res.status(400).json({
+      message: 'Choose Accept or Reject and provide a response note (3–1000 characters).',
+    });
+  }
+
+  const plan = await GraduationPlan.findOne({
+    student: req.params.studentId,
+    status: 'Submitted',
+  }).lean();
+  if (!plan) {
+    return res.status(409).json({ message: 'This submitted graduation plan was not found or was already decided.' });
+  }
+  if (status === 'Accepted') {
+    const calendarTerms = await Term.find().select('name academicYear termStart termEnd').lean();
+    if (!graduationPlanFitsOneYear(plan, calendarTerms)) {
+      return res.status(400).json({
+        message: 'This plan extends beyond the next year and cannot be accepted as confirming completion within one year.',
+      });
+    }
+  }
+
+  const updatedPlan = await GraduationPlan.findOneAndUpdate(
+    { student: req.params.studentId, status: 'Submitted' },
+    {
+      $set: {
+        status: status === 'Accepted' ? 'Accepted' : 'Draft',
+        coordinatorDecision: {
+          decision: status,
+          responseNote,
+          reviewedBy: req.user._id,
+          reviewedAt: new Date(),
+        },
+      },
+    },
+    { new: true, runValidators: true }
+  ).lean();
+  if (!updatedPlan) {
+    return res.status(409).json({ message: 'This submitted graduation plan was already decided.' });
+  }
+  return res.json({
+    message: status === 'Accepted'
+      ? 'Graduation plan accepted. The student can complete the remaining requirements within one year.'
+      : 'Graduation plan rejected and returned to its creating Advisor as a private draft.',
+    plan: updatedPlan,
+  });
+}
+
 exports.updateOne = async (req, res) => {
   try {
     if (req.user.role === ROLES.COORDINATOR) {
+      if (req.body?.graduationPlanDecision) return await decideGraduationPlan(req, res);
       return await decideExitExamRequest(req, res);
     }
     if (!mongoose.Types.ObjectId.isValid(req.params.studentId)) {
@@ -450,8 +516,12 @@ exports.updateOne = async (req, res) => {
       return res.status(404).json({ message: 'Graduation plan not found' });
     }
     if (!existingPlan) return res.status(404).json({ message: 'Graduation plan not found' });
-    if (existingPlan.status === 'Submitted') {
-      return res.status(409).json({ message: 'A submitted graduation plan cannot be updated.' });
+    if (LOCKED_PLAN_STATUSES.includes(existingPlan.status)) {
+      return res.status(409).json({
+        message: existingPlan.status === 'Submitted'
+          ? 'A submitted graduation plan cannot be updated.'
+          : 'An accepted graduation plan cannot be updated.',
+      });
     }
 
     const nextStatus = req.body?.status === undefined ? existingPlan.status || 'Draft' : String(req.body.status).trim();
@@ -496,10 +566,12 @@ exports.updateOne = async (req, res) => {
 
     if (nextStatus === 'Submitted') {
       await validatePlanSubmission(student, { ...existingPlan, ...update });
+      update.submittedAt = new Date();
+      update.coordinatorDecision = { decision: null, responseNote: '', reviewedBy: null, reviewedAt: null };
     }
 
     const updatedPlan = await GraduationPlan.findOneAndUpdate(
-      { student: student._id, advisor: req.user._id, status: { $ne: 'Submitted' } },
+      { student: student._id, advisor: req.user._id, status: { $nin: LOCKED_PLAN_STATUSES } },
       {
         $set: update,
       },
@@ -541,14 +613,18 @@ exports.deleteOne = async (req, res) => {
       advisor: req.user._id,
     }).select('status').lean();
     if (!plan) return res.status(404).json({ message: 'Graduation plan not found' });
-    if (plan.status === 'Submitted') {
-      return res.status(409).json({ message: 'A submitted graduation plan cannot be deleted.' });
+    if (LOCKED_PLAN_STATUSES.includes(plan.status)) {
+      return res.status(409).json({
+        message: plan.status === 'Submitted'
+          ? 'A submitted graduation plan cannot be deleted.'
+          : 'An accepted graduation plan cannot be deleted.',
+      });
     }
 
     const deletedPlan = await GraduationPlan.findOneAndDelete({
       student: student._id,
       advisor: req.user._id,
-      status: { $ne: 'Submitted' },
+      status: { $nin: LOCKED_PLAN_STATUSES },
     }).lean();
     if (!deletedPlan) {
       return res.status(409).json({ message: 'A submitted graduation plan cannot be deleted.' });

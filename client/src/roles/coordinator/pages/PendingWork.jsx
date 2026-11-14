@@ -93,6 +93,9 @@ export default function PendingWork() {
   const [revision, setRevision] = useState(0);
   const [exitExamNotes, setExitExamNotes] = useState({});
   const [decidingExitExam, setDecidingExitExam] = useState('');
+  const [graduationPlanNotes, setGraduationPlanNotes] = useState({});
+  const [decidingGraduationPlan, setDecidingGraduationPlan] = useState('');
+  const [graduationPlanSearch, setGraduationPlanSearch] = useState('');
   const resultsHeading = useRef(null);
   const focusTasksOnChange = useRef(false);
   const value = (key) => params.get(key) || '';
@@ -139,6 +142,16 @@ export default function PendingWork() {
 
   const students = state.data?.students || [];
   const exitExamRequests = state.data?.exitExamRequests || [];
+  const graduationPlanRequests = state.data?.graduationPlanRequests || [];
+  const normalizedGraduationPlanSearch = graduationPlanSearch.trim().toLowerCase();
+  const filteredGraduationPlanRequests = graduationPlanRequests.filter((request) => (
+    [
+      request.student?.studentId,
+      request.student?.email,
+      request.advisor?.fullName,
+      request.advisor?.email,
+    ].some((value) => String(value || '').toLowerCase().includes(normalizedGraduationPlanSearch))
+  ));
   const requestTypes = state.data?.requestTypes || {};
   const advisors = useMemo(() => [...new Map(students.filter((s) => s.advisor)
     .map((s) => [s.advisor._id, s.advisor])).values()].sort((a, b) => a.fullName.localeCompare(b.fullName)), [state.data]);
@@ -182,6 +195,25 @@ export default function PendingWork() {
       // withToast reports the decision failure.
     } finally {
       setDecidingExitExam('');
+    }
+  };
+  const decideGraduationPlan = async (request, status) => {
+    const responseNote = String(graduationPlanNotes[request._id] || '').trim();
+    setDecidingGraduationPlan(request._id);
+    try {
+      await withToast(toast, () => api.patch(`/graduation-plans/${encodeURIComponent(request.student._id)}`, {
+        graduationPlanDecision: { status, responseNote },
+      }), {
+        success: status === 'Accepted'
+          ? 'Graduation plan accepted.'
+          : 'Graduation plan rejected and returned to the Advisor as a private draft.',
+        error: `Could not ${status.toLowerCase()} the graduation plan.`,
+      });
+      setRevision((number) => number + 1);
+    } catch {
+      // withToast reports the decision failure.
+    } finally {
+      setDecidingGraduationPlan('');
     }
   };
   const stats = [
@@ -245,6 +277,78 @@ export default function PendingWork() {
               ) : (
                 <p className="text-muted mb-0">Coordinator response: {request.responseNote}</p>
               )}
+            </section>
+          ))}
+        </Card>
+      )}
+      {graduationPlanRequests.length > 0 && (
+        <Card title={`Graduation plan requests (${graduationPlanRequests.length})`}>
+          <Field
+            label="Search submitted plans"
+            name="graduation-plan-search"
+            type="search"
+            placeholder="Student ID, Advisor name or GUC email"
+            value={graduationPlanSearch}
+            onChange={(event) => setGraduationPlanSearch(event.target.value)}
+          />
+          {!filteredGraduationPlanRequests.length ? (
+            <EmptyState>No submitted graduation plans match this search.</EmptyState>
+          ) : filteredGraduationPlanRequests.map((request) => (
+            <section key={request._id} className="mt-3">
+              <h3>
+                {request.student?.fullName || 'Student'} ({request.student?.studentId || 'ID unavailable'})
+                {' '}
+                <Badge tone="warning">Submitted</Badge>
+              </h3>
+              <p className="text-muted text-small">
+                Advisor: {request.advisor?.fullName || 'Unknown'}
+                {request.submittedAt && ` · Submitted ${new Date(request.submittedAt).toLocaleString()}`}
+              </p>
+              <p>{request.remainingCourseCount} remaining courses · {request.totalCreditHours} planned credit hours</p>
+              <details>
+                <summary>Review planned terms</summary>
+                {request.terms?.map((term) => (
+                  <section key={`${request._id}-${term.academicYear}-${term.name}`} className="mt-3">
+                    <h4>{term.name} {term.academicYear}</h4>
+                    <ul>
+                      {(term.courses || []).map((course) => (
+                        <li key={course.code}>{course.code} — {course.name} ({course.creditHours} credits)</li>
+                      ))}
+                    </ul>
+                  </section>
+                ))}
+              </details>
+              <Field
+                as="textarea"
+                label={`Response note for ${request.student?.fullName || 'this student'}'s graduation plan`}
+                name={`graduation-plan-response-${request._id}`}
+                value={graduationPlanNotes[request._id] || ''}
+                required
+                minLength={3}
+                maxLength={1000}
+                onChange={(event) => setGraduationPlanNotes((current) => ({
+                  ...current,
+                  [request._id]: event.target.value,
+                }))}
+                hint="Acceptance confirms that the remaining requirements can be completed within one year. A note is required for either decision."
+              />
+              <div className="toolbar">
+                <Button
+                  onClick={() => decideGraduationPlan(request, 'Accepted')}
+                  disabled={decidingGraduationPlan === request._id
+                    || String(graduationPlanNotes[request._id] || '').trim().length < 3}
+                >
+                  {decidingGraduationPlan === request._id ? 'Saving decision…' : 'Accept plan'}
+                </Button>
+                <Button
+                  variant="danger"
+                  onClick={() => decideGraduationPlan(request, 'Rejected')}
+                  disabled={decidingGraduationPlan === request._id
+                    || String(graduationPlanNotes[request._id] || '').trim().length < 3}
+                >
+                  Reject plan
+                </Button>
+              </div>
             </section>
           ))}
         </Card>
