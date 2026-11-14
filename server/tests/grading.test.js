@@ -82,11 +82,20 @@ it('validates transcript grades against the new scale', async () => {
 it('seeds roles and standing consistently with the German GPA threshold', () => {
   const { advisingStudents, normalStudents } = require('../src/data/users');
   for (const student of [...advisingStudents, ...normalStudents]) {
-    expect(student).toMatchObject(classifyGpa(student.gpa));
+    expect(student).toMatchObject(classifyGpa(student.gpa, student.advisingReason));
   }
   expect(normalStudents.find((s) => s.studentId === '64-20004').role).toBe('Normal Student');
   expect(normalStudents.some((s) => s.studentId === '64-30001')).toBe(true);
   expect(normalStudents.some((s) => s.studentId === '64-30002')).toBe(true);
   expect(normalStudents.every((s) => s.gpa < 3.7)).toBe(true);
-  expect(advisingStudents.every((s) => s.gpa >= 3.7)).toBe(true);
+  expect(advisingStudents.every((s) => s.gpa >= 3.7 || s.advisingReason)).toBe(true);
+  expect(advisingStudents.filter((s) => s.gpa < 3.7).map((s) => s.academicStanding)).toEqual(['Good Academic Standing', 'Good Academic Standing', 'Good Academic Standing']);
+});
+
+it('keeps a student below 3.7 in advising with good standing for a non-probation reason (req 59)', () => {
+  expect(classifyGpa(2.8, 'Unattended courses')).toEqual({ role: 'Advising Student', academicStanding: 'Good Academic Standing' });
+  expect(classifyGpa(2.8, 'Transfer from another major/university').role).toBe('Advising Student');
+  expect(classifyGpa(2.8, 'Probation').role).toBe('Normal Student');
+  expect(classifyGpa(2.8).role).toBe('Normal Student');
+  expect(classifyGpa(3.9, 'Unattended courses')).toEqual({ role: 'Advising Student', academicStanding: 'Probation' });
 });

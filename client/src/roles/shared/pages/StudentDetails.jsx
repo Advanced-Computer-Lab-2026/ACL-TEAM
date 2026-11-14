@@ -34,6 +34,8 @@ export default function StudentDetails() {
   const [assignmentError, setAssignmentError] = useState('');
   const toast = useToast();
   const [assigning, setAssigning] = useState(false);
+  const [projectSemester, setProjectSemester] = useState('Winter');
+  const [addingProject, setAddingProject] = useState(false);
 
   useEffect(() => {
     setLoading(true);
@@ -79,6 +81,21 @@ export default function StudentDetails() {
     }
   };
 
+  // Req 60 - the Coordinator can also add the bachelor project to an eligible advising student's schedule.
+  const addBachelorProject = async (event) => {
+    event.preventDefault();
+    setAddingProject(true);
+    try {
+      const { data } = await api.post(`/students/${encodeURIComponent(student.id)}/bachelor-project`, { semester: projectSemester });
+      toast.success(data.message);
+      api.get(`/students/${encodeURIComponent(studentId)}`).then(({ data: fresh }) => setStudent(fresh)).catch(() => {});
+    } catch (err) {
+      toast.error(getErrorMessage(err, 'Could not add the bachelor project'));
+    } finally {
+      setAddingProject(false);
+    }
+  };
+
   const standingTone = student?.academicStanding === 'Probation' ? 'warning' : 'success';
   const accountActive = student?.accountStatus === 'active';
 
@@ -103,7 +120,8 @@ export default function StudentDetails() {
 
       {student && (
         <>
-          <div className="card-grid mb-3">
+          {/* Packed columns: cards of different heights leave no empty gaps (same layout as the home pages). */}
+          <div className="home-grid">
             <DetailCard title="Personal">
               <dl className="details-list">
                 <Row label="Full name">{student.fullName}</Row>
@@ -131,6 +149,7 @@ export default function StudentDetails() {
                 {(Number(student.gpa) >= 3.7 || student.academicStanding === 'Probation')
                   && <Row label="Maximum credit hours on probation">{show(student.creditHourAllowance)}</Row>}
                 <Row label="Bachelor project eligible">{show(student.bachelorProjectEligible ? 'Yes' : 'No')}</Row>
+                {student.bachelorProjectSemester && <Row label="Bachelor project">Added for the {student.bachelorProjectSemester} term</Row>}
               </dl>
             </DetailCard>
 
@@ -176,6 +195,30 @@ export default function StudentDetails() {
                 </Button>
               </form>
               {!groups.length && <p className="text-muted m-0">No published group matches this student&apos;s major and semester.</p>}
+            </Card>
+          )}
+
+          {user.role === 'Coordinator' && isAdvising && (
+            <Card title="Bachelor project">
+              {!student.bachelorProjectEligible ? (
+                <p className="text-muted m-0">This student is not eligible for the bachelor project yet.</p>
+              ) : (
+                <>
+                  <p className="text-muted mt-0">
+                    {student.bachelorProjectSemester
+                      ? `The project is on the draft for the ${student.bachelorProjectSemester} term. Choose another term to move it.`
+                      : 'Add the project to the draft schedule. With it, at most two core and two humanities courses are allowed, and it follows the extra-hours approval flow.'}
+                  </p>
+                  <form className="toolbar is-flush" onSubmit={addBachelorProject}>
+                    <Field as="select" name="projectSemester" label="Bachelor project term" value={projectSemester}
+                           onChange={(event) => setProjectSemester(event.target.value)} disabled={addingProject}>
+                      <option value="Winter">Winter</option>
+                      <option value="Spring">Spring</option>
+                    </Field>
+                    <Button type="submit" disabled={addingProject}>{addingProject ? 'Adding…' : 'Add bachelor project'}</Button>
+                  </form>
+                </>
+              )}
             </Card>
           )}
 

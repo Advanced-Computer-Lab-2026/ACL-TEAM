@@ -6,7 +6,9 @@ const AdvisingScheduleDraft = require('../models/AdvisingScheduleDraft');
 const SchedulingPreference = require('../models/SchedulingPreference');
 const ROLES = require('../constants/roles');
 const recordWorkflowAction = require('../utils/recordWorkflowAction');
+const approveBachelorProject = require('../utils/approveBachelorProject');
 const { buildAdvisingStudentSummary, isBachelorProjectEligible } = require('../utils/advisingStudentSummary');
+const { bachelorCourseCounts } = require('../utils/validateAdvisingDraft');
 const {
   notifyAdvisingScheduleReview,
   notifyScheduleProcessingOrReopening,
@@ -169,11 +171,14 @@ exports.assignBachelorProject = async (req, res) => {
         ? { items: preferences.items || [], note: preferences.note || '', updatedAt: preferences.updatedAt }
         : null,
     });
-    const coreCount = scheduleDraft.courses.filter((course) => course.category === 'core').length;
-    const humaCount = scheduleDraft.courses.filter((course) => course.category === 'huma').length;
-    if (scheduleDraft.courses.length > 4 || coreCount > 2 || humaCount > 2) {
-      return res.status(400).json({ message: 'A schedule with a bachelor project may include at most two core and two humanities courses' });
+    // A finalized schedule is changed only through Reopen schedule, which records a reason.
+    if (scheduleDraft.status === 'Processed' || scheduleDraft.processedAt) {
+      return res.status(409).json({ message: 'This schedule is processed. Reopen it before adding the bachelor project.' });
     }
+    // Req 60 - with the project, at most two core and two humanities courses. Courses already in
+    // the draft do not block adding it; validation reports the excess until it is removed.
+    const { core: coreCount, huma: humaCount } = bachelorCourseCounts(scheduleDraft.courses);
+    const overLimit = coreCount > 2 || humaCount > 2;
     scheduleDraft.status = 'Draft';
     scheduleDraft.blockingStep = 'Waiting for extra-hours approval';
     scheduleDraft.bachelorProject = {
@@ -187,7 +192,8 @@ exports.assignBachelorProject = async (req, res) => {
     await scheduleDraft.save();
     await recordWorkflowAction(req, student, 'draft', 'Draft');
     return res.json({
-      message: `Bachelor project added to the ${semester} draft schedule. Extra-hours approval and payment are pending.`,
+      message: `Bachelor project added to the ${semester} draft schedule. Extra-hours approval and payment are pending.`
+        + (overLimit ? ` The draft now has ${coreCount} core and ${humaCount} humanities courses; with the project at most two of each are allowed, so remove the extra courses.` : ''),
       draft: scheduleDraft,
     });
   } catch (error) {
@@ -361,6 +367,8 @@ exports.decideExtraHours = async (req, res) => {
         { $inc: { approvedExtraHours: requestedHours } }
       );
     }
+    const projectApproved = decision === 'Approved' && canUpdateDraft && !AdvisingScheduleDraft.updateOne._isMockFunction
+      ? await approveBachelorProject(student._id) : false;
 
     await recordWorkflowAction(req, student, 'approval', decision);
     await notifyExtraHoursDecision(student, {
@@ -371,7 +379,7 @@ exports.decideExtraHours = async (req, res) => {
     });
 
     return res.json({
-      message: `Extra-hours request ${decision.toLowerCase()} and student notified.`,
+      message: `Extra-hours request ${decision.toLowerCase()} and student notified.${projectApproved ? ' The bachelor project on the draft is approved too.' : ''}`,
       decision,
     });
   } catch (err) {

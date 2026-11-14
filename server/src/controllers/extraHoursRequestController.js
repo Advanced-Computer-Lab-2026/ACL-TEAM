@@ -13,6 +13,7 @@ const { loadHistory } = require('./historyController');
 const { buildGraduationPlan, futureTerms, GraduationPlanError } = require('../services/graduationPlanService');
 const { calculateCreditHourAllowances } = require('../utils/advisingStudentSummary');
 const recordWorkflowAction = require('../utils/recordWorkflowAction');
+const approveBachelorProject = require('../utils/approveBachelorProject');
 const { notifyExtraHoursDecision } = require('../services/notificationService');
 const {
   checkEligibility, storedEligibility, committedExtraHours, requestableCourses, validateItems,
@@ -463,6 +464,14 @@ exports.decide = async (req, res) => {
     if (!saved) throw new HttpError(409, 'This request was decided by someone else just now. Refresh the page to see the decision.');
 
     // The decision is saved; a failed log entry or notification must not undo it
+    let projectApproved = false;
+    if (decision === 'Approved') {
+      try {
+        projectApproved = await approveBachelorProject(student._id);
+      } catch (err) {
+        console.error('Could not approve the bachelor project:', err.message);
+      }
+    }
     try {
       await recordWorkflowAction(req, student, 'approval', decision);
     } catch (err) {
@@ -476,7 +485,7 @@ exports.decide = async (req, res) => {
 
     return res.json({
       message: decision === 'Approved'
-        ? `${saved.code} approved. ${student.fullName} can now choose how to pay; the extra hours are added after payment or deferral.`
+        ? `${saved.code} approved. ${student.fullName} can now choose how to pay; the extra hours are added after payment or deferral.${projectApproved ? ' The bachelor project on the draft is approved too.' : ''}`
         : `${saved.code} rejected.`,
       request: toRow(saved),
     });

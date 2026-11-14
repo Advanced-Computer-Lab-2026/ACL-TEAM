@@ -1,6 +1,6 @@
 // The shared component kit. Import from here, e.g.:
 //   import { PageHeader, Card, Button, Field, Table, Alert, Badge, EmptyState } from '../../../ui';
-import { useEffect, useId, useRef } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { ROLE_PATHS } from '../roles/roleConfig';
@@ -50,6 +50,40 @@ export function PageHeader({ title, subtitle, meta, actions }) {
       </div>
       {actions && <div>{actions}</div>}
     </div>
+  );
+}
+
+// A magnifying-glass button that opens into a search bar. Enter searches; the close button or
+// Esc closes the bar and clears the search. Starts open when it already has a value.
+export function ExpandableSearch({ label = 'Search', value, onChange, onSubmit, onClear, placeholder }) {
+  const [open, setOpen] = useState(Boolean(value));
+  const inputRef = useRef(null);
+  const toggleRef = useRef(null);
+  const opened = useRef(false);
+  useEffect(() => {
+    if (open) inputRef.current?.focus();
+    else if (opened.current) toggleRef.current?.focus();
+    opened.current = open;
+  }, [open]);
+  const close = () => { setOpen(false); onClear?.(); };
+
+  if (!open) {
+    return (
+      <button ref={toggleRef} type="button" className="btn btn-secondary btn-icon" aria-label={label} aria-expanded="false"
+              title={label} onClick={() => setOpen(true)}>
+        <MenuIcon name="search" />
+      </button>
+    );
+  }
+  return (
+    <form role="search" className="search-expand" onSubmit={(event) => { event.preventDefault(); onSubmit?.(); }}>
+      <MenuIcon name="search" />
+      <input ref={inputRef} className="search-expand-input" type="search" aria-label={label} placeholder={placeholder}
+             value={value} onChange={onChange} onKeyDown={(event) => { if (event.key === 'Escape') close(); }} />
+      <button type="button" className="search-expand-close" aria-label={`Close ${label.toLowerCase()}`} onClick={close}>
+        <MenuIcon name="close" />
+      </button>
+    </form>
   );
 }
 

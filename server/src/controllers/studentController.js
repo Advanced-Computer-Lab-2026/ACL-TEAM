@@ -1,5 +1,7 @@
 const mongoose = require('mongoose');
 const User = require('../models/User');
+const AdvisingScheduleDraft = require('../models/AdvisingScheduleDraft');
+const { deriveWorkflow } = require('../utils/advisingStudentSummary');
 const ROLES = require('../constants/roles');
 
 const studentRoles = [ROLES.NORMAL_STUDENT, ROLES.ADVISING_STUDENT];
@@ -8,9 +10,9 @@ const filterFields = {
 	studentType: 'role',
 	major: 'major',
 	academicStanding: 'academicStanding',
-	workflowStatus: 'workflowStatus',
-	blockingStep: 'blockingStep',
 };
+// Matched after the workflow is derived from the advising draft, like the details page shows it.
+const derivedFilters = ['workflowStatus', 'blockingStep'];
 
 function escapeRegExp(value) {
 	return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -47,6 +49,11 @@ exports.list = async (req, res) => {
 		}
 	}
 
+	const derivedMatchers = derivedFilters
+		.map((key) => [key, typeof req.query[key] === 'string' ? req.query[key].trim() : ''])
+		.filter(([, value]) => value)
+		.map(([key, value]) => [key, new RegExp(escapeRegExp(value), 'i')]);
+
 	const semester = typeof req.query.currentSemester === 'string' ? req.query.currentSemester.trim() : '';
 	if (semester) {
 		if (!/^\d+$/.test(semester) || Number(semester) < 1) {
@@ -81,10 +88,18 @@ exports.list = async (req, res) => {
 			.select('fullName email')
 			.sort({ fullName: 1 })
 			.lean();
-		const optionFields = ['major', 'currentSemester', 'academicStanding', 'workflowStatus', 'blockingStep'];
+		const optionFields = ['major', 'currentSemester', 'academicStanding'];
 		const optionQueries = optionFields.map((field) => User.distinct(field, { role: { $in: studentRoles } }));
+		// Every student's workflow, so the status and blocking-step choices match what is shown.
+		const allStudentsQuery = User.find({ role: { $in: studentRoles } }).select('role workflowStatus blockingStep').lean();
+		const draftsQuery = AdvisingScheduleDraft.find().select('student status blockingStep settlementDecision bachelorProject').lean();
 
-		const [students, advisors, ...options] = await Promise.all([studentsQuery, advisorsQuery, ...optionQueries]);
+		const [found, advisors, allStudents, drafts, ...options] = await Promise.all([studentsQuery, advisorsQuery, allStudentsQuery, draftsQuery, ...optionQueries]);
+		const draftOf = new Map(drafts.map((draft) => [String(draft.student), draft]));
+		const withWorkflow = (student) => ({ ...student, ...deriveWorkflow(student, draftOf.get(String(student._id))) });
+		const students = found.map(withWorkflow)
+			.filter((student) => derivedMatchers.every(([key, pattern]) => pattern.test(student[key] || '')));
+		const workflows = allStudents.map(withWorkflow);
 		return res.json({
 			students,
 			filterOptions: {
@@ -93,8 +108,8 @@ exports.list = async (req, res) => {
 				majors: distinctStrings(options[0]),
 				currentSemesters: [...new Set(options[1].filter(Number.isInteger))].sort((a, b) => a - b),
 				academicStandings: distinctStrings(options[2]),
-				workflowStatuses: distinctStrings(options[3]),
-				blockingSteps: distinctStrings(options[4]),
+				workflowStatuses: distinctStrings(workflows.map((student) => student.workflowStatus)),
+				blockingSteps: distinctStrings(workflows.map((student) => student.blockingStep)),
 				accountStatuses: ['active', 'inactive'],
 			},
 		});

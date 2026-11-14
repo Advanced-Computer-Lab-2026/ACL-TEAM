@@ -16,7 +16,7 @@ const groupsOf = (course, type) => [...new Set(course.slots.filter((s) => s.type
 // Start with saved assignments; an empty draft has no implicit assignments.
 const defaultChoice = (course) => Object.fromEntries(TYPES.map((type) => [type, course.slots.find((s) => s.type === type && (course.assignedSlots || []).includes(s.id))?.groupNumber ?? null]));
 
-export default function DraftSchedulePreview({ courses, editable = false, busy = false, onSave, onDirtyChange }) {
+export default function DraftSchedulePreview({ courses, editable = false, busy = false, onSave, onDirtyChange, bachelorProject = null }) {
   const [choices, setChoices] = useState({});
   const choiceFor = (course) => ({ ...defaultChoice(course), ...choices[course.courseCode] });
   const choose = (code, type, value) => setChoices((all) => ({ ...all, [code]: { ...all[code], [type]: value === '' ? null : Number(value) } }));
@@ -103,6 +103,11 @@ export default function DraftSchedulePreview({ courses, editable = false, busy =
         <Button disabled={busy || !dirty || clashes.length > 0} onClick={async () => { if (await onSave(assignments)) setChoices({}); }}>Save slot assignments</Button>
       </>}
       <WeeklySchedule courses={preview} title="Weekly preview" ariaLabel="Draft schedule weekly preview" />
+      {bachelorProject && (
+        <p className="text-muted mb-0">
+          Bachelor project ({bachelorProject.courseCode}, {bachelorProject.semester} term, {bachelorProject.creditHours} credit hours) is part of this schedule. It has no weekly sessions.
+        </p>
+      )}
     </Card>
   );
 }

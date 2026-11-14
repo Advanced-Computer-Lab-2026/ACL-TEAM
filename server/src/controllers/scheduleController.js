@@ -59,11 +59,20 @@ function summarizeStudent(student) {
   };
 }
 
+// Req 60 - the bachelor project has no weekly sessions, so it is listed with the schedule instead.
+function projectOf(draft) {
+  const project = draft?.bachelorProject;
+  if (!project?.courseCode) return null;
+  return { code: project.courseCode, name: 'Bachelor Project', semester: project.semester, creditHours: project.creditHours,
+    approvalStatus: project.approvalStatus, paymentStatus: project.paymentStatus };
+}
+
 async function loadSchedule(student) {
   if (student.role === ROLES.ADVISING_STUDENT) {
     const draft = await require('../models/AdvisingScheduleDraft').findOne({ student: student._id }).lean();
     if (draft?.status === 'Processed' && draft.processedSchedule) {
       return { ...draft.processedSchedule, student: { ...summarizeStudent(student), status: 'Processed', scheduleStatus: 'Processed' },
+        bachelorProject: projectOf(draft),
         readOnly: true, message: 'Your final schedule has been processed. You can view, print and download it.' };
     }
     if (draft && draft.status !== 'Processed') {
@@ -74,7 +83,7 @@ async function loadSchedule(student) {
       const courses = draft.courses.map((entry) => buildCourse({ assignedSlots: entry.assignedSlots,
         offering: offerings.find((o) => String(o.course?._id) === String(entry.course)) })).filter(Boolean);
       return { student: summary, term: draftTerm ? { id: draftTerm._id, name: draftTerm.name, academicYear: draftTerm.academicYear } : null,
-        courses, readOnly: true, message: 'Ready for Student Review. Review your completed schedule; use Slot-change requests to request a change before the advising deadline.' };
+        courses, bachelorProject: projectOf(draft), readOnly: true, message: 'Ready for Student Review. Review your completed schedule; use Slot-change requests to request a change before the advising deadline.' };
     }
   }
   const now = new Date();

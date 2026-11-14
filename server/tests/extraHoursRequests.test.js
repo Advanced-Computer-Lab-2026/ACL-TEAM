@@ -555,7 +555,10 @@ describe('POST /api/extra-hours-requests/:id/decision (req 87)', () => {
     expect($push.history.$each.map((entry) => entry.action)).toEqual(['Approved', 'Awaiting Payment Choice']);
     // Approval alone never activates the hours or touches the schedule
     expect($set.hoursActive).toBeUndefined();
-    expect(AdvisingScheduleDraft.updateOne).not.toHaveBeenCalled();
+    // The only draft change allowed is approving a pending bachelor project (req 60); no hours or courses are added.
+    for (const [, update] of AdvisingScheduleDraft.updateOne.mock.calls) {
+      expect(update).toEqual({ $set: expect.objectContaining({ 'bachelorProject.approvalStatus': 'Approved' }) });
+    }
 
     expect(res.body.request).toMatchObject({
       decision: { status: 'Approved', note: 'Approved for graduation' },

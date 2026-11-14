@@ -18,7 +18,7 @@ function slotIndex(session) {
   ), 0);
 }
 
-module.exports = function createSchedulePdf({ student, term, courses }) {
+module.exports = function createSchedulePdf({ student, term, courses, bachelorProject }) {
   return new Promise((resolve, reject) => {
     const doc = new PDFDocument({ size: 'A4', layout: 'landscape', margin: 24,
       info: { Title: 'My Schedule', Author: 'Schedule Management System' } });
@@ -92,6 +92,12 @@ module.exports = function createSchedulePdf({ student, term, courses }) {
         y += height;
       }
     });
+    // Req 60 - the bachelor project has no weekly sessions; it is listed under the timetable.
+    if (bachelorProject) {
+      if (y + 24 > bottom) { doc.addPage(); y = 24; }
+      doc.font('Helvetica-Bold').fontSize(10).fillColor('#1b2430')
+        .text(`${bachelorProject.code} ${bachelorProject.name} - ${bachelorProject.semester} term, ${bachelorProject.creditHours} credit hours (no weekly sessions)`, left, y + 10, { width });
+    }
     doc.end();
   });
 };
