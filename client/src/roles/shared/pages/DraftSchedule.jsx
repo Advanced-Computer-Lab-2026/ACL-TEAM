@@ -330,6 +330,11 @@ export default function DraftSchedule() {
             {hours.onProbation && (
               <p className="text-muted mb-0">The student is on probation: the allowance is reduced and cannot be increased.</p>
             )}
+            {user.role === 'Advisor' && editable && !hours.onProbation && (
+              <div className="toolbar is-flush mt-3">
+                <Link className="btn btn-secondary" to={`${base}/students/${studentId}/extra-hours-request`}>Request extra hours</Link>
+              </div>
+            )}
           </Card>
 
           <Card title="1. Mandatory courses">

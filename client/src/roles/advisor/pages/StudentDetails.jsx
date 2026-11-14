@@ -224,6 +224,7 @@ export default function StudentDetails() {
                 <Button onClick={addBachelorProject}
                         disabled={!student.bachelorProjectEligible}>Add bachelor project</Button>
                 <Link className="btn btn-primary" to={`${LIST_PATH}/${id}/mandatory-course-removal`}>Request course removal</Link>
+                <Link className="btn btn-secondary" to={`${LIST_PATH}/${id}/extra-hours-request`}>Request extra hours</Link>
               </>
             )}
             {back}
