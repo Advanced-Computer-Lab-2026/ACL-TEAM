@@ -196,6 +196,31 @@ test('48 rejection records response without changing assignments', async () => {
   expect((await api('patch', `schedules/slot-change-requests/${row._id}/decision`, f.coordinator, { decision: 'Rejected', responseNote: 'No suitable slot' })).status).toBe(200);
   expect((await Draft.findById(f.draft._id)).courses[0].assignedSlots.map(String)).toEqual([String(f.offering.slots[0]._id)]);
 });
+test('34/35 offers and accepts only groups whose subjects exactly match', async () => {
+  const extra = await Course.create({ code: 'CSEN 999', name: 'Extra', creditHours: 2, type: 'core' });
+  const other = await Offering.create({ course: extra._id, term: f.term._id, published: true, slots: [
+    { type: 'Lecture', groupNumber: 1, day: 'Wednesday', startTime: '08:15', endTime: '09:45', room: 'X', maxCapacity: 10 }] });
+  await Group.updateOne({ _id: f.groups[2]._id }, { $push: { courses: { offering: other._id, slotIds: [other.slots[0]._id] } } });
+  const eligible = await api('get', 'schedule-swaps/eligible', f.a);
+  expect(eligible.body.groups.map((g) => g.name)).toEqual(['Group 2']);
+  expect((await submitSwap()).status).toBe(400);
+  expect((await api('post', 'schedule-swaps', f.a, { desiredGroupIds: [String(f.groups[1]._id)] })).status).toBe(201);
+});
+test('35, 37, 39 keep the workflow status in step with the request', async () => {
+  const status = async (u) => (await User.findById(u._id).lean()).workflowStatus;
+  const opened = await submitSwap();
+  expect(await status(f.a)).toBe('Swap Request Open');
+  await api('patch', `schedule-swaps/${opened.body.request._id}/withdraw`, f.a);
+  expect(await status(f.a)).toBe('Swap Withdrawn');
+  const again = await submitSwap();
+  await api('patch', `schedule-swaps/${again.body.request._id}/complete`, f.b);
+  expect(await status(f.a)).toBe('Swap Completed');
+  expect(await status(f.b)).toBe('Swap Completed');
+  expect((await api('post', 'schedule-swaps', f.a, { desiredGroupIds: [String(f.groups[0]._id)] })).status).toBe(201);
+  await Term.updateOne({ _id: f.term._id }, { swapDeadline: new Date(Date.now() - 86400000 * 2) });
+  await api('get', 'schedule-swaps/history', f.a);
+  expect(await status(f.a)).toBe('Swap Expired');
+});
 test('new routes require authentication and correct roles', async () => {
   expect((await request(app).post('/api/schedule-swaps').send({})).status).toBe(401);
   expect((await api('post', 'schedule-swaps', f.student, {})).status).toBe(403);

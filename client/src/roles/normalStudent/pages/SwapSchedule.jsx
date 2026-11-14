@@ -2,6 +2,9 @@ import { useEffect, useState } from 'react';
 import { Alert, Badge, Button, Card, ConfirmDialog, EmptyState, PageHeader } from '../../../ui';
 import api, { getErrorMessage } from '../../../api';
 import WeeklySchedule from '../../shared/components/WeeklySchedule';
+import { useToast } from '../../../feedback/ToastContext';
+
+const STATUS_TONE = { Open: 'warning', Completed: 'success', Expired: 'danger' };
 
 // Reqs 35–39: request an exchange, accept another student's request, retain history.
 export default function SwapSchedule() {
@@ -10,9 +13,10 @@ export default function SwapSchedule() {
   const [history, setHistory] = useState([]);
   const [desired, setDesired] = useState([]);
   const [error, setError] = useState('');
-  const [message, setMessage] = useState('');
+  const toast = useToast();
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState(null);
+  const [withdrawing, setWithdrawing] = useState(null);
   async function load() {
     // History remains available even if a student no longer has an eligible schedule.
     const results = await Promise.allSettled([api.get('/schedule-swaps/eligible'), api.get('/schedule-swaps/requests'), api.get('/schedule-swaps/history')]);
@@ -23,15 +27,15 @@ export default function SwapSchedule() {
   }
   useEffect(() => { load(); }, []);
   async function act(work) {
-    setBusy(true); setError(''); setMessage('');
-    try { const result = await work(); setMessage(result.data.message); setDesired([]); setConfirm(null); await load(); }
-    catch (err) { setError(getErrorMessage(err, 'Could not update swap request')); await load(); }
-    finally { setBusy(false); }
+    setBusy(true); setError('');
+    try { const result = await work(); toast.success(result.data.message); setDesired([]); await load(); }
+    catch (err) { toast.error(getErrorMessage(err, 'Could not update swap request')); await load(); }
+    finally { setConfirm(null); setWithdrawing(null); setBusy(false); }
   }
   const open = history.some((r) => r.canWithdraw);
   return <>
     <PageHeader title="Swap schedule" subtitle="Exchange your complete processed timetable with another eligible student." />
-    {error && <Alert kind="error">{error}</Alert>}{message && <Alert kind="success">{message}</Alert>}
+    {error && <Alert kind="error">{error}</Alert>}
     {!data && !error && <Alert>Loading swap options…</Alert>}
     {data && !data.term && <EmptyState>No active academic term.</EmptyState>}
     {data?.current && <Card title={`Your current group: ${data.current.groupName}`}>
@@ -52,7 +56,7 @@ export default function SwapSchedule() {
     </Card>}
     <Card title="Open requests you can complete">
       {!requests.length && <EmptyState>No eligible open swap requests.</EmptyState>}
-      {requests.map((r) => <section key={r.id} className="card">
+      {requests.map((r) => <section key={r.id} className="card-section">
         <h3>Move to {r.sourceGroupName}</h3>
         <p>Desired groups: {r.desiredGroups.map((g) => g.name).join(', ')}. Requester identity is private.</p>
         <WeeklySchedule courses={r.courses} />
@@ -61,13 +65,14 @@ export default function SwapSchedule() {
     </Card>
     <Card title="My swap history">
       {!history.length && <EmptyState>No submitted or completed swap requests.</EmptyState>}
-      {history.map((r) => <section key={r.id} className="card">
-        <h3>{r.sourceGroupName} <Badge>{r.status}</Badge></h3>
+      {history.map((r) => <section key={r.id} className="card-section">
+        <h3>{r.sourceGroupName} <Badge tone={STATUS_TONE[r.status]}>{r.status}</Badge></h3>
         <p>Desired groups: {r.desiredGroups.join(', ')}{r.destinationGroupName && ` · Exchanged with: ${r.destinationGroupName}`}</p>
         <p>{r.term?.name} {r.term?.academicYear} · Submitted {new Date(r.createdAt).toLocaleString()}</p>
-        {r.canWithdraw && <Button variant="danger" disabled={busy} onClick={() => act(() => api.patch(`/schedule-swaps/${r.id}/withdraw`))}>Withdraw request</Button>}
+        {r.canWithdraw && <Button variant="danger" disabled={busy} onClick={() => setWithdrawing(r)}>Withdraw request</Button>}
       </section>)}
     </Card>
     <ConfirmDialog open={Boolean(confirm)} title="Exchange both complete schedules?" message={`You will move into ${confirm?.sourceGroupName}. The other student will receive your current timetable. Your registered subjects stay the same. Any open request of yours will be withdrawn.`} confirmLabel="Complete exchange" busy={busy} onCancel={() => setConfirm(null)} onConfirm={() => act(() => api.patch(`/schedule-swaps/${confirm.id}/complete`))} />
+    <ConfirmDialog open={Boolean(withdrawing)} title="Withdraw this swap request?" message="Other students will no longer be able to complete it. You can open a new request before the deadline." confirmLabel="Withdraw request" busy={busy} onCancel={() => setWithdrawing(null)} onConfirm={() => act(() => api.patch(`/schedule-swaps/${withdrawing.id}/withdraw`))} />
   </>;
 }

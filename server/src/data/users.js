@@ -53,6 +53,18 @@ const normalStudents = [
     faculty: 'MET', major: 'CS', studyGroup: '3rd', currentSemester: 3, enrollmentStatus: 'active' }),
   simulatedStudent({ studentId: '64-30002', fullName: 'Ziad Amr', email: 'ziad.amr@student.guc.edu.eg',
     faculty: 'MET', major: 'DMET', studyGroup: '5th', currentSemester: 5, enrollmentStatus: 'active' }),
+  // Reqs 36, 37 - one partner per normal-student cohort. The seed places them in group B,
+  // so a whole-schedule swap opened by either student of a cohort can be completed by the other.
+  ...[
+    ['64-30003', 'Laila Hany', 'laila.hany', 'CS', 3],
+    ['64-30004', 'Seif Magdy', 'seif.magdy', 'DMET', 5],
+    ['64-30005', 'Jana Fouad', 'jana.fouad', 'DMET', 7],
+  ].map(([studentId, fullName, prefix, major, currentSemester]) => simulatedStudent({
+    studentId, fullName, email: `${prefix}@student.guc.edu.eg`,
+    faculty: 'MET', major, studyGroup: `${currentSemester}th`, currentSemester, enrollmentStatus: 'active',
+  })),
 ];
+// Seeded into group B instead of group A.
+const SWAP_PARTNER_IDS = ['64-30003', '64-30004', '64-30005'];
 
-module.exports = { admin, coordinator, advisors, advisingStudents, normalStudents };
+module.exports = { admin, coordinator, advisors, advisingStudents, normalStudents, SWAP_PARTNER_IDS };

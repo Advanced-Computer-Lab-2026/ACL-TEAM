@@ -42,6 +42,8 @@ router.put('/:studentId/draft-schedule/mandatory-courses', protect, authorize(RO
 router.post('/:studentId/draft-schedule/courses', protect, authorize(ROLES.ADVISOR, ROLES.COORDINATOR), draftSchedule.addCourse);
 // Reqs 72, 74 - remove a chosen course; save the incomplete draft to continue later
 router.delete('/:studentId/draft-schedule/courses/:courseCode', protect, authorize(ROLES.ADVISOR, ROLES.COORDINATOR), draftSchedule.removeCourse);
+// Reqs 76-78 - assign, change or remove lecture, tutorial and lab slots
+router.put('/:studentId/draft-schedule/slots', protect, authorize(ROLES.ADVISOR, ROLES.COORDINATOR), draftSchedule.assignSlots);
 router.put('/:studentId/draft-schedule/save', protect, authorize(ROLES.ADVISOR, ROLES.COORDINATOR), draftSchedule.saveDraft);
 router.post('/:studentId/bachelor-project', protect, authorize(ROLES.ADVISOR, ROLES.COORDINATOR), assignBachelorProject);
 router.post('/:studentId/schedule-review', protect, authorize(ROLES.ADVISOR, ROLES.COORDINATOR), reviewDraftSchedule);

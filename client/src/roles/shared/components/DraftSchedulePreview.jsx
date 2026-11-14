@@ -65,7 +65,8 @@ export default function DraftSchedulePreview({ courses, editable = false, busy =
     render: (course) => {
       const groups = groupsOf(course, type);
       if (!groups.length) return '—';
-      const slot = course.slots.find((s) => s.type === type && s.groupNumber === choiceFor(course)[type]);
+      // A group can meet more than once a week for one component, so list every session it has.
+      const sessions = course.slots.filter((s) => s.type === type && s.groupNumber === choiceFor(course)[type]);
       return (
         <>
           <select className="input-md" aria-label={`${course.courseCode} ${type} group`} value={choiceFor(course)[type] ?? ''} disabled={!editable || busy}
@@ -73,8 +74,8 @@ export default function DraftSchedulePreview({ courses, editable = false, busy =
             <option value="">Unassigned</option>
             {groups.map((group) => <option key={group} value={group}>Group {group}</option>)}
           </select>
-          {slot && (
-            <span className="text-muted text-small"> {slot.day.slice(0, 3)} {slot.startTime} · {slot.remainingCapacity} seats left</span>
+          {sessions.length > 0 && (
+            <span className="text-muted text-small"> {sessions.map((slot) => `${slot.day.slice(0, 3)} ${slot.startTime}`).join(' + ')} · {Math.min(...sessions.map((slot) => slot.remainingCapacity))} seats left</span>
           )}
         </>
       );
