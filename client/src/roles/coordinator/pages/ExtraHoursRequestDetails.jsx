@@ -21,6 +21,8 @@ function DecisionCard({ request, onDecided }) {
   const [saving, setSaving] = useState(false);
   const [fieldErrors, setFieldErrors] = useState({});
   const [refused, setRefused] = useState(null); // why approval is not possible now
+  // An error disappears as soon as its field is changed
+  const clearError = (name) => setFieldErrors((current) => (current[name] ? { ...current, [name]: undefined } : current));
 
   const submit = async (event) => {
     event.preventDefault();
@@ -62,7 +64,7 @@ function DecisionCard({ request, onDecided }) {
       <form onSubmit={submit} noValidate>
         <div className="form-grid">
           <Field as="select" name="decision" label="Decision" value={decision} disabled={saving} error={fieldErrors.decision}
-                 onChange={(event) => setDecision(event.target.value)}>
+                 onChange={(event) => { setDecision(event.target.value); clearError('decision'); }}>
             <option value="">Choose a decision</option>
             <option value="Approved">Approve</option>
             <option value="Rejected">Reject</option>
@@ -70,7 +72,7 @@ function DecisionCard({ request, onDecided }) {
         </div>
         <Field as="textarea" name="note" label="Response note" rows={4} maxLength={1000} value={note} disabled={saving}
                error={fieldErrors.note} hint="The Advisor and the student both see this note."
-               onChange={(event) => setNote(event.target.value)} />
+               onChange={(event) => { setNote(event.target.value); clearError('note'); }} />
         <div className="toolbar">
           <Button type="submit" disabled={saving}>{saving ? 'Saving…' : 'Save decision'}</Button>
         </div>
@@ -102,7 +104,7 @@ export default function ExtraHoursRequestDetails() {
   return (
     <>
       <PageHeader
-        title={`Extra-hours request ${r.code}`}
+        title={<>Extra-hours request <span className="text-nowrap">{r.code}</span></>}
         subtitle={r.student ? `${r.student.fullName} · ${r.student.studentId}` : undefined}
         meta={<RequestStatusBadges request={r} />}
         actions={back}

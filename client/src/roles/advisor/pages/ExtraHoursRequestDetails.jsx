@@ -22,14 +22,14 @@ export default function ExtraHoursRequestDetails() {
   return (
     <>
       <PageHeader
-        title={`Extra-hours request ${r.code}`}
+        title={<>Extra-hours request <span className="text-nowrap">{r.code}</span></>}
         subtitle={r.student ? `${r.student.fullName} · ${r.student.studentId}` : undefined}
         meta={<RequestStatusBadges request={r} />}
         actions={(
-          <>
+          <div className="toolbar is-flush">
             {back}
             {r.student && <Link className="btn btn-secondary" to={`/advisor/students/${r.student._id}`}>Open student</Link>}
-          </>
+          </div>
         )}
       />
       <div className="card-grid">

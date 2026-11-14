@@ -23,7 +23,7 @@ export default function ExtraHoursRequest() {
   return (
     <>
       <PageHeader
-        title={`Extra-hours request ${r.code}`}
+        title={<>Extra-hours request <span className="text-nowrap">{r.code}</span></>}
         subtitle={r.term ? `${r.term.name} ${r.term.academicYear}` : undefined}
         meta={<RequestStatusBadges request={r} />}
         actions={back}
