@@ -25,6 +25,13 @@ jest.mock('../src/services/graduationPlanService', () => ({
   ...jest.requireActual('../src/services/graduationPlanService'),
   buildGraduationPlan: jest.fn(),
 }));
+jest.mock('../src/services/notificationService', () => ({
+  ...jest.requireActual('../src/services/notificationService'),
+  notifyExtraHoursDecision: jest.fn(async () => []),
+}));
+jest.mock('../src/utils/recordWorkflowAction', () => jest.fn(async () => ({})));
+const { notifyExtraHoursDecision } = require('../src/services/notificationService');
+const recordWorkflowAction = require('../src/utils/recordWorkflowAction');
 
 const ADVISOR_ID = '507f191e810c19729de860ea';
 const OTHER_ADVISOR_ID = '507f191e810c19729de860ef';
@@ -438,5 +445,147 @@ describe('GET /api/extra-hours-requests (reqs 84, 85)', () => {
       expect((await open('64c000000000000000000001', OTHER_ADVISOR_ID)).statusCode).toBe(404);
       expect((await open('64c000000000000000000001', ADVISOR_ID)).statusCode).toBe(200);
     });
+  });
+});
+
+// Req 87 - the Coordinator approves or rejects a pending request with a response note.
+describe('POST /api/extra-hours-requests/:id/decision (req 87)', () => {
+  const REQ_ID = '64c0000000000000000000aa';
+  let pending;
+  let lastUpdate;
+  beforeEach(() => {
+    pending = {
+      _id: REQ_ID, code: 'EHR-ABC123', student: STUDENT_ID, advisor: ADVISOR_ID, term: TERM_ID,
+      items: [{ code: 'CSEN 702', name: 'Microprocessors', creditHours: 2, repeated: false, pricePerHour: 800, subtotal: 1600 }],
+      requestedHours: 2, totalCost: 1600, hoursActive: false,
+      decision: { status: 'Pending' }, settlement: { option: null, status: null },
+      history: [{ action: 'Submitted', by: ADVISOR_ID, at: new Date('2026-11-10') }],
+      createdAt: new Date('2026-11-10'),
+    };
+    // The request itself is one of the student's requests for the term
+    context.extraRequests = [pending];
+    lastUpdate = null;
+    jest.spyOn(ExtraHoursRequest, 'findById').mockImplementation((id) => chain(id === REQ_ID ? pending : null));
+    jest.spyOn(ExtraHoursRequest, 'findOneAndUpdate').mockImplementation((filter, update, options) => {
+      lastUpdate = { filter, update, options };
+      const pushed = update.$push.history.$each || [update.$push.history];
+      return chain({
+        ...pending,
+        ...update.$set,
+        student, advisor: users[ADVISOR_ID], term,
+        history: [...pending.history, ...pushed],
+      });
+    });
+    jest.spyOn(AdvisingScheduleDraft, 'updateOne').mockResolvedValue({});
+    notifyExtraHoursDecision.mockClear();
+    recordWorkflowAction.mockClear();
+  });
+  const decide = (body, as = COORD_ID, id = REQ_ID) => request(app)
+    .post(`/api/extra-hours-requests/${id}/decision`)
+    .set('Authorization', tokenFor(as))
+    .send(body);
+
+  it('approves: confirms eligibility, waits for the payment choice and does not activate the hours', async () => {
+    const res = await decide({ decision: 'Approved', note: '  Approved for graduation  ' });
+
+    expect(res.statusCode).toBe(200);
+    expect(res.body.message).toBe('EHR-ABC123 approved. Mariam Adel can now choose how to pay; the extra hours are added after payment or deferral.');
+    expect(lastUpdate.filter).toEqual({ _id: REQ_ID, 'decision.status': 'Pending' });
+    expect(lastUpdate.options).toEqual({ new: true, runValidators: true });
+    const { $set, $push } = lastUpdate.update;
+    expect($set.decision).toMatchObject({ status: 'Approved', note: 'Approved for graduation' });
+    expect(String($set.decision.by)).toBe(COORD_ID);
+    expect($set.settlement).toEqual({ option: null, status: 'Awaiting Payment Choice' });
+    // This request is not counted twice: 30 allowed + 0 others + 2 requested = 32 of 33
+    expect($set.eligibility).toMatchObject({ passed: true, maxAllowedHours: 33 });
+    expect($set.eligibility.notes).toContain('30 allowed + 0 already approved or requested + 2 in this request = 32 of 33 hours.');
+    expect($push.history.$each.map((entry) => entry.action)).toEqual(['Approved', 'Awaiting Payment Choice']);
+    // Approval alone never activates the hours or touches the schedule
+    expect($set.hoursActive).toBeUndefined();
+    expect(AdvisingScheduleDraft.updateOne).not.toHaveBeenCalled();
+
+    expect(res.body.request).toMatchObject({
+      decision: { status: 'Approved', note: 'Approved for graduation' },
+      settlement: { option: null, status: 'Awaiting Payment Choice' },
+      hoursActive: false,
+    });
+    expect(recordWorkflowAction).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ _id: STUDENT_ID }), 'approval', 'Approved');
+    expect(notifyExtraHoursDecision).toHaveBeenCalledWith(
+      expect.objectContaining({ _id: STUDENT_ID, role: ROLES.ADVISING_STUDENT }),
+      { requestedHours: 2, decision: 'Approved', note: 'Approved for graduation' }
+    );
+  });
+
+  it('rejects with the response note and leaves the settlement empty', async () => {
+    const res = await decide({ decision: 'Rejected', note: 'Take it next term' });
+    expect(res.statusCode).toBe(200);
+    expect(res.body.message).toBe('EHR-ABC123 rejected.');
+    expect(lastUpdate.update.$set).toEqual({ decision: expect.objectContaining({ status: 'Rejected', note: 'Take it next term' }) });
+    expect(lastUpdate.update.$push.history).toMatchObject({ action: 'Rejected', note: 'Take it next term' });
+    expect(notifyExtraHoursDecision).toHaveBeenCalledWith(expect.anything(), { requestedHours: 2, decision: 'Rejected', note: 'Take it next term' });
+  });
+
+  it('needs a decision and a response note', async () => {
+    const res = await decide({ decision: 'Maybe', note: '   ' });
+    expect(res.statusCode).toBe(400);
+    expect(res.body.errors).toEqual({ decision: 'Choose Approve or Reject', note: 'Write a response note for the Advisor and the student' });
+    expect((await decide({ decision: 'Rejected', note: 'x'.repeat(1001) })).body.errors.note).toMatch(/under 1000 characters/);
+    expect(ExtraHoursRequest.findOneAndUpdate).not.toHaveBeenCalled();
+  });
+
+  it('only decides pending requests', async () => {
+    pending.decision = { status: 'Approved' };
+    const approved = await decide({ decision: 'Rejected', note: 'Changed my mind' });
+    expect(approved.statusCode).toBe(409);
+    expect(approved.body.message).toBe('This request was already approved');
+    pending.decision = { status: 'Withdrawn' };
+    expect((await decide({ decision: 'Approved', note: 'OK' })).body.message).toBe('This request was withdrawn by the Advisor and can no longer be decided');
+    expect((await decide({ decision: 'Approved', note: 'OK' }, COORD_ID, '64c0000000000000000000ff')).statusCode).toBe(404);
+  });
+
+  it('checks the rules again before approving', async () => {
+    context.onProbation = true;
+    context.allowance = 23;
+    const probation = await decide({ decision: 'Approved', note: 'OK' });
+    expect(probation.statusCode).toBe(409);
+    expect(probation.body.message).toBe('This request cannot be approved: Probation students cannot receive extra hours.');
+
+    context.onProbation = false;
+    context.allowance = 30;
+    context.extraRequests = [pending, { _id: 'other', code: 'EHR-OTHER', requestedHours: 2, decision: { status: 'Approved' }, settlement: { status: 'Awaiting Payment Choice' }, items: [] }];
+    const overMax = await decide({ decision: 'Approved', note: 'OK' });
+    expect(overMax.statusCode).toBe(409);
+    expect(overMax.body.message).toMatch(/34 credit hours, above the 33-hour maximum/);
+
+    context.extraRequests = [pending];
+    draft.courses.push({ courseCode: 'CSEN 702', creditHours: 5 });
+    const inDraft = await decide({ decision: 'Approved', note: 'OK' });
+    expect(inDraft.body.message).toBe('This request cannot be approved: CSEN 702 is now in the draft schedule or can no longer be taken this term.');
+    expect(ExtraHoursRequest.findOneAndUpdate).not.toHaveBeenCalled();
+  });
+
+  it('can still reject a request that no longer passes the rules', async () => {
+    context.onProbation = true;
+    context.allowance = 23;
+    expect((await decide({ decision: 'Rejected', note: 'Student is on probation now' })).statusCode).toBe(200);
+  });
+
+  it('does not decide twice when another Coordinator decided first', async () => {
+    ExtraHoursRequest.findOneAndUpdate.mockImplementation(() => chain(null));
+    const res = await decide({ decision: 'Approved', note: 'OK' });
+    expect(res.statusCode).toBe(409);
+    expect(res.body.message).toMatch(/decided by someone else just now/);
+    expect(notifyExtraHoursDecision).not.toHaveBeenCalled();
+  });
+
+  it('keeps the decision when the notification fails', async () => {
+    notifyExtraHoursDecision.mockRejectedValueOnce(new Error('mail down'));
+    jest.spyOn(console, 'error').mockImplementation(() => {});
+    expect((await decide({ decision: 'Rejected', note: 'No' })).statusCode).toBe(200);
+  });
+
+  it('is only for Coordinators', async () => {
+    expect((await decide({ decision: 'Approved', note: 'OK' }, ADVISOR_ID)).statusCode).toBe(403);
+    expect(ExtraHoursRequest.findOneAndUpdate).not.toHaveBeenCalled();
   });
 });

@@ -11,6 +11,8 @@ const { buildContext } = require('./draftScheduleController');
 const { loadHistory } = require('./historyController');
 const { buildGraduationPlan, futureTerms, GraduationPlanError } = require('../services/graduationPlanService');
 const { calculateCreditHourAllowances } = require('../utils/advisingStudentSummary');
+const recordWorkflowAction = require('../utils/recordWorkflowAction');
+const { notifyExtraHoursDecision } = require('../services/notificationService');
 const {
   checkEligibility, storedEligibility, committedExtraHours, requestableCourses, validateItems,
 } = require('../utils/extraHoursRules');
@@ -21,6 +23,7 @@ const {
 // Req 84 - Coordinator: view all extra-hours requests and their details.
 // Req 85 - Coordinator: search extra-hours requests by student ID.
 // Req 86 - Coordinator: filter them by requesting Advisor, decision, settlement option and status.
+// Req 87 - Coordinator: approve or reject a request with a response note.
 
 const OPEN_DRAFT = ['Draft', 'Reopened', 'Pending Approval'];
 const STUDENT_FIELDS = 'studentId fullName email role advisor faculty major currentSemester gpa academicStanding';
@@ -331,6 +334,122 @@ exports.get = async (req, res) => {
     return res.json({ request: toRow(found) });
   } catch (err) {
     return fail(res, err, 'Could not load the extra-hours request');
+  }
+};
+
+// Approval confirms the eligibility rules again (req 87), because the student's draft, standing
+// or other requests may have changed since the Advisor sent this one. Returns the check and
+// the reasons approval is not possible now.
+async function approvalCheck(request, student) {
+  const { draft, context, base } = await loadRequestState(student);
+  const others = (context.extraRequests || []).filter((other) => String(other._id) !== String(request._id));
+  const check = checkEligibility({
+    ...base,
+    committedHours: base.onProbation ? 0 : committedExtraHours(others, draft?.approvedExtraHours),
+    requestedHours: request.requestedHours,
+  });
+  const problems = [...check.problems];
+  if (!draftIsOpen(draft)) {
+    problems.push(draft
+      ? `The student's schedule is "${draft.status}", so courses cannot be added to it now.`
+      : 'The student no longer has a draft schedule.');
+  } else if (request.term && context.term && String(request.term) !== String(context.term._id)) {
+    problems.push(`The student's draft schedule is now for ${context.term.name} ${context.term.academicYear}, not the term of this request.`);
+  }
+  const stillRequestable = new Set(requestableCourses(context, draft, others).map((course) => course.code));
+  for (const item of request.items || []) {
+    if (!stillRequestable.has(item.code)) {
+      problems.push(`${item.code} is now in the draft schedule or can no longer be taken this term.`);
+    }
+  }
+  return { check, problems };
+}
+
+// POST /api/extra-hours-requests/:id/decision  body: { decision: 'Approved' | 'Rejected', note }
+// Req 87 - only a Pending request can be decided, and the response note is required. Approval
+// confirms the eligibility rules and the itemized cost and moves the request to "Awaiting
+// Payment Choice" so the student can settle it (req 90). It does not activate the extra hours
+// or add the courses to the schedule; that happens after payment or deferral (reqs 91, 92).
+exports.decide = async (req, res) => {
+  try {
+    const decision = String(req.body?.decision || '').trim();
+    const note = typeof req.body?.note === 'string' ? req.body.note.trim() : '';
+    const errors = {};
+    if (!['Approved', 'Rejected'].includes(decision)) errors.decision = 'Choose Approve or Reject';
+    if (!note) errors.note = 'Write a response note for the Advisor and the student';
+    else if (note.length > MAX_NOTE) errors.note = `Keep the note under ${MAX_NOTE} characters`;
+    if (Object.keys(errors).length) throw new HttpError(400, 'Please fix the highlighted fields', { errors });
+
+    const id = String(req.params.id || '');
+    const request = OBJECT_ID.test(id) ? await ExtraHoursRequest.findById(id).lean() : null;
+    if (!request) throw new HttpError(404, 'Extra-hours request not found');
+    const current = request.decision?.status || 'Pending';
+    if (current !== 'Pending') {
+      throw new HttpError(409, current === 'Withdrawn'
+        ? 'This request was withdrawn by the Advisor and can no longer be decided'
+        : `This request was already ${current.toLowerCase()}`);
+    }
+    const student = await User.findById(request.student).select(STUDENT_FIELDS).lean();
+    if (!student) throw new HttpError(404, 'The student of this request no longer exists');
+
+    const at = new Date();
+    const by = req.user._id;
+    let update;
+    if (decision === 'Approved') {
+      const { check, problems } = await approvalCheck(request, student);
+      if (problems.length) {
+        throw new HttpError(409, `This request cannot be approved: ${problems[0]}`, { problems, eligibility: check });
+      }
+      update = {
+        $set: {
+          decision: { status: 'Approved', note, by, at },
+          settlement: { option: null, status: 'Awaiting Payment Choice' },
+          eligibility: storedEligibility(check),
+        },
+        $push: {
+          history: {
+            $each: [
+              { action: 'Approved', by, note, at },
+              { action: 'Awaiting Payment Choice', at, note: 'The student can now pay now or add the amount to the next installment.' },
+            ],
+          },
+        },
+      };
+    } else {
+      update = {
+        $set: { decision: { status: 'Rejected', note, by, at } },
+        $push: { history: { action: 'Rejected', by, note, at } },
+      };
+    }
+
+    // Only a request that is still Pending is changed, so two Coordinators cannot both decide it
+    const saved = await withPeople(ExtraHoursRequest.findOneAndUpdate(
+      { _id: request._id, 'decision.status': 'Pending' },
+      update,
+      { new: true, runValidators: true }
+    )).lean();
+    if (!saved) throw new HttpError(409, 'This request was decided by someone else just now. Refresh the page to see the decision.');
+
+    // The decision is saved; a failed log entry or notification must not undo it
+    try {
+      await recordWorkflowAction(req, student, 'approval', decision);
+    } catch (err) {
+      console.error('Could not record the extra-hours decision:', err.message);
+    }
+    try {
+      await notifyExtraHoursDecision(student, { requestedHours: saved.requestedHours, decision, note });
+    } catch (err) {
+      console.error('Could not notify the student of the extra-hours decision:', err.message);
+    }
+
+    return res.json({
+      message: decision === 'Approved'
+        ? `${saved.code} approved. ${student.fullName} can now choose how to pay; the extra hours are added after payment or deferral.`
+        : `${saved.code} rejected.`,
+      request: toRow(saved),
+    });
+  } catch (err) {
+    return fail(res, err, 'Could not save the decision');
   }
 };
 

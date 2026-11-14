@@ -13,5 +13,7 @@ router.post('/', protect, authorize(ROLES.ADVISOR), c.create);
 // Advisors see only the requests they made.
 router.get('/', protect, authorize(ROLES.COORDINATOR, ROLES.ADVISOR), c.list);
 router.get('/:id', protect, authorize(ROLES.COORDINATOR, ROLES.ADVISOR), c.get);
+// Req 87 - the Coordinator approves or rejects a pending request with a response note
+router.post('/:id/decision', protect, authorize(ROLES.COORDINATOR), c.decide);
 
 module.exports = router;
