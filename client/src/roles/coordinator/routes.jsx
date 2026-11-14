@@ -19,6 +19,8 @@ import Profile from '../shared/pages/Profile';
 import MandatoryCourseRemovalRequests from './pages/MandatoryCourseRemovalRequests';
 import MandatoryCourseRemovalRequestDetails from './pages/MandatoryCourseRemovalRequestDetails';
 import FinancialRecords from '../shared/pages/FinancialRecords';
+import ExtraHoursRequests from './pages/ExtraHoursRequests';
+import ExtraHoursRequestDetails from './pages/ExtraHoursRequestDetails';
 import ScheduleHistory from '../shared/pages/ScheduleHistory';
 
 
@@ -44,6 +46,8 @@ export default function CoordinatorRoutes() {
         <Route path="advisors" element={<AdvisorManagement />} />
         <Route path="templates" element={<ScheduleTemplates />} />
         <Route path="financial-records" element={<FinancialRecords />} />
+        <Route path="extra-hours-requests" element={<ExtraHoursRequests />} />
+        <Route path="extra-hours-requests/:id" element={<ExtraHoursRequestDetails />} />
         <Route path="notifications" element={<Notifications />} />
         <Route path="profile" element={<Profile />} />
         <Route path="*" element={<Navigate to="/coordinator" replace />} />
