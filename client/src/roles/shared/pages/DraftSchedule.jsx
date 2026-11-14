@@ -6,6 +6,7 @@ import { useToast } from '../../../feedback/ToastContext';
 import { useAuth } from '../../../context/AuthContext';
 import { ROLE_PATHS } from '../../roleConfig';
 import DraftSchedulePreview from '../components/DraftSchedulePreview';
+import { TYPE_LABELS, describePreference } from '../preferenceFormat';
 
 // Advisor, Coordinator - build an advising student's draft schedule.
 // Req 63: select the mandatory courses first; they use up the credit-hour allowance.
@@ -39,6 +40,17 @@ export default function DraftSchedule() {
   const [reopeningReason, setReopeningReason] = useState('');
   const [reopenError, setReopenError] = useState('');
   const noteEdited = useRef(false);
+  // Req 58 - the student's scheduling preferences stay in view while the draft is built.
+  const [preferences, setPreferences] = useState(undefined);
+  const [preferencesError, setPreferencesError] = useState('');
+
+  useEffect(() => {
+    let active = true;
+    api.get(`/preferences/student/${encodeURIComponent(studentId)}`)
+      .then(({ data: body }) => { if (active) setPreferences(body.preferences || null); })
+      .catch((err) => { if (active) setPreferencesError(getErrorMessage(err, 'Could not load the scheduling preferences')); });
+    return () => { active = false; };
+  }, [studentId]);
 
   const apply = useCallback((result) => {
     setData(result);
@@ -305,6 +317,24 @@ export default function DraftSchedule() {
             </>}
           </Card>}
 
+          <Card title="Student's scheduling preferences">
+            {preferencesError ? <Alert kind="error">{preferencesError}</Alert>
+              : preferences === undefined ? <p className="text-muted m-0" role="status">Loading…</p>
+                : !preferences || !preferences.items?.length ? (
+                  <p className="text-muted m-0">The student has not submitted any preferences. Build the schedule from the academic rules alone.</p>
+                ) : (
+                  <>
+                    <p className="text-muted mt-0">Satisfy these when feasible, in priority order. Academic and scheduling rules always come first.</p>
+                    <ol className="mb-0">
+                      {preferences.items.map((item, index) => (
+                        <li key={`${item.type}-${index}`}><strong>{TYPE_LABELS[item.type] || item.type}:</strong> {describePreference(item)}</li>
+                      ))}
+                    </ol>
+                    {preferences.note && <p className="pre-wrap mb-0">Note from the student: {preferences.note}</p>}
+                  </>
+                )}
+          </Card>
+
           <Card title="Term and credit hours">
             {data.term && (
               draft?.termLocked ? (
@@ -391,14 +421,19 @@ export default function DraftSchedule() {
               <Table columns={draftColumns} rows={draft.courses.map((c) => ({ ...c, id: c.courseCode }))}
                      empty="No courses have been added yet." />
               {draft.bachelorProject && (
-                <p className="text-muted mb-0">
-                  Bachelor project ({draft.bachelorProject.semester}) is also on this draft and follows the extra-hours approval flow.
+                <p className="mb-0">
+                  Bachelor project ({draft.bachelorProject.semester}) is also on this draft and follows the extra-hours approval flow.{' '}
+                  <span className="badge-row">
+                    <Badge tone="info">{draft.bachelorProject.courseCode} · {draft.bachelorProject.creditHours} credit hours</Badge>
+                    <Badge tone={draft.bachelorProject.approvalStatus === 'Approved' ? 'success' : 'warning'}>{draft.bachelorProject.approvalStatus}</Badge>
+                    {draft.bachelorProject.paymentStatus && <Badge tone="warning">{draft.bachelorProject.paymentStatus}</Badge>}
+                  </span>
                 </p>
               )}
             </Card>
           )}
 
-          {draft && <DraftSchedulePreview courses={draft.courses} editable={editable} busy={saving || reviewBusy} onSave={saveSlots} onDirtyChange={setSlotsDirty} />}
+          {draft && <DraftSchedulePreview courses={draft.courses} bachelorProject={draft.bachelorProject} editable={editable} busy={saving || reviewBusy} onSave={saveSlots} onDirtyChange={setSlotsDirty} />}
         </>
       )}
     </>

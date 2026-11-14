@@ -4,6 +4,8 @@ import { PageHeader, Card, Alert, Badge, Button, Field, Table, ReopenScheduleDia
 import api from '../../../api';
 import { useAuth } from '../../../context/AuthContext';
 import { useToast } from '../../../feedback/ToastContext';
+import DraftSchedulePreview from '../../shared/components/DraftSchedulePreview';
+import { TYPE_LABELS, describePreference } from '../../shared/preferenceFormat';
 
 // Advisor: open a student record from the database-wide student list.
 // Reached from the list at /advisor/students. The preferences button opens req 58's page.
@@ -39,6 +41,8 @@ export default function StudentDetails() {
   const [actionError, setActionError] = useState('');
   const [actionSuccess, setActionSuccess] = useState('');
   const [draftPreferences, setDraftPreferences] = useState(undefined);
+  const [draftPreview, setDraftPreview] = useState(null); // the opened draft, shown read-only
+  const [busyAction, setBusyAction] = useState('');
   const [projectSemester, setProjectSemester] = useState('Winter');
   const [slotRequests, setSlotRequests] = useState([]);
   const [probationInfo, setProbationInfo] = useState(null);
@@ -112,10 +116,18 @@ export default function StudentDetails() {
     }
   };
 
+  const loadDraftPreview = async () => {
+    const { data } = await api.get(`/students/${encodeURIComponent(id)}/draft-schedule`);
+    setDraftPreview(data.draft);
+  };
+
   const openDraftSchedule = async () => {
     setActionError('');
+    setBusyAction('open');
     try {
       const { data } = await api.post(`/students/${encodeURIComponent(id)}/open-draft-schedule`);
+      await loadDraftPreview().catch(() => {});
+      toast.success(data.message);
       setDraftPreferences(data.preferences);
       setStudent((current) => ({
         ...current,
@@ -125,13 +137,19 @@ export default function StudentDetails() {
       }));
     } catch (err) {
       setActionError(err.response?.data?.message || 'Could not open the draft schedule');
+      toast.error(err.response?.data?.message || 'Could not open the draft schedule');
+    } finally {
+      setBusyAction('');
     }
   };
 
   const addBachelorProject = async () => {
     setActionError('');
+    setBusyAction('project');
     try {
       const { data } = await api.post(`/students/${encodeURIComponent(id)}/bachelor-project`, { semester: projectSemester });
+      toast.success(data.message);
+      await loadDraftPreview().catch(() => {});
       setDraftPreferences(data.draft.preferencesSnapshot);
       setStudent((current) => ({
         ...current,
@@ -142,6 +160,9 @@ export default function StudentDetails() {
       }));
     } catch (err) {
       setActionError(err.response?.data?.message || 'Could not add the bachelor project');
+      toast.error(err.response?.data?.message || 'Could not add the bachelor project');
+    } finally {
+      setBusyAction('');
     }
   };
 
@@ -177,6 +198,7 @@ export default function StudentDetails() {
         ? [['Maximum credit hours on probation', student.creditHourAllowance]]
         : []),
       ['Bachelor project eligible', student.bachelorProjectEligible === true ? 'Yes' : student.bachelorProjectEligible === false ? 'No' : undefined],
+      ['Bachelor project', student.bachelorProjectSemester ? `Added for the ${student.bachelorProjectSemester} term` : undefined],
     ] : []),
     ['Schedule status', student.scheduleStatus],
     ['Workflow status', student.workflowStatus],
@@ -207,7 +229,7 @@ export default function StudentDetails() {
             )}
             {isAdvisingStudent && isMyStudent && (
               <>
-                {student.scheduleStatus !== 'Processed' && <Button variant="secondary" onClick={openDraftSchedule}>Open draft schedule</Button>}
+                {student.scheduleStatus !== 'Processed' && <Button variant="secondary" onClick={openDraftSchedule} disabled={Boolean(busyAction)}>Open draft schedule</Button>}
                 <Link className="btn btn-primary" to={`${LIST_PATH}/${id}/draft-schedule`}>{student.scheduleStatus === 'Processed' ? 'View finalized schedule / reopen' : 'Build draft schedule'}</Link>
                 <Field as="select" label="Bachelor project term" name="projectSemester" value={projectSemester}
                        onChange={(event) => setProjectSemester(event.target.value)}>
@@ -215,7 +237,8 @@ export default function StudentDetails() {
                   <option value="Spring">Spring</option>
                 </Field>
                 <Button onClick={addBachelorProject}
-                        disabled={!student.bachelorProjectEligible}>Add bachelor project</Button>
+                        disabled={!student.bachelorProjectEligible || Boolean(busyAction)}
+                        title={student.bachelorProjectEligible ? undefined : 'The student is not eligible for the bachelor project'}>Add bachelor project</Button>
                 <Link className="btn btn-primary" to={`${LIST_PATH}/${id}/mandatory-course-removal`}>Request course removal</Link>
                 <Link className="btn btn-secondary" to={`${LIST_PATH}/${id}/extra-hours-request`}>Request extra hours</Link>
               </>
@@ -245,8 +268,7 @@ export default function StudentDetails() {
                 <ol>
                   {draftPreferences.items.map((item, index) => (
                     <li key={`${item.type}-${index}`}>
-                      {[item.type, item.day, item.start && `${item.start}-${item.end}`, item.courseCode, item.groupNumber && `Group ${item.groupNumber}`]
-                        .filter(Boolean).join(' · ')}
+                      {TYPE_LABELS[item.type] || item.type}: {describePreference(item)}
                     </li>
                   ))}
                 </ol>
@@ -255,6 +277,32 @@ export default function StudentDetails() {
             </>
           )}
         </Card>
+      )}
+      {draftPreview && (
+        <>
+          <Card title="Draft schedule preview">
+            <p className="text-muted mt-0">
+              <Badge tone="info">{draftPreview.status}</Badge>{' '}
+              {draftPreview.courses.length} course{draftPreview.courses.length === 1 ? '' : 's'},{' '}
+              {draftPreview.courses.reduce((sum, course) => sum + course.creditHours, 0)} credit hours.
+              Use Build draft schedule to change courses or groups.
+            </p>
+            <Table columns={[
+              { key: 'courseCode', header: 'Course code' },
+              { key: 'courseName', header: 'Course name' },
+              { key: 'creditHours', header: 'Credit hours' },
+              { key: 'groups', header: 'Groups', render: (c) => (c.assignedSlots.length ? `${c.assignedSlots.length} session${c.assignedSlots.length === 1 ? '' : 's'} assigned` : <Badge tone="warning">Not assigned</Badge>) },
+            ]} rows={draftPreview.courses.map((c) => ({ ...c, id: c.courseCode }))} empty="No courses have been added yet." />
+            {draftPreview.bachelorProject && (
+              <p className="mb-0">
+                Bachelor project ({draftPreview.bachelorProject.courseCode}, {draftPreview.bachelorProject.semester} term):{' '}
+                <Badge tone="warning">{draftPreview.bachelorProject.approvalStatus}</Badge>{' '}
+                <Badge tone="warning">{draftPreview.bachelorProject.paymentStatus}</Badge>
+              </p>
+            )}
+          </Card>
+          {draftPreview.courses.length > 0 && <DraftSchedulePreview courses={draftPreview.courses} bachelorProject={draftPreview.bachelorProject} />}
+        </>
       )}
 
       <div className="toolbar align-center">

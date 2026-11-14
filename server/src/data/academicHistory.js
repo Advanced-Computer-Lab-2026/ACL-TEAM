@@ -5,11 +5,12 @@ const DAY = 24 * 60 * 60 * 1000;
 
 const PROFILES = {
   '64-20001': { grades: ['C', 'C-', 'D+', 'D', 'D+', 'D', 'D+'], failures: ['EDPT 201'], retake: 'CHEMp 102' },
-  '64-20002': { grades: ['C-', 'D+', 'D', 'D+', 'D', 'D', 'C-'], failures: ['PHYSp 301'], retake: 'EDPT 201' },
+  // 64-20002, 64-20005 and 64-20006 are advising for a reason other than probation (GPA below 3.7).
+  '64-20002': { grades: ['B', 'C+', 'C', 'C-', 'C', 'C+'], failures: ['PHYSp 301'], unattended: true, retake: 'EDPT 201' },
   '64-20003': { grades: ['C', 'D+', 'D', 'D', 'D', 'D', 'D+'], failures: ['MATH 501'], retake: 'EDPT 201' },
   '64-20004': { grades: ['B-', 'C', 'C-', 'D+', 'D', 'D', 'D', 'D', 'D', 'D'], failures: ['PHYSp 301'], unattended: true, retake: 'EDPT 201' },
-  '64-20005': { grades: ['C+', 'C-', 'D+', 'D', 'D', 'D', 'D', 'D', 'D'], failures: ['CSEN 701', 'MATH 501'], retake: 'PHYSp 301' },
-  '64-20006': { grades: ['B', 'C-', 'D+', 'D', 'D', 'D', 'D', 'D', 'D', 'D', 'D', 'D'], failures: ['MATH 501'], retake: 'EDPT 201' },
+  '64-20005': { grades: ['B', 'C+', 'C', 'C-', 'C', 'C+'], failures: ['CSEN 701', 'MATH 501'], retake: 'PHYSp 301' },
+  '64-20006': { grades: ['B', 'C+', 'C', 'C-', 'C', 'C+'], failures: ['MATH 501'], retake: 'EDPT 201' },
   '64-20007': { grades: ['C-', 'D', 'D', 'D', 'D', 'D', 'D'], failures: ['CSEN 701', 'EDPT 201'], retake: 'PHYSp 301' },
   '64-20008': { grades: ['C', 'C-', 'D+', 'D', 'D', 'D', 'D'], failures: ['EDPT 201'], retake: 'CHEMp 102' },
   '64-20009': { grades: ['C-', 'D+', 'D', 'D+', 'D', 'D', 'D'], failures: ['EDPT 201'], retake: 'CHEMp 102' },

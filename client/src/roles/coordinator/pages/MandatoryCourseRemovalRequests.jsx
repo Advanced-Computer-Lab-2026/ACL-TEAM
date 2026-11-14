@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { PageHeader, Card, Alert, Field, Button, Table } from '../../../ui';
+import { PageHeader, Card, Alert, Field, Button, Table, ExpandableSearch } from '../../../ui';
 import api from '../../../api';
 
 const columns = [
@@ -24,15 +24,12 @@ export default function MandatoryCourseRemovalRequests() {
   const [advisors, setAdvisors] = useState([]);
   const [statuses, setStatuses] = useState([]);
 
-  const load = () => {
+  // overrides: values to use instead of the current state (state updates are not visible until the next render).
+  const load = (overrides = {}) => {
     setLoading(true);
     setError('');
-    const params = {};
-    if (search) params.search = search;
-    if (advisor) params.advisor = advisor;
-    if (status) params.status = status;
-    if (dateFrom) params.dateFrom = dateFrom;
-    if (dateTo) params.dateTo = dateTo;
+    const values = { search, advisor, status, dateFrom, dateTo, ...overrides };
+    const params = Object.fromEntries(Object.entries(values).filter(([, value]) => value));
     api.get('/mandatory-course-removal-requests', { params })
       .then(({ data }) => {
         setRequests(data.requests || []);
@@ -50,22 +47,29 @@ export default function MandatoryCourseRemovalRequests() {
     load();
   };
 
+  // Clears the filters; the search bar keeps its own value until it is closed.
   const clearFilters = () => {
-    setSearch('');
     setStatus('');
     setAdvisor('');
     setDateFrom('');
     setDateTo('');
-    setTimeout(() => load(), 0);
+    load({ status: '', advisor: '', dateFrom: '', dateTo: '' });
+  };
+
+  const clearSearch = () => {
+    if (!search) return;
+    setSearch('');
+    load({ search: '' });
   };
 
   return (
     <>
-      <PageHeader title="Mandatory-course removal requests" subtitle="Review and decide on requested removals." />
-      <Card title="Search and filters">
+      <PageHeader title="Mandatory-course removal requests" subtitle="Review and decide on requested removals."
+        actions={<ExpandableSearch label="Search" value={search} onChange={(event) => setSearch(event.target.value)}
+                                   onSubmit={() => load()} onClear={clearSearch} placeholder="Student ID, course code, advisor name" />} />
+      <Card title="Filters">
         <form onSubmit={applyFilters}>
           <div className="advisor-student-filter-fields">
-            <Field label="Search" name="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Student ID, course code, advisor name" />
             <Field as="select" label="Advisor" name="advisor" value={advisor} onChange={(event) => setAdvisor(event.target.value)}>
               <option value="">All advisors</option>
               {advisors.map((person) => <option key={person._id} value={person._id}>{person.fullName}</option>)}

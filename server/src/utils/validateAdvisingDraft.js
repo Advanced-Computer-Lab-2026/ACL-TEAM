@@ -3,6 +3,12 @@ const { overlaps } = require('./requestScheduleRules');
 
 // Requirements 79–80. Collect every issue rather than stopping at the first one.
 // Slot assignment reserves seats: a full slot is valid for an existing assignee.
+// Req 60 - humanities courses count as humanities; every other course counts as core.
+const bachelorCourseCounts = (courses = []) => ({
+  huma: courses.filter((course) => course.category === 'huma').length,
+  core: courses.filter((course) => course.category !== 'huma').length,
+});
+
 module.exports = function validateAdvisingDraft(draft, context) {
   const issues = [];
   const add = (code, message, courseCode) => issues.push({ code, message, ...(courseCode ? { courseCode } : {}) });
@@ -66,5 +72,11 @@ module.exports = function validateAdvisingDraft(draft, context) {
   if (hours.limit == null) add('UNKNOWN_ALLOWANCE', 'The student has no configured credit-hour allowance.');
   else if (hours.selected > hours.limit) add('CREDIT_HOURS_EXCEEDED', `${hours.selected} selected credit hours exceed the allowed or approved limit of ${hours.limit}.`);
   if (draft.bachelorProject && !['Approved', 'Not Required'].includes(draft.bachelorProject.approvalStatus)) add('PROJECT_APPROVAL_REQUIRED', 'Resolve the bachelor project extra-hours approval.');
+  if (draft.bachelorProject) {
+    const { core, huma } = bachelorCourseCounts(draft.courses);
+    if (core > 2) add('BACHELOR_COURSE_LIMIT', `With the bachelor project at most two core courses are allowed (${core} selected). Remove courses or request a mandatory-course removal.`);
+    if (huma > 2) add('BACHELOR_COURSE_LIMIT', `With the bachelor project at most two humanities courses are allowed (${huma} selected).`);
+  }
   return { valid: issues.length === 0, issues, hours };
 };
+module.exports.bachelorCourseCounts = bachelorCourseCounts;

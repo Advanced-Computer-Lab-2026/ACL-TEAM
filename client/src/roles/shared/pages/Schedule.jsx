@@ -134,7 +134,12 @@ export default function Schedule() {
   const title = studentId ? 'Student schedule' : 'My schedule';
   const termLabel = data?.term ? `${data.term.name} ${data.term.academicYear}` : 'No active academic term';
   const gridColumns = `minmax(6rem, 0.5fr) repeat(${Math.max(slots.length, 1)}, minmax(0, 1fr))`;
-  const courseRows = courses.map((course) => ({ ...course, id: course.registrationId || course.offeringId || course.code }));
+  // Req 60 - the bachelor project has no weekly sessions, so it is listed with the courses.
+  const project = data?.bachelorProject;
+  const courseRows = [
+    ...courses.map((course) => ({ ...course, id: course.registrationId || course.offeringId || course.code })),
+    ...(project ? [{ id: 'bachelor-project', code: project.code, name: `${project.name} (${project.semester} term · ${project.creditHours} credit hours · no weekly sessions)` }] : []),
+  ];
   const printRows = DAYS.map((day) => {
     const daySessions = sessions.filter((session) => session.day === day && scheduleSlotIndex(session) >= 0);
     return {
@@ -232,6 +237,7 @@ export default function Schedule() {
             ))}
           </tbody>
         </table>
+        {project && <p><strong>{project.code} {project.name}</strong> · {project.semester} term · {project.creditHours} credit hours (no weekly sessions)</p>}
       </section>
       <div className="schedule-page-heading">
         <h1 className="schedule-page-title">{title}</h1>
@@ -286,16 +292,16 @@ export default function Schedule() {
         </div>
       </section>
 
-      {courses.length === 0 ? (
+      {courseRows.length === 0 ? (
         <EmptyState>{data.term ? 'No registered courses in the current term.' : 'There is no current weekly schedule.'}</EmptyState>
       ) : (
         <>
-          <WeeklySchedule courses={courses} />
+          {courses.length > 0 && <WeeklySchedule courses={courses} />}
 
           <section className="schedule-section schedule-course-section" aria-label="Course list">
             <div className="schedule-section-heading">
               <h2>Registered Courses</h2>
-              <span>{courses.length} course{courses.length === 1 ? '' : 's'}</span>
+              <span>{courseRows.length} course{courseRows.length === 1 ? '' : 's'}</span>
             </div>
             <div className="schedule-course-list">
               <Table

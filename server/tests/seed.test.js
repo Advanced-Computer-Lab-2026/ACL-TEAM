@@ -96,7 +96,8 @@ it('derives each stored GPA from recorded grades and course hours, replacing suc
     const weightedTenths = contributing.reduce((total, result) => total
       + Math.round(numericGrade(result.grade) * 10) * courseOf(result).creditHours, 0);
     expect(student.gpa).toBe(Math.round(weightedTenths / hours) / 10);
-    expect(student.role).toBe(student.gpa >= 3.7 ? 'Advising Student' : 'Normal Student');
+    // Below 3.7 only a non-probation advising reason (req 59) keeps a student in advising.
+    expect(student.role).toBe(student.gpa >= 3.7 || student.advisingReason ? 'Advising Student' : 'Normal Student');
   }
 });
 

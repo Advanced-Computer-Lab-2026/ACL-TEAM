@@ -91,9 +91,9 @@ function isBachelorProjectEligible(student, courses, registrations) {
   return exceptions.length <= 2 && exceptions.every((code) => courseByCode.has(code));
 }
 
-function buildAdvisingStudentSummary(student, courses, registrations) {
-  const { standardAllowance, allowance } = calculateCreditHourAllowances(student);
-  const draft = student.advisingScheduleDraft;
+// The advising draft is the source of truth for an advising student's workflow; the stored user
+// fields are used only when there is no draft. The student list and details page both use this.
+function deriveWorkflow(student, draft) {
   const isAdvisingStudent = student.role === 'Advising Student';
   const workflowStatus = draft
     ? draft.status === 'Processed'
@@ -106,13 +106,21 @@ function buildAdvisingStudentSummary(student, courses, registrations) {
             ? 'Awaiting Payment Choice'
             : draft.status
     : isAdvisingStudent ? 'Not Started' : student.workflowStatus || 'Not Started';
+  return { workflowStatus, blockingStep: draft?.blockingStep || (isAdvisingStudent ? null : student.blockingStep || null) };
+}
+
+function buildAdvisingStudentSummary(student, courses, registrations) {
+  const { standardAllowance, allowance } = calculateCreditHourAllowances(student);
+  const draft = student.advisingScheduleDraft;
+  const isAdvisingStudent = student.role === 'Advising Student';
+  const { workflowStatus, blockingStep } = deriveWorkflow(student, draft);
   return {
     advisingReason: deriveAdvisingReason(student, registrations),
     scheduleStatus: draft ? (draft.status === 'Processed' ? 'Processed' : 'Open draft')
       : isAdvisingStudent ? 'Not started'
         : student.scheduleStatus || (student.workflowStatus && student.workflowStatus !== 'Not Started' ? student.workflowStatus : 'Not started'),
     workflowStatus,
-    blockingStep: draft?.blockingStep || (isAdvisingStudent ? null : student.blockingStep || null),
+    blockingStep,
     standardCreditHourAllowance: standardAllowance,
     creditHourAllowance: allowance,
     bachelorProjectEligible: isBachelorProjectEligible(student, courses, registrations),
@@ -125,4 +133,5 @@ module.exports = {
   deriveAdvisingReason,
   isBachelorProjectEligible,
   buildAdvisingStudentSummary,
+  deriveWorkflow,
 };

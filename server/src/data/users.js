@@ -19,14 +19,15 @@ const advisors = [
 
 // The ten evaluation-cohort students are simulated advising students. The seed
 // uses the same grade generator to calculate and persist their GPA.
-// Role and academic standing are always derived from GPA.
+// Role and academic standing are derived from GPA and, below 3.7, a non-probation advising reason.
 const rows = [
   ['64-20001', 'Omar Hassan', 'omar.hassan', 'CS', '5th', 'active'],
-  ['64-20002', 'Salma Adel', 'salma.adel', 'CS', '7th', 'active'],
+  ['64-20002', 'Salma Adel', 'salma.adel', 'CS', '7th', 'active', { advisingReason: 'Unattended courses' }],
   ['64-20003', 'Youssef Nabil', 'youssef.nabil', 'DMET', '6th', 'active'],
   ['64-20004', 'Mariam Sherif', 'mariam.sherif', 'DMET', '7th', 'active'],
-  ['64-20005', 'Ahmed Tarek', 'ahmed.tarek', 'CS', '9th', 'active'],
-  ['64-20006', 'Nour Ibrahim', 'nour.ibrahim', 'DMET', '9th', 'active'],
+  ['64-20005', 'Ahmed Tarek', 'ahmed.tarek', 'CS', '9th', 'active',
+    { advisingReason: 'Transfer from another major/university', transferOrigin: 'Mechatronics, Faculty of Engineering' }],
+  ['64-20006', 'Nour Ibrahim', 'nour.ibrahim', 'DMET', '9th', 'active', { advisingReason: 'More than two failed courses in a season' }],
   ['64-20007', 'Karim Mostafa', 'karim.mostafa', 'CS', '10th', 'active'],
   ['64-20008', 'Farah Emad', 'farah.emad', 'DMET', '4th', 'inactive'],
   ['64-20009', 'Hana Wael', 'hana.wael', 'CS', '3rd', 'active'],
@@ -36,9 +37,10 @@ const rows = [
 // advisorIndex preserves the supplied advisor assignment for each cohort student.
 function simulatedStudent(student) {
   const gpa = calculateGpa(buildAcademicHistory(student, courses)).gpa;
-  return { ...student, gpa, ...classifyGpa(gpa) };
+  return { ...student, gpa, ...classifyGpa(gpa, student.advisingReason) };
 }
-const students = rows.map(([studentId, fullName, prefix, major, studyGroup, enrollmentStatus], i) => simulatedStudent({
+const students = rows.map(([studentId, fullName, prefix, major, studyGroup, enrollmentStatus, extra = {}], i) => simulatedStudent({
+  ...extra,
   studentId, fullName, email: `${prefix}@student.guc.edu.eg`,
   faculty: 'MET', major, studyGroup,
   currentSemester: parseInt(studyGroup, 10), enrollmentStatus, advisorIndex: i % advisors.length,

@@ -59,7 +59,7 @@ const userSchema = new mongoose.Schema(
 
 userSchema.pre('validate', function () {
   if (isStudentRole(this.role) && validGpa(this.gpa)) {
-    Object.assign(this, classifyGpa(this.gpa));
+    Object.assign(this, classifyGpa(this.gpa, this.advisingReason));
   }
 });
 
@@ -74,14 +74,15 @@ userSchema.pre(['updateOne', 'findOneAndUpdate'], async function () {
     }
   }
   let values = { ...update.$setOnInsert, ...update, ...update.$set };
-  if (!['gpa', 'role', 'academicStanding'].some((key) => Object.hasOwn(values, key))) return;
-  const current = await this.model.findOne(this.getFilter()).select('role gpa').session(this.getOptions().session || null).lean();
+  if (!['gpa', 'role', 'academicStanding', 'advisingReason'].some((key) => Object.hasOwn(values, key))) return;
+  const current = await this.model.findOne(this.getFilter()).select('role gpa advisingReason').session(this.getOptions().session || null).lean();
   if (current) values = { ...update, ...update.$set };
   const role = values.role ?? current?.role;
   const gpa = Object.hasOwn(values, 'gpa') ? (values.gpa == null ? null : Number(values.gpa)) : current?.gpa;
   if (gpa != null && !validGpa(gpa)) throw new RangeError('GPA must be between 0.7 and 5.0');
+  const advisingReason = Object.hasOwn(values, 'advisingReason') ? values.advisingReason : current?.advisingReason;
   if (isStudentRole(role) && validGpa(gpa)) {
-    update.$set = { ...update.$set, ...classifyGpa(gpa) };
+    update.$set = { ...update.$set, ...classifyGpa(gpa, advisingReason) };
     if (current && current.role !== update.$set.role) {
       update.$inc = { ...update.$inc, tokenVersion: (update.$inc?.tokenVersion || 0) + 1 };
     }
