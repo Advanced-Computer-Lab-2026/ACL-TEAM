@@ -13,7 +13,12 @@ import { CATEGORY_LABEL, DECISION_TONE, egp, day, hoursText } from '../../shared
 const requestColumns = [
   {
     key: 'code', header: 'Request',
-    render: (r) => <><strong className="text-nowrap">{r.code}</strong><br /><span className="text-muted text-small text-nowrap">{r.term ? `${r.term.name} ${r.term.academicYear}` : '—'}</span></>,
+    render: (r) => (
+      <>
+        <Link className="text-nowrap" to={`/advisor/extra-hours-requests/${r._id}`}>{r.code}</Link><br />
+        <span className="text-muted text-small text-nowrap">{r.term ? `${r.term.name} ${r.term.academicYear}` : '—'}</span>
+      </>
+    ),
   },
   {
     key: 'items', header: 'Courses and hours',
@@ -233,7 +238,7 @@ export default function ExtraHoursRequestForm() {
             {fieldErrors.items && <Alert kind="error">{fieldErrors.items}</Alert>}
             <Field as="textarea" name="note" label="Note for the Coordinator (optional)" rows={3} maxLength={1000}
                    value={note} disabled={sending} error={fieldErrors.note}
-                   hint="For example, why the student needs these hours this term."
+                   hint="For example, why the student needs these hours this term. The student does not see this note."
                    onChange={(event) => setNote(event.target.value)} />
             <div className="toolbar">
               <Button type="submit" disabled={sending || blocked || !allValid || overMax || requestedHours < 1}>

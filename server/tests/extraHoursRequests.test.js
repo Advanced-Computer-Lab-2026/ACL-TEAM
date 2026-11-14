@@ -5,6 +5,7 @@ const Course = require('../src/models/Course');
 const Term = require('../src/models/Term');
 const AdvisingScheduleDraft = require('../src/models/AdvisingScheduleDraft');
 const ExtraHoursRequest = require('../src/models/ExtraHoursRequest');
+const FinancialRecord = require('../src/models/FinancialRecord');
 const { buildContext } = require('../src/controllers/draftScheduleController');
 const { buildGraduationPlan, GraduationPlanError } = require('../src/services/graduationPlanService');
 const app = require('../src/app');
@@ -25,6 +26,13 @@ jest.mock('../src/services/graduationPlanService', () => ({
   ...jest.requireActual('../src/services/graduationPlanService'),
   buildGraduationPlan: jest.fn(),
 }));
+jest.mock('../src/services/notificationService', () => ({
+  ...jest.requireActual('../src/services/notificationService'),
+  notifyExtraHoursDecision: jest.fn(async () => []),
+}));
+jest.mock('../src/utils/recordWorkflowAction', () => jest.fn(async () => ({})));
+const { notifyExtraHoursDecision } = require('../src/services/notificationService');
+const recordWorkflowAction = require('../src/utils/recordWorkflowAction');
 
 const ADVISOR_ID = '507f191e810c19729de860ea';
 const OTHER_ADVISOR_ID = '507f191e810c19729de860ef';
@@ -307,7 +315,11 @@ describe('GET /api/extra-hours-requests (reqs 84, 85)', () => {
       queryChain = chain([stored(), stored({ _id: '64c000000000000000000002', code: 'EHR-DEF456', decision: { status: 'Approved', note: 'OK', by: users[COORD_ID], at: new Date('2026-11-11') }, settlement: { option: 'Pay now', status: 'Paid' }, hoursActive: true })]);
       return queryChain;
     });
-    User.find.mockReturnValue(chain([{ _id: STUDENT_ID }]));
+    jest.spyOn(ExtraHoursRequest, 'distinct').mockResolvedValue([ADVISOR_ID, OTHER_ADVISOR_ID]);
+    // Student-ID search looks up students; the filter choices look up Advisors
+    User.find.mockImplementation((query) => (query.studentId
+      ? chain([{ _id: STUDENT_ID }])
+      : chain([{ _id: ADVISOR_ID, fullName: 'Dr. Advisor' }, { _id: OTHER_ADVISOR_ID, fullName: 'Other Advisor' }])));
   });
   const list = (query = '', as = COORD_ID) => request(app).get(`/api/extra-hours-requests${query}`).set('Authorization', tokenFor(as));
 
@@ -357,28 +369,127 @@ describe('GET /api/extra-hours-requests (reqs 84, 85)', () => {
     expect(ExtraHoursRequest.find).not.toHaveBeenCalled();
   });
 
+  it('filters by requesting Advisor, decision, settlement option and settlement status (req 86)', async () => {
+    const res = await list(`?advisor=${ADVISOR_ID}&decision=Approved&settlementOption=${encodeURIComponent('Pay now')}&settlementStatus=Paid`);
+    expect(res.statusCode).toBe(200);
+    expect(lastFilter).toEqual({
+      advisor: ADVISOR_ID, 'decision.status': 'Approved', 'settlement.option': 'Pay now', 'settlement.status': 'Paid',
+    });
+  });
+
+  it('combines the filters with the student-ID search', async () => {
+    await list(`?search=61-12345&decision=Pending&settlementStatus=${encodeURIComponent('Awaiting Payment Choice')}`);
+    expect(lastFilter).toEqual({
+      'decision.status': 'Pending',
+      'settlement.status': 'Awaiting Payment Choice',
+      $and: [{ student: { $in: [STUDENT_ID] } }],
+    });
+  });
+
+  it('gives the filter choices, listing only Advisors who made requests', async () => {
+    const res = await list();
+    expect(User.find).toHaveBeenCalledWith({ _id: { $in: [ADVISOR_ID, OTHER_ADVISOR_ID] } });
+    expect(res.body.filterOptions).toEqual({
+      advisors: [{ _id: ADVISOR_ID, fullName: 'Dr. Advisor' }, { _id: OTHER_ADVISOR_ID, fullName: 'Other Advisor' }],
+      decisions: ['Pending', 'Approved', 'Rejected', 'Withdrawn'],
+      settlementOptions: ['Pay now', 'Next installment'],
+      settlementStatuses: ['Awaiting Payment Choice', 'Paid', 'Deferred to Next Installment', 'Failed', 'Cancelled', 'Refunded'],
+    });
+  });
+
+  it('rejects unknown filter values with a message for each filter', async () => {
+    const res = await list('?advisor=someone&decision=Maybe&settlementOption=Cash&settlementStatus=Lost');
+    expect(res.statusCode).toBe(400);
+    expect(res.body.message).toBe('Please fix the highlighted filters');
+    expect(res.body.errors).toEqual({
+      advisor: 'Unknown Advisor',
+      decision: 'Unknown decision',
+      settlementOption: 'Unknown settlement option',
+      settlementStatus: 'Unknown settlement status',
+    });
+    expect(ExtraHoursRequest.find).not.toHaveBeenCalled();
+  });
+
+  it('keeps Advisors to their own requests even with an Advisor filter', async () => {
+    const res = await list(`?advisor=${OTHER_ADVISOR_ID}&decision=Rejected`, ADVISOR_ID);
+    expect(lastFilter).toEqual({ advisor: ADVISOR_ID, 'decision.status': 'Rejected' });
+    expect(res.body.filterOptions.advisors).toBeUndefined();
+  });
+
   it('shows Advisors only the requests they made, optionally for one student', async () => {
     await list(`?student=${STUDENT_ID}`, ADVISOR_ID);
     expect(lastFilter).toEqual({ advisor: ADVISOR_ID, $and: [{ student: STUDENT_ID }] });
     expect((await list('?student=nope', ADVISOR_ID)).statusCode).toBe(400);
   });
 
-  it('is not open to students', async () => {
-    users.S1 = { _id: 'S1', role: ROLES.ADVISING_STUDENT, isActive: true, tokenVersion: 0 };
-    expect((await list('', 'S1')).statusCode).toBe(403);
-    delete users.S1;
+  it('shows students only the requests made for them, without the Advisor\'s note to the Coordinator (req 95)', async () => {
+    users[STUDENT_ID] = { ...student, isActive: true, tokenVersion: 0 };
+    const res = await list(`?advisor=${OTHER_ADVISOR_ID}&decision=Approved`, STUDENT_ID);
+    expect(res.statusCode).toBe(200);
+    expect(lastFilter).toEqual({ student: STUDENT_ID, 'decision.status': 'Approved' });
+    expect(res.body.filterOptions.advisors).toBeUndefined();
+    expect(res.body.requests[0].history).toEqual([expect.objectContaining({ action: 'Submitted', note: '' })]);
+    delete users[STUDENT_ID];
   });
 
-  describe('GET /api/extra-hours-requests/:id (req 84)', () => {
+  it('is not open to other roles', async () => {
+    users.N1 = { _id: 'N1', role: ROLES.NORMAL_STUDENT, isActive: true, tokenVersion: 0 };
+    expect((await list('', 'N1')).statusCode).toBe(403);
+    delete users.N1;
+  });
+
+  describe('GET /api/extra-hours-requests/:id (reqs 84, 95)', () => {
     const open = (id, as = COORD_ID) => request(app).get(`/api/extra-hours-requests/${id}`).set('Authorization', tokenFor(as));
+    let recordQuery;
     beforeEach(() => {
-      jest.spyOn(ExtraHoursRequest, 'findById').mockImplementation((id) => chain(id === '64c000000000000000000001' ? stored() : null));
+      jest.spyOn(ExtraHoursRequest, 'findById').mockImplementation((id) => chain(id === '64c000000000000000000001' ? stored({
+        decision: { status: 'Approved', note: 'Approved for graduation', by: users[COORD_ID], at: new Date('2026-11-11') },
+        settlement: { option: 'Pay now', status: 'Paid' },
+        hoursActive: true,
+        history: [
+          { action: 'Submitted', by: users[ADVISOR_ID], note: 'Graduation', at: new Date('2026-11-10') },
+          { action: 'Approved', by: users[COORD_ID], note: 'Approved for graduation', at: new Date('2026-11-11') },
+          { action: 'Awaiting Payment Choice', note: 'The student can now pay now or add the amount to the next installment.', at: new Date('2026-11-11') },
+          { action: 'Paid', by: users[STUDENT_ID], note: 'TXN-2', at: new Date('2026-11-12') },
+        ],
+      }) : null));
+      jest.spyOn(FinancialRecord, 'find').mockImplementation((filter) => {
+        recordQuery = filter;
+        return chain([
+          { _id: 'f1', reference: 'TXN-1', option: 'Pay now', method: 'Gateway', amount: 2800, status: 'Failed', failedAt: new Date('2026-11-12T08:00:00Z'), createdAt: new Date('2026-11-12T07:59:00Z') },
+          { _id: 'f2', reference: 'TXN-2', option: 'Pay now', method: 'Gateway', amount: 2800, status: 'Paid', paidAt: new Date('2026-11-12T09:00:00Z'), createdAt: new Date('2026-11-12T08:58:00Z') },
+        ]);
+      });
     });
 
-    it('returns one request with all its details', async () => {
+    it('returns one request with all its details, status history and its payments', async () => {
       const res = await open('64c000000000000000000001');
       expect(res.statusCode).toBe(200);
-      expect(res.body.request).toMatchObject({ code: 'EHR-ABC123', totalCost: 2800, eligibility: { passed: true }, history: [{ action: 'Submitted' }] });
+      expect(res.body.request).toMatchObject({
+        code: 'EHR-ABC123', totalCost: 2800, eligibility: { passed: true },
+        decision: { status: 'Approved', note: 'Approved for graduation' },
+        settlement: { option: 'Pay now', status: 'Paid' },
+      });
+      expect(res.body.request.history.map((entry) => entry.action)).toEqual(['Submitted', 'Approved', 'Awaiting Payment Choice', 'Paid']);
+      expect(res.body.request.history[0].note).toBe('Graduation');
+      expect(recordQuery).toEqual({ request: '64c000000000000000000001' });
+      expect(res.body.records).toEqual([
+        { _id: 'f1', reference: 'TXN-1', option: 'Pay now', method: 'Gateway', amount: 2800, installment: null, status: 'Failed', relevantDate: '2026-11-12T08:00:00.000Z', reversal: null },
+        { _id: 'f2', reference: 'TXN-2', option: 'Pay now', method: 'Gateway', amount: 2800, installment: null, status: 'Paid', relevantDate: '2026-11-12T09:00:00.000Z', reversal: null },
+      ]);
+    });
+
+    it('lets the student open their own request, without the Advisor\'s note (req 95)', async () => {
+      users[STUDENT_ID] = { ...student, isActive: true, tokenVersion: 0 };
+      users.S2 = { _id: '507f191e810c19729de860ee', role: ROLES.ADVISING_STUDENT, isActive: true, tokenVersion: 0 };
+      const own = await open('64c000000000000000000001', STUDENT_ID);
+      expect(own.statusCode).toBe(200);
+      expect(own.body.request.history[0]).toMatchObject({ action: 'Submitted', note: '' });
+      expect(own.body.request.history[1]).toMatchObject({ action: 'Approved', note: 'Approved for graduation' });
+      expect(own.body.records).toHaveLength(2);
+      expect((await open('64c000000000000000000001', 'S2')).statusCode).toBe(404);
+      delete users[STUDENT_ID];
+      delete users.S2;
     });
 
     it('answers 404 for unknown ids and for requests made by another Advisor', async () => {
@@ -387,5 +498,147 @@ describe('GET /api/extra-hours-requests (reqs 84, 85)', () => {
       expect((await open('64c000000000000000000001', OTHER_ADVISOR_ID)).statusCode).toBe(404);
       expect((await open('64c000000000000000000001', ADVISOR_ID)).statusCode).toBe(200);
     });
+  });
+});
+
+// Req 87 - the Coordinator approves or rejects a pending request with a response note.
+describe('POST /api/extra-hours-requests/:id/decision (req 87)', () => {
+  const REQ_ID = '64c0000000000000000000aa';
+  let pending;
+  let lastUpdate;
+  beforeEach(() => {
+    pending = {
+      _id: REQ_ID, code: 'EHR-ABC123', student: STUDENT_ID, advisor: ADVISOR_ID, term: TERM_ID,
+      items: [{ code: 'CSEN 702', name: 'Microprocessors', creditHours: 2, repeated: false, pricePerHour: 800, subtotal: 1600 }],
+      requestedHours: 2, totalCost: 1600, hoursActive: false,
+      decision: { status: 'Pending' }, settlement: { option: null, status: null },
+      history: [{ action: 'Submitted', by: ADVISOR_ID, at: new Date('2026-11-10') }],
+      createdAt: new Date('2026-11-10'),
+    };
+    // The request itself is one of the student's requests for the term
+    context.extraRequests = [pending];
+    lastUpdate = null;
+    jest.spyOn(ExtraHoursRequest, 'findById').mockImplementation((id) => chain(id === REQ_ID ? pending : null));
+    jest.spyOn(ExtraHoursRequest, 'findOneAndUpdate').mockImplementation((filter, update, options) => {
+      lastUpdate = { filter, update, options };
+      const pushed = update.$push.history.$each || [update.$push.history];
+      return chain({
+        ...pending,
+        ...update.$set,
+        student, advisor: users[ADVISOR_ID], term,
+        history: [...pending.history, ...pushed],
+      });
+    });
+    jest.spyOn(AdvisingScheduleDraft, 'updateOne').mockResolvedValue({});
+    notifyExtraHoursDecision.mockClear();
+    recordWorkflowAction.mockClear();
+  });
+  const decide = (body, as = COORD_ID, id = REQ_ID) => request(app)
+    .post(`/api/extra-hours-requests/${id}/decision`)
+    .set('Authorization', tokenFor(as))
+    .send(body);
+
+  it('approves: confirms eligibility, waits for the payment choice and does not activate the hours', async () => {
+    const res = await decide({ decision: 'Approved', note: '  Approved for graduation  ' });
+
+    expect(res.statusCode).toBe(200);
+    expect(res.body.message).toBe('EHR-ABC123 approved. Mariam Adel can now choose how to pay; the extra hours are added after payment or deferral.');
+    expect(lastUpdate.filter).toEqual({ _id: REQ_ID, 'decision.status': 'Pending' });
+    expect(lastUpdate.options).toEqual({ new: true, runValidators: true });
+    const { $set, $push } = lastUpdate.update;
+    expect($set.decision).toMatchObject({ status: 'Approved', note: 'Approved for graduation' });
+    expect(String($set.decision.by)).toBe(COORD_ID);
+    expect($set.settlement).toEqual({ option: null, status: 'Awaiting Payment Choice' });
+    // This request is not counted twice: 30 allowed + 0 others + 2 requested = 32 of 33
+    expect($set.eligibility).toMatchObject({ passed: true, maxAllowedHours: 33 });
+    expect($set.eligibility.notes).toContain('30 allowed + 0 already approved or requested + 2 in this request = 32 of 33 hours.');
+    expect($push.history.$each.map((entry) => entry.action)).toEqual(['Approved', 'Awaiting Payment Choice']);
+    // Approval alone never activates the hours or touches the schedule
+    expect($set.hoursActive).toBeUndefined();
+    expect(AdvisingScheduleDraft.updateOne).not.toHaveBeenCalled();
+
+    expect(res.body.request).toMatchObject({
+      decision: { status: 'Approved', note: 'Approved for graduation' },
+      settlement: { option: null, status: 'Awaiting Payment Choice' },
+      hoursActive: false,
+    });
+    expect(recordWorkflowAction).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ _id: STUDENT_ID }), 'approval', 'Approved');
+    expect(notifyExtraHoursDecision).toHaveBeenCalledWith(
+      expect.objectContaining({ _id: STUDENT_ID, role: ROLES.ADVISING_STUDENT }),
+      { requestedHours: 2, decision: 'Approved', note: 'Approved for graduation' }
+    );
+  });
+
+  it('rejects with the response note and leaves the settlement empty', async () => {
+    const res = await decide({ decision: 'Rejected', note: 'Take it next term' });
+    expect(res.statusCode).toBe(200);
+    expect(res.body.message).toBe('EHR-ABC123 rejected.');
+    expect(lastUpdate.update.$set).toEqual({ decision: expect.objectContaining({ status: 'Rejected', note: 'Take it next term' }) });
+    expect(lastUpdate.update.$push.history).toMatchObject({ action: 'Rejected', note: 'Take it next term' });
+    expect(notifyExtraHoursDecision).toHaveBeenCalledWith(expect.anything(), { requestedHours: 2, decision: 'Rejected', note: 'Take it next term' });
+  });
+
+  it('needs a decision and a response note', async () => {
+    const res = await decide({ decision: 'Maybe', note: '   ' });
+    expect(res.statusCode).toBe(400);
+    expect(res.body.errors).toEqual({ decision: 'Choose Approve or Reject', note: 'Write a response note for the Advisor and the student' });
+    expect((await decide({ decision: 'Rejected', note: 'x'.repeat(1001) })).body.errors.note).toMatch(/under 1000 characters/);
+    expect(ExtraHoursRequest.findOneAndUpdate).not.toHaveBeenCalled();
+  });
+
+  it('only decides pending requests', async () => {
+    pending.decision = { status: 'Approved' };
+    const approved = await decide({ decision: 'Rejected', note: 'Changed my mind' });
+    expect(approved.statusCode).toBe(409);
+    expect(approved.body.message).toBe('This request was already approved');
+    pending.decision = { status: 'Withdrawn' };
+    expect((await decide({ decision: 'Approved', note: 'OK' })).body.message).toBe('This request was withdrawn by the Advisor and can no longer be decided');
+    expect((await decide({ decision: 'Approved', note: 'OK' }, COORD_ID, '64c0000000000000000000ff')).statusCode).toBe(404);
+  });
+
+  it('checks the rules again before approving', async () => {
+    context.onProbation = true;
+    context.allowance = 23;
+    const probation = await decide({ decision: 'Approved', note: 'OK' });
+    expect(probation.statusCode).toBe(409);
+    expect(probation.body.message).toBe('This request cannot be approved: Probation students cannot receive extra hours.');
+
+    context.onProbation = false;
+    context.allowance = 30;
+    context.extraRequests = [pending, { _id: 'other', code: 'EHR-OTHER', requestedHours: 2, decision: { status: 'Approved' }, settlement: { status: 'Awaiting Payment Choice' }, items: [] }];
+    const overMax = await decide({ decision: 'Approved', note: 'OK' });
+    expect(overMax.statusCode).toBe(409);
+    expect(overMax.body.message).toMatch(/34 credit hours, above the 33-hour maximum/);
+
+    context.extraRequests = [pending];
+    draft.courses.push({ courseCode: 'CSEN 702', creditHours: 5 });
+    const inDraft = await decide({ decision: 'Approved', note: 'OK' });
+    expect(inDraft.body.message).toBe('This request cannot be approved: CSEN 702 is now in the draft schedule or can no longer be taken this term.');
+    expect(ExtraHoursRequest.findOneAndUpdate).not.toHaveBeenCalled();
+  });
+
+  it('can still reject a request that no longer passes the rules', async () => {
+    context.onProbation = true;
+    context.allowance = 23;
+    expect((await decide({ decision: 'Rejected', note: 'Student is on probation now' })).statusCode).toBe(200);
+  });
+
+  it('does not decide twice when another Coordinator decided first', async () => {
+    ExtraHoursRequest.findOneAndUpdate.mockImplementation(() => chain(null));
+    const res = await decide({ decision: 'Approved', note: 'OK' });
+    expect(res.statusCode).toBe(409);
+    expect(res.body.message).toMatch(/decided by someone else just now/);
+    expect(notifyExtraHoursDecision).not.toHaveBeenCalled();
+  });
+
+  it('keeps the decision when the notification fails', async () => {
+    notifyExtraHoursDecision.mockRejectedValueOnce(new Error('mail down'));
+    jest.spyOn(console, 'error').mockImplementation(() => {});
+    expect((await decide({ decision: 'Rejected', note: 'No' })).statusCode).toBe(200);
+  });
+
+  it('is only for Coordinators', async () => {
+    expect((await decide({ decision: 'Approved', note: 'OK' }, ADVISOR_ID)).statusCode).toBe(403);
+    expect(ExtraHoursRequest.findOneAndUpdate).not.toHaveBeenCalled();
   });
 });

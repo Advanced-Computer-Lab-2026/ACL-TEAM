@@ -3,12 +3,17 @@ const Course = require('../models/Course');
 const Term = require('../models/Term');
 const AdvisingScheduleDraft = require('../models/AdvisingScheduleDraft');
 const ExtraHoursRequest = require('../models/ExtraHoursRequest');
+const FinancialRecord = require('../models/FinancialRecord');
 const ROLES = require('../constants/roles');
-const { PRICE_PER_HOUR, MAX_TOTAL_HOURS, MAX_EXTRA_NOT_GRADUATING } = require('../constants/extraHours');
+const {
+  PRICE_PER_HOUR, MAX_TOTAL_HOURS, MAX_EXTRA_NOT_GRADUATING, DECISIONS, SETTLEMENT_OPTIONS, SETTLEMENT_STATUSES,
+} = require('../constants/extraHours');
 const { buildContext } = require('./draftScheduleController');
 const { loadHistory } = require('./historyController');
 const { buildGraduationPlan, futureTerms, GraduationPlanError } = require('../services/graduationPlanService');
 const { calculateCreditHourAllowances } = require('../utils/advisingStudentSummary');
+const recordWorkflowAction = require('../utils/recordWorkflowAction');
+const { notifyExtraHoursDecision } = require('../services/notificationService');
 const {
   checkEligibility, storedEligibility, committedExtraHours, requestableCourses, validateItems,
 } = require('../utils/extraHoursRules');
@@ -18,6 +23,9 @@ const {
 // The request is made for the term of the student's draft schedule.
 // Req 84 - Coordinator: view all extra-hours requests and their details.
 // Req 85 - Coordinator: search extra-hours requests by student ID.
+// Req 86 - Coordinator: filter them by requesting Advisor, decision, settlement option and status.
+// Req 87 - Coordinator: approve or reject a request with a response note.
+// Req 95 - Advising Student, Advisor and Coordinator: view a request's status and decision history.
 
 const OPEN_DRAFT = ['Draft', 'Reopened', 'Pending Approval'];
 const STUDENT_FIELDS = 'studentId fullName email role advisor faculty major currentSemester gpa academicStanding';
@@ -44,8 +52,9 @@ const person = (user) => (user && typeof user === 'object' && user._id
   ? { _id: user._id, fullName: user.fullName, email: user.email }
   : null);
 
-// One request as the Advisor and the Coordinator see it (req 84).
-function toRow(request) {
+// One request as the Advisor, the Coordinator (req 84) and the student (req 95) see it.
+// The Advisor's note on submission is written for the Coordinator, so students do not get it.
+function toRow(request, { forStudent = false } = {}) {
   const student = request.student && typeof request.student === 'object' && request.student._id ? request.student : null;
   const term = request.term && typeof request.term === 'object' && request.term._id ? request.term : null;
   return {
@@ -71,9 +80,25 @@ function toRow(request) {
     settlement: { option: request.settlement?.option || null, status: request.settlement?.status || null },
     hoursActive: Boolean(request.hoursActive),
     submittedAt: request.createdAt,
-    history: (request.history || []).map(({ action, by, note, at }) => ({ action, by: person(by), note: note || '', at })),
+    history: (request.history || []).map(({ action, by, note, at }) => ({
+      action, by: person(by), note: forStudent && action === 'Submitted' ? '' : note || '', at,
+    })),
   };
 }
+
+// A payment attempt or deferred charge for a request (reqs 91-94), shown with its status (req 95)
+const recordRow = (record) => ({
+  _id: record._id,
+  reference: record.reference,
+  option: record.option,
+  method: record.method || null,
+  amount: record.amount,
+  installment: record.installment || null,
+  status: record.status,
+  // Same order as FinancialRecord's relevantDate virtual: the date of the latest status change
+  relevantDate: record.refundedAt || record.cancelledAt || record.paidAt || record.failedAt || record.deferredAt || record.createdAt,
+  reversal: record.reversal ? { kind: record.reversal.kind, reason: record.reversal.reason || '', at: record.reversal.at } : null,
+});
 
 const withPeople = (query) => query
   .populate('student', 'fullName studentId email major currentSemester')
@@ -249,24 +274,46 @@ exports.create = async (req, res) => {
 const OBJECT_ID = /^[a-f\d]{24}$/i;
 const escapeRegExp = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-// GET /api/extra-hours-requests?search=&student=
-// Req 84 - every request with its details, newest first. Advisors see only their own requests.
+// GET /api/extra-hours-requests?search=&student=&advisor=&decision=&settlementOption=&settlementStatus=
+// Req 84 - every request with its details, newest first. Advisors see only their own requests
+// and students only the requests made for them (req 95).
 // Req 85 - search by student ID: part of an ID also matches ("12345" finds 61-12345), and
 // several IDs can be separated by commas. `student` (database id) narrows to one student.
+// Req 86 - filters by requesting Advisor, Coordinator decision, settlement option and settlement
+// status; they combine with each other and with the search.
 exports.list = async (req, res) => {
   try {
-    const search = String(req.query.search || '').trim();
-    const studentId = String(req.query.student || '').trim();
-    if (search && !/^[\d\s,-]+$/.test(search)) {
+    const text = (name) => String(req.query[name] || '').trim();
+    const search = text('search');
+    const studentId = text('student');
+    const advisor = text('advisor');
+    const decision = text('decision');
+    const settlementOption = text('settlementOption');
+    const settlementStatus = text('settlementStatus');
+
+    const errors = {};
+    if (search && !/^[\d\s,-]+$/.test(search)) errors.search = 'Use the digits and hyphen of a student ID, for example 61-12345';
+    if (advisor && !OBJECT_ID.test(advisor)) errors.advisor = 'Unknown Advisor';
+    if (decision && !DECISIONS.includes(decision)) errors.decision = 'Unknown decision';
+    if (settlementOption && !SETTLEMENT_OPTIONS.includes(settlementOption)) errors.settlementOption = 'Unknown settlement option';
+    if (settlementStatus && !SETTLEMENT_STATUSES.includes(settlementStatus)) errors.settlementStatus = 'Unknown settlement status';
+    if (Object.keys(errors).length) {
+      const onlySearch = Object.keys(errors).length === 1 && errors.search;
       return res.status(400).json({
-        message: 'Search by student ID, for example 61-12345',
-        errors: { search: 'Use the digits and hyphen of a student ID, for example 61-12345' },
+        message: onlySearch ? 'Search by student ID, for example 61-12345' : 'Please fix the highlighted filters',
+        errors,
       });
     }
     if (studentId && !OBJECT_ID.test(studentId)) return res.status(400).json({ message: 'Unknown student' });
 
+    const { role } = req.user;
     const filter = {};
-    if (req.user.role === ROLES.ADVISOR) filter.advisor = req.user._id;
+    if (role === ROLES.ADVISOR) filter.advisor = req.user._id;
+    else if (role === ROLES.ADVISING_STUDENT) filter.student = req.user._id;
+    if (advisor && role === ROLES.COORDINATOR) filter.advisor = advisor;
+    if (decision) filter['decision.status'] = decision;
+    if (settlementOption) filter['settlement.option'] = settlementOption;
+    if (settlementStatus) filter['settlement.status'] = settlementStatus;
     const conditions = [];
     if (studentId) conditions.push({ student: studentId });
     const terms = search.split(',').map((term) => term.trim()).filter(Boolean).slice(0, 10);
@@ -283,24 +330,158 @@ exports.list = async (req, res) => {
       .sort({ createdAt: -1 })
       .limit(500)
       .lean();
-    return res.json({ requests: requests.map(toRow), total: requests.length });
+
+    // Filter choices (req 86). The Advisor list holds only Advisors who have made a request.
+    const filterOptions = { decisions: DECISIONS, settlementOptions: SETTLEMENT_OPTIONS, settlementStatuses: SETTLEMENT_STATUSES };
+    if (role === ROLES.COORDINATOR) {
+      const advisorIds = await ExtraHoursRequest.distinct('advisor');
+      const advisors = await User.find({ _id: { $in: advisorIds } }).select('fullName').sort({ fullName: 1 }).lean();
+      filterOptions.advisors = advisors.map((a) => ({ _id: a._id, fullName: a.fullName }));
+    }
+    const view = { forStudent: role === ROLES.ADVISING_STUDENT };
+    return res.json({ requests: requests.map((r) => toRow(r, view)), total: requests.length, filterOptions });
   } catch (err) {
     return fail(res, err, 'Could not load extra-hours requests');
   }
 };
 
-// GET /api/extra-hours-requests/:id - one request with all its details (req 84)
+// GET /api/extra-hours-requests/:id - one request with all its details (req 84), its status and
+// decision history and the payments or deferred charges made for it (req 95). Advisors open only
+// their own requests and students only theirs.
 exports.get = async (req, res) => {
   try {
     const id = String(req.params.id || '');
     const found = OBJECT_ID.test(id) ? await withPeople(ExtraHoursRequest.findById(id)).lean() : null;
-    const ownerId = found?.advisor?._id || found?.advisor;
-    if (!found || (req.user.role === ROLES.ADVISOR && String(ownerId) !== String(req.user._id))) {
-      return res.status(404).json({ message: 'Extra-hours request not found' });
-    }
-    return res.json({ request: toRow(found) });
+    const idOf = (value) => String(value?._id || value);
+    const { role } = req.user;
+    const hidden = !found
+      || (role === ROLES.ADVISOR && idOf(found.advisor) !== String(req.user._id))
+      || (role === ROLES.ADVISING_STUDENT && idOf(found.student) !== String(req.user._id));
+    if (hidden) return res.status(404).json({ message: 'Extra-hours request not found' });
+
+    const records = await FinancialRecord.find({ request: found._id }).sort({ createdAt: 1 }).lean();
+    return res.json({
+      request: toRow(found, { forStudent: role === ROLES.ADVISING_STUDENT }),
+      records: records.map(recordRow),
+    });
   } catch (err) {
     return fail(res, err, 'Could not load the extra-hours request');
+  }
+};
+
+// Approval confirms the eligibility rules again (req 87), because the student's draft, standing
+// or other requests may have changed since the Advisor sent this one. Returns the check and
+// the reasons approval is not possible now.
+async function approvalCheck(request, student) {
+  const { draft, context, base } = await loadRequestState(student);
+  const others = (context.extraRequests || []).filter((other) => String(other._id) !== String(request._id));
+  const check = checkEligibility({
+    ...base,
+    committedHours: base.onProbation ? 0 : committedExtraHours(others, draft?.approvedExtraHours),
+    requestedHours: request.requestedHours,
+  });
+  const problems = [...check.problems];
+  if (!draftIsOpen(draft)) {
+    problems.push(draft
+      ? `The student's schedule is "${draft.status}", so courses cannot be added to it now.`
+      : 'The student no longer has a draft schedule.');
+  } else if (request.term && context.term && String(request.term) !== String(context.term._id)) {
+    problems.push(`The student's draft schedule is now for ${context.term.name} ${context.term.academicYear}, not the term of this request.`);
+  }
+  const stillRequestable = new Set(requestableCourses(context, draft, others).map((course) => course.code));
+  for (const item of request.items || []) {
+    if (!stillRequestable.has(item.code)) {
+      problems.push(`${item.code} is now in the draft schedule or can no longer be taken this term.`);
+    }
+  }
+  return { check, problems };
+}
+
+// POST /api/extra-hours-requests/:id/decision  body: { decision: 'Approved' | 'Rejected', note }
+// Req 87 - only a Pending request can be decided, and the response note is required. Approval
+// confirms the eligibility rules and the itemized cost and moves the request to "Awaiting
+// Payment Choice" so the student can settle it (req 90). It does not activate the extra hours
+// or add the courses to the schedule; that happens after payment or deferral (reqs 91, 92).
+exports.decide = async (req, res) => {
+  try {
+    const decision = String(req.body?.decision || '').trim();
+    const note = typeof req.body?.note === 'string' ? req.body.note.trim() : '';
+    const errors = {};
+    if (!['Approved', 'Rejected'].includes(decision)) errors.decision = 'Choose Approve or Reject';
+    if (!note) errors.note = 'Write a response note for the Advisor and the student';
+    else if (note.length > MAX_NOTE) errors.note = `Keep the note under ${MAX_NOTE} characters`;
+    if (Object.keys(errors).length) throw new HttpError(400, 'Please fix the highlighted fields', { errors });
+
+    const id = String(req.params.id || '');
+    const request = OBJECT_ID.test(id) ? await ExtraHoursRequest.findById(id).lean() : null;
+    if (!request) throw new HttpError(404, 'Extra-hours request not found');
+    const current = request.decision?.status || 'Pending';
+    if (current !== 'Pending') {
+      throw new HttpError(409, current === 'Withdrawn'
+        ? 'This request was withdrawn by the Advisor and can no longer be decided'
+        : `This request was already ${current.toLowerCase()}`);
+    }
+    const student = await User.findById(request.student).select(STUDENT_FIELDS).lean();
+    if (!student) throw new HttpError(404, 'The student of this request no longer exists');
+
+    const at = new Date();
+    const by = req.user._id;
+    let update;
+    if (decision === 'Approved') {
+      const { check, problems } = await approvalCheck(request, student);
+      if (problems.length) {
+        throw new HttpError(409, `This request cannot be approved: ${problems[0]}`, { problems, eligibility: check });
+      }
+      update = {
+        $set: {
+          decision: { status: 'Approved', note, by, at },
+          settlement: { option: null, status: 'Awaiting Payment Choice' },
+          eligibility: storedEligibility(check),
+        },
+        $push: {
+          history: {
+            $each: [
+              { action: 'Approved', by, note, at },
+              { action: 'Awaiting Payment Choice', at, note: 'The student can now pay now or add the amount to the next installment.' },
+            ],
+          },
+        },
+      };
+    } else {
+      update = {
+        $set: { decision: { status: 'Rejected', note, by, at } },
+        $push: { history: { action: 'Rejected', by, note, at } },
+      };
+    }
+
+    // Only a request that is still Pending is changed, so two Coordinators cannot both decide it
+    const saved = await withPeople(ExtraHoursRequest.findOneAndUpdate(
+      { _id: request._id, 'decision.status': 'Pending' },
+      update,
+      { new: true, runValidators: true }
+    )).lean();
+    if (!saved) throw new HttpError(409, 'This request was decided by someone else just now. Refresh the page to see the decision.');
+
+    // The decision is saved; a failed log entry or notification must not undo it
+    try {
+      await recordWorkflowAction(req, student, 'approval', decision);
+    } catch (err) {
+      console.error('Could not record the extra-hours decision:', err.message);
+    }
+    try {
+      await notifyExtraHoursDecision(student, { requestedHours: saved.requestedHours, decision, note });
+    } catch (err) {
+      console.error('Could not notify the student of the extra-hours decision:', err.message);
+    }
+
+    return res.json({
+      message: decision === 'Approved'
+        ? `${saved.code} approved. ${student.fullName} can now choose how to pay; the extra hours are added after payment or deferral.`
+        : `${saved.code} rejected.`,
+      request: toRow(saved),
+    });
+  } catch (err) {
+    return fail(res, err, 'Could not save the decision');
   }
 };
 

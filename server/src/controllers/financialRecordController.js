@@ -87,4 +87,22 @@ exports.list = async (req, res) => {
   }
 };
 
+// GET /api/financial-records/mine
+// Req 97 - Advising Student: my extra-hours payments and deferred charges, each with its
+// settlement option and status, newest first by the date of its latest status change.
+exports.mine = async (req, res) => {
+  try {
+    const records = await FinancialRecord.find({ student: req.user._id })
+      .sort({ createdAt: -1 })
+      .limit(500);
+    const rows = records
+      .map(toRow)
+      .map(({ student, ...row }) => row)
+      .sort((a, b) => new Date(b.relevantDate) - new Date(a.relevantDate));
+    res.json({ records: rows, total: rows.length });
+  } catch (err) {
+    res.status(500).json({ message: 'Could not load your extra-hours payments' });
+  }
+};
+
 exports.ping = (req, res) => res.json({ module: 'financial-records' });
