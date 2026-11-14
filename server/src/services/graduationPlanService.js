@@ -172,6 +172,7 @@ function buildGraduationPlan({
         creditHours: course.creditHours,
         prerequisites: course.prerequisites || [],
         conditionalPrerequisites: conditional,
+        offeringSeasons: seasons,
       });
       term.creditHours += course.creditHours;
       scheduledTerms.set(course.code, termIndex);
@@ -208,8 +209,153 @@ function buildGraduationPlan({
   };
 }
 
+function buildPlanWithUnassignedFailedCourse(options) {
+  try {
+    return buildGraduationPlan(options);
+  } catch (error) {
+    const failedCourses = options.failedCourses || [];
+    if (!(error instanceof GraduationPlanError) || failedCourses.length !== 1
+      || !error.blockers.some((blocker) => blocker.courseCode === failedCourses[0].code)) {
+      throw error;
+    }
+
+    const failedCourse = failedCourses[0];
+    const fallback = buildGraduationPlan({
+      ...options,
+      remainingCourses: options.remainingCourses.filter((course) => course.code !== failedCourse.code),
+      completedCodes: [...options.completedCodes, failedCourse.code],
+    });
+    const termIndices = new Map(options.terms.map((term, index) => [termKey(term), index]));
+    const lastScheduledIndex = Math.max(
+      -1,
+      ...fallback.terms.map((term) => termIndices.get(termKey(term)) ?? -1)
+    );
+    const editableTerms = options.terms.slice(lastScheduledIndex + 1, lastScheduledIndex + 4)
+      .map((term) => ({
+        name: term.name,
+        academicYear: term.academicYear,
+        creditHourLimit: options.baseCreditHourLimit + (term.approvedExtraHours || 0),
+        approvedExtraHours: term.approvedExtraHours || 0,
+        creditHours: 0,
+        courses: [],
+      }));
+    const failedPlanCourse = options.remainingCourses.find((course) => course.code === failedCourse.code);
+    const catalogCourse = options.catalogCourses.find((course) => course.code === failedCourse.code);
+    fallback.terms.push(...editableTerms);
+    fallback.remainingCourseCount += 1;
+    fallback.unassignedCourses = [{
+      code: failedCourse.code,
+      name: failedCourse.name,
+      reason: error.message,
+      creditHours: failedPlanCourse.creditHours ?? catalogCourse?.creditHours,
+      prerequisites: catalogCourse?.prerequisites || failedPlanCourse.prerequisites || [],
+      offeringSeasons: catalogCourse?.offeringSeason || failedPlanCourse.offeringSeason || [],
+    }];
+    fallback.assumptions = [
+      ...fallback.assumptions,
+      `The failed course ${failedCourse.code} is unassigned pending an approved exit-exam request.`,
+    ];
+    return fallback;
+  }
+}
+
+function reassignGraduationPlan({ plan, assignments, catalogCourses }) {
+  if (!Array.isArray(assignments)) {
+    throw new GraduationPlanError('Course assignments must be provided as a list.');
+  }
+
+  const terms = (plan.terms || []).map((term) => ({ ...term, courses: [] }));
+  const termIndices = new Map(terms.map((term, index) => [termKey(term), index]));
+  const approvedExitExamCode = plan.exitExamSubstitution?.decision === 'Approved'
+    ? plan.exitExamSubstitution.courseCode
+    : null;
+  const preservedExitExamCourses = (plan.unassignedCourses || []).filter((course) => (
+    course.code === approvedExitExamCode
+  ));
+  const existingCourses = [
+    ...(plan.terms || []).flatMap((term) => term.courses || []),
+    ...(plan.unassignedCourses || []).filter((course) => course.code !== approvedExitExamCode),
+  ];
+  const coursesByCode = new Map(existingCourses.map((course) => [course.code, course]));
+  if (coursesByCode.size !== existingCourses.length || assignments.length !== existingCourses.length) {
+    throw new GraduationPlanError('Each planned course must have exactly one term assignment.');
+  }
+
+  const catalogByCode = new Map(catalogCourses.map((course) => [course.code, course]));
+  const assignmentByCode = new Map();
+  for (const assignment of assignments) {
+    const courseCode = typeof assignment?.courseCode === 'string' ? assignment.courseCode.trim() : '';
+    const key = typeof assignment?.termKey === 'string' ? assignment.termKey : '';
+    if (!coursesByCode.has(courseCode) || assignmentByCode.has(courseCode)) {
+      throw new GraduationPlanError('Assignments must refer to each existing planned course exactly once.');
+    }
+    if (!termIndices.has(key)) {
+      throw new GraduationPlanError(`Choose a valid planned term for ${courseCode}.`);
+    }
+    assignmentByCode.set(courseCode, termIndices.get(key));
+  }
+
+  for (const course of existingCourses) {
+    const termIndex = assignmentByCode.get(course.code);
+    if (termIndex === undefined) {
+      throw new GraduationPlanError(`Choose a planned term for ${course.code}.`);
+    }
+    const catalogCourse = catalogByCode.get(course.code);
+    if (!catalogCourse) {
+      throw new GraduationPlanError(`${course.code} is no longer available in the course catalogue.`);
+    }
+    const seasons = catalogCourse.offeringSeason?.length
+      ? catalogCourse.offeringSeason
+      : course.offeringSeasons || [];
+    if (!seasons.includes(terms[termIndex].name)) {
+      throw new GraduationPlanError(`${course.code} is not offered in ${terms[termIndex].name}.`);
+    }
+    terms[termIndex].courses.push({
+      ...course,
+      name: course.name || catalogCourse.name,
+      creditHours: course.creditHours ?? catalogCourse.creditHours,
+      prerequisites: catalogCourse.prerequisites || course.prerequisites || [],
+      offeringSeasons: seasons,
+    });
+  }
+
+  for (const course of existingCourses) {
+    const courseTerm = assignmentByCode.get(course.code);
+    const prerequisites = catalogByCode.get(course.code)?.prerequisites || course.prerequisites || [];
+    for (const prerequisite of prerequisites) {
+      if (assignmentByCode.has(prerequisite) && assignmentByCode.get(prerequisite) >= courseTerm) {
+        throw new GraduationPlanError(
+          `${course.code} must be scheduled after its prerequisite ${prerequisite}.`
+        );
+      }
+    }
+  }
+
+  for (const term of terms) {
+    term.creditHours = term.courses.reduce((total, course) => total + course.creditHours, 0);
+    if (term.creditHours > term.creditHourLimit) {
+      throw new GraduationPlanError(
+        `${term.name} ${term.academicYear} exceeds its ${term.creditHourLimit}-credit limit.`
+      );
+    }
+  }
+
+  return {
+    ...plan,
+    terms,
+    unassignedCourses: preservedExitExamCourses,
+    totalCreditHours: terms.reduce((total, term) => total + term.creditHours, 0),
+    remainingCourseCount: existingCourses.length + preservedExitExamCourses.length,
+    assumptions: (plan.assumptions || []).filter((assumption) => !existingCourses.some((course) => (
+      assumption.startsWith(`The failed course ${course.code} is unassigned pending an approved exit-exam request.`)
+    ))),
+  };
+}
+
 module.exports = {
   GraduationPlanError,
   buildGraduationPlan,
+  buildPlanWithUnassignedFailedCourse,
   futureTerms,
+  reassignGraduationPlan,
 };

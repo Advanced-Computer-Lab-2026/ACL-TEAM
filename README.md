@@ -132,14 +132,41 @@ courses may satisfy later prerequisites; the plan labels those placements as
 conditional on passing the current courses. Elective catalogue options are not
 treated as required courses.
 
-Plans are saved per student and advisor. A plan that cannot place every course
-is reported with its blocking prerequisite, offering, or credit-hour constraint
-instead of saving a partial plan. An advisor may record one failed course's exit
-exam result for their assigned advising student. Only a recorded **Passed**
-result removes that specific unresolved failed course from the remaining-course
-plan; a failed result keeps it scheduled. Plan generation is available through
-`POST /api/graduation-plans/mine/generate`; exit-exam results are recorded at
-`POST /api/graduation-plans/:studentId/exit-exam`.
+Plans are saved per student and advisor. If the planner cannot place the sole
+remaining failed course, it saves the other assignments and records the course
+as unassigned; other blocking prerequisite, offering, or credit-hour constraints
+still prevent saving. The Advisor may request an exit exam for that course with
+a written reason. A Coordinator approves or rejects the request with a response
+note in **Pending work**. Only an approved request allows that one failed course
+to be represented by an exit exam in the plan without term placement. If the
+Coordinator rejects the request, the Advisor must assign the course to a valid
+upcoming term; a rejected request cannot be resubmitted. An approved request can
+also be followed by recording the exam result; only a recorded **Passed** result
+removes the course from the remaining-course requirements, while a failed result
+keeps it required and requires term placement before submission. Generated
+plans are saved as private drafts owned by their creating Advisor. Only that
+Advisor can view, update, or delete a draft; it is not shared with students,
+Coordinators, or other Advisors.
+Plan updates and deletions are allowed only while the plan remains a draft.
+The Advisor can submit a final plan only after all remaining courses are
+assigned to upcoming Winter, Spring, or Summer terms, except for one failed
+course represented by an approved exit exam. Submitted plans are read-only
+while awaiting a Coordinator decision; Coordinator acceptance or rejection of
+graduation plans is not yet implemented.
+From a student's details page, the assigned Advisor can open that student's
+draft or submitted plan. Coordinators can open a plan from student details only
+after it has been submitted; private drafts remain unavailable to them.
+The advisor page has a separate generate/regenerate action for each student.
+Draft edits can move planned courses between terms; a course cannot be moved
+before a planned prerequisite, into a term when it is not offered, or beyond a
+term's credit-hour limit. These constraints are checked by the API when saving.
+Individual plan generation is available through
+`POST /api/graduation-plans/:studentId/generate`; bulk generation remains
+available through `POST /api/graduation-plans/mine/generate`. Exit-exam requests
+and approved exam results use `POST /api/graduation-plans/:studentId/exit-exam`.
+Plan submission uses `PUT /api/graduation-plans/:studentId` with
+`{ status: "Submitted" }`; the Coordinator reviews exit-exam requests from the
+existing `GET /api/pending-work` dashboard.
 
 Backend verification: `cd server` then `npm test -- --runInBand tests/pendingWork.test.js`.
 Full browser verification: `cd client` then `npm run test:pending-work`.

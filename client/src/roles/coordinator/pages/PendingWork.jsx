@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import api, { getErrorMessage } from '../../../api';
-import { Alert, Badge, Button, EmptyState, Field, MenuIcon, PageHeader, StudentTypeBadge } from '../../../ui';
+import { Alert, Badge, Button, Card, EmptyState, Field, MenuIcon, PageHeader, StudentTypeBadge } from '../../../ui';
+import { useToast, withToast } from '../../../feedback/ToastContext';
 
 const base = '/coordinator';
 const groupOptions = { studentType: 'Student type', requestType: 'Request type', advisor: 'Advisor' };
@@ -86,9 +87,12 @@ function StudentRows({ students }) {
 }
 
 export default function PendingWork() {
+  const toast = useToast();
   const [params, setParams] = useSearchParams();
   const [state, setState] = useState({ data: null, loading: true, error: '' });
   const [revision, setRevision] = useState(0);
+  const [exitExamNotes, setExitExamNotes] = useState({});
+  const [decidingExitExam, setDecidingExitExam] = useState('');
   const resultsHeading = useRef(null);
   const focusTasksOnChange = useRef(false);
   const value = (key) => params.get(key) || '';
@@ -134,6 +138,7 @@ export default function PendingWork() {
   }, []);
 
   const students = state.data?.students || [];
+  const exitExamRequests = state.data?.exitExamRequests || [];
   const requestTypes = state.data?.requestTypes || {};
   const advisors = useMemo(() => [...new Map(students.filter((s) => s.advisor)
     .map((s) => [s.advisor._id, s.advisor])).values()].sort((a, b) => a.fullName.localeCompare(b.fullName)), [state.data]);
@@ -162,6 +167,23 @@ export default function PendingWork() {
     }
   }
   const summary = state.data?.summary;
+  const decideExitExamRequest = async (request, status) => {
+    const responseNote = String(exitExamNotes[request._id] || '').trim();
+    setDecidingExitExam(request._id);
+    try {
+      await withToast(toast, () => api.patch(`/graduation-plans/${encodeURIComponent(request.student._id)}`, {
+        exitExamRequestDecision: { requestId: request._id, status, responseNote },
+      }), {
+        success: `Exit-exam request ${status.toLowerCase()}.`,
+        error: `Could not ${status.toLowerCase()} the exit-exam request.`,
+      });
+      setRevision((number) => number + 1);
+    } catch {
+      // withToast reports the decision failure.
+    } finally {
+      setDecidingExitExam('');
+    }
+  };
   const stats = [
     { label: 'All students', count: summary?.students, icon: 'students', mode: 'all', detail: 'Normal and advising students' },
     { label: 'Need follow-up', count: summary?.needsAction, icon: 'history', mode: 'pending', detail: 'Students with an outstanding step' },
@@ -173,6 +195,60 @@ export default function PendingWork() {
       <PageHeader title="Pending work" subtitle="Every student, every next step. Follow the workflow from request to completion."
         meta={<Badge tone="info">System-derived statuses</Badge>}
         actions={<Button variant="secondary" disabled={state.loading} onClick={() => setRevision((number) => number + 1)}>{state.loading ? 'Refreshing…' : 'Refresh dashboard'}</Button>} />
+      {exitExamRequests.length > 0 && (
+        <Card title={`Exit-exam requests (${exitExamRequests.length})`}>
+          {exitExamRequests.map((request) => (
+            <section key={request._id} className="mt-3">
+              <h3>
+                {request.student?.fullName || 'Student'} ({request.student?.studentId || 'ID unavailable'}) — {request.courseCode}
+                {' '}
+                <Badge tone={request.status === 'Pending' ? 'warning' : request.status === 'Approved' ? 'success' : 'danger'}>
+                  {request.status}
+                </Badge>
+              </h3>
+              <p>{request.reason}</p>
+              <p className="text-muted text-small">Advisor: {request.advisor?.fullName || 'Unknown'}</p>
+              {request.status === 'Pending' ? (
+                <>
+                  <Field
+                    as="textarea"
+                    label={`Response note for ${request.courseCode}`}
+                    name={`exit-exam-response-${request._id}`}
+                    value={exitExamNotes[request._id] || ''}
+                    required
+                    minLength={3}
+                    maxLength={1000}
+                    onChange={(event) => setExitExamNotes((current) => ({
+                      ...current,
+                      [request._id]: event.target.value,
+                    }))}
+                    hint="A response note is required for either decision."
+                  />
+                  <div className="toolbar">
+                    <Button
+                      onClick={() => decideExitExamRequest(request, 'Approved')}
+                      disabled={decidingExitExam === request._id
+                        || String(exitExamNotes[request._id] || '').trim().length < 3}
+                    >
+                      {decidingExitExam === request._id ? 'Saving decision…' : 'Approve request'}
+                    </Button>
+                    <Button
+                      variant="danger"
+                      onClick={() => decideExitExamRequest(request, 'Rejected')}
+                      disabled={decidingExitExam === request._id
+                        || String(exitExamNotes[request._id] || '').trim().length < 3}
+                    >
+                      Reject request
+                    </Button>
+                  </div>
+                </>
+              ) : (
+                <p className="text-muted mb-0">Coordinator response: {request.responseNote}</p>
+              )}
+            </section>
+          ))}
+        </Card>
+      )}
       <div className="pending-work-stats" aria-label="Workflow overview">
         {stats.map((stat) => (
           <button key={stat.label} type="button" className={`pending-work-stat${view === stat.mode ? ' is-selected' : ''}`}
