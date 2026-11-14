@@ -3,6 +3,7 @@ const Course = require('../models/Course');
 const Term = require('../models/Term');
 const AdvisingScheduleDraft = require('../models/AdvisingScheduleDraft');
 const ExtraHoursRequest = require('../models/ExtraHoursRequest');
+const FinancialRecord = require('../models/FinancialRecord');
 const ROLES = require('../constants/roles');
 const {
   PRICE_PER_HOUR, MAX_TOTAL_HOURS, MAX_EXTRA_NOT_GRADUATING, DECISIONS, SETTLEMENT_OPTIONS, SETTLEMENT_STATUSES,
@@ -24,6 +25,7 @@ const {
 // Req 85 - Coordinator: search extra-hours requests by student ID.
 // Req 86 - Coordinator: filter them by requesting Advisor, decision, settlement option and status.
 // Req 87 - Coordinator: approve or reject a request with a response note.
+// Req 95 - Advising Student, Advisor and Coordinator: view a request's status and decision history.
 
 const OPEN_DRAFT = ['Draft', 'Reopened', 'Pending Approval'];
 const STUDENT_FIELDS = 'studentId fullName email role advisor faculty major currentSemester gpa academicStanding';
@@ -50,8 +52,9 @@ const person = (user) => (user && typeof user === 'object' && user._id
   ? { _id: user._id, fullName: user.fullName, email: user.email }
   : null);
 
-// One request as the Advisor and the Coordinator see it (req 84).
-function toRow(request) {
+// One request as the Advisor, the Coordinator (req 84) and the student (req 95) see it.
+// The Advisor's note on submission is written for the Coordinator, so students do not get it.
+function toRow(request, { forStudent = false } = {}) {
   const student = request.student && typeof request.student === 'object' && request.student._id ? request.student : null;
   const term = request.term && typeof request.term === 'object' && request.term._id ? request.term : null;
   return {
@@ -77,9 +80,25 @@ function toRow(request) {
     settlement: { option: request.settlement?.option || null, status: request.settlement?.status || null },
     hoursActive: Boolean(request.hoursActive),
     submittedAt: request.createdAt,
-    history: (request.history || []).map(({ action, by, note, at }) => ({ action, by: person(by), note: note || '', at })),
+    history: (request.history || []).map(({ action, by, note, at }) => ({
+      action, by: person(by), note: forStudent && action === 'Submitted' ? '' : note || '', at,
+    })),
   };
 }
+
+// A payment attempt or deferred charge for a request (reqs 91-94), shown with its status (req 95)
+const recordRow = (record) => ({
+  _id: record._id,
+  reference: record.reference,
+  option: record.option,
+  method: record.method || null,
+  amount: record.amount,
+  installment: record.installment || null,
+  status: record.status,
+  // Same order as FinancialRecord's relevantDate virtual: the date of the latest status change
+  relevantDate: record.refundedAt || record.cancelledAt || record.paidAt || record.failedAt || record.deferredAt || record.createdAt,
+  reversal: record.reversal ? { kind: record.reversal.kind, reason: record.reversal.reason || '', at: record.reversal.at } : null,
+});
 
 const withPeople = (query) => query
   .populate('student', 'fullName studentId email major currentSemester')
@@ -256,7 +275,8 @@ const OBJECT_ID = /^[a-f\d]{24}$/i;
 const escapeRegExp = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 // GET /api/extra-hours-requests?search=&student=&advisor=&decision=&settlementOption=&settlementStatus=
-// Req 84 - every request with its details, newest first. Advisors see only their own requests.
+// Req 84 - every request with its details, newest first. Advisors see only their own requests
+// and students only the requests made for them (req 95).
 // Req 85 - search by student ID: part of an ID also matches ("12345" finds 61-12345), and
 // several IDs can be separated by commas. `student` (database id) narrows to one student.
 // Req 86 - filters by requesting Advisor, Coordinator decision, settlement option and settlement
@@ -286,9 +306,11 @@ exports.list = async (req, res) => {
     }
     if (studentId && !OBJECT_ID.test(studentId)) return res.status(400).json({ message: 'Unknown student' });
 
+    const { role } = req.user;
     const filter = {};
-    if (req.user.role === ROLES.ADVISOR) filter.advisor = req.user._id;
-    else if (advisor) filter.advisor = advisor;
+    if (role === ROLES.ADVISOR) filter.advisor = req.user._id;
+    else if (role === ROLES.ADVISING_STUDENT) filter.student = req.user._id;
+    if (advisor && role === ROLES.COORDINATOR) filter.advisor = advisor;
     if (decision) filter['decision.status'] = decision;
     if (settlementOption) filter['settlement.option'] = settlementOption;
     if (settlementStatus) filter['settlement.status'] = settlementStatus;
@@ -311,27 +333,37 @@ exports.list = async (req, res) => {
 
     // Filter choices (req 86). The Advisor list holds only Advisors who have made a request.
     const filterOptions = { decisions: DECISIONS, settlementOptions: SETTLEMENT_OPTIONS, settlementStatuses: SETTLEMENT_STATUSES };
-    if (req.user.role === ROLES.COORDINATOR) {
+    if (role === ROLES.COORDINATOR) {
       const advisorIds = await ExtraHoursRequest.distinct('advisor');
       const advisors = await User.find({ _id: { $in: advisorIds } }).select('fullName').sort({ fullName: 1 }).lean();
       filterOptions.advisors = advisors.map((a) => ({ _id: a._id, fullName: a.fullName }));
     }
-    return res.json({ requests: requests.map(toRow), total: requests.length, filterOptions });
+    const view = { forStudent: role === ROLES.ADVISING_STUDENT };
+    return res.json({ requests: requests.map((r) => toRow(r, view)), total: requests.length, filterOptions });
   } catch (err) {
     return fail(res, err, 'Could not load extra-hours requests');
   }
 };
 
-// GET /api/extra-hours-requests/:id - one request with all its details (req 84)
+// GET /api/extra-hours-requests/:id - one request with all its details (req 84), its status and
+// decision history and the payments or deferred charges made for it (req 95). Advisors open only
+// their own requests and students only theirs.
 exports.get = async (req, res) => {
   try {
     const id = String(req.params.id || '');
     const found = OBJECT_ID.test(id) ? await withPeople(ExtraHoursRequest.findById(id)).lean() : null;
-    const ownerId = found?.advisor?._id || found?.advisor;
-    if (!found || (req.user.role === ROLES.ADVISOR && String(ownerId) !== String(req.user._id))) {
-      return res.status(404).json({ message: 'Extra-hours request not found' });
-    }
-    return res.json({ request: toRow(found) });
+    const idOf = (value) => String(value?._id || value);
+    const { role } = req.user;
+    const hidden = !found
+      || (role === ROLES.ADVISOR && idOf(found.advisor) !== String(req.user._id))
+      || (role === ROLES.ADVISING_STUDENT && idOf(found.student) !== String(req.user._id));
+    if (hidden) return res.status(404).json({ message: 'Extra-hours request not found' });
+
+    const records = await FinancialRecord.find({ request: found._id }).sort({ createdAt: 1 }).lean();
+    return res.json({
+      request: toRow(found, { forStudent: role === ROLES.ADVISING_STUDENT }),
+      records: records.map(recordRow),
+    });
   } catch (err) {
     return fail(res, err, 'Could not load the extra-hours request');
   }

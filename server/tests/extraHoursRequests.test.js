@@ -5,6 +5,7 @@ const Course = require('../src/models/Course');
 const Term = require('../src/models/Term');
 const AdvisingScheduleDraft = require('../src/models/AdvisingScheduleDraft');
 const ExtraHoursRequest = require('../src/models/ExtraHoursRequest');
+const FinancialRecord = require('../src/models/FinancialRecord');
 const { buildContext } = require('../src/controllers/draftScheduleController');
 const { buildGraduationPlan, GraduationPlanError } = require('../src/services/graduationPlanService');
 const app = require('../src/app');
@@ -421,22 +422,74 @@ describe('GET /api/extra-hours-requests (reqs 84, 85)', () => {
     expect((await list('?student=nope', ADVISOR_ID)).statusCode).toBe(400);
   });
 
-  it('is not open to students', async () => {
-    users.S1 = { _id: 'S1', role: ROLES.ADVISING_STUDENT, isActive: true, tokenVersion: 0 };
-    expect((await list('', 'S1')).statusCode).toBe(403);
-    delete users.S1;
+  it('shows students only the requests made for them, without the Advisor\'s note to the Coordinator (req 95)', async () => {
+    users[STUDENT_ID] = { ...student, isActive: true, tokenVersion: 0 };
+    const res = await list(`?advisor=${OTHER_ADVISOR_ID}&decision=Approved`, STUDENT_ID);
+    expect(res.statusCode).toBe(200);
+    expect(lastFilter).toEqual({ student: STUDENT_ID, 'decision.status': 'Approved' });
+    expect(res.body.filterOptions.advisors).toBeUndefined();
+    expect(res.body.requests[0].history).toEqual([expect.objectContaining({ action: 'Submitted', note: '' })]);
+    delete users[STUDENT_ID];
   });
 
-  describe('GET /api/extra-hours-requests/:id (req 84)', () => {
+  it('is not open to other roles', async () => {
+    users.N1 = { _id: 'N1', role: ROLES.NORMAL_STUDENT, isActive: true, tokenVersion: 0 };
+    expect((await list('', 'N1')).statusCode).toBe(403);
+    delete users.N1;
+  });
+
+  describe('GET /api/extra-hours-requests/:id (reqs 84, 95)', () => {
     const open = (id, as = COORD_ID) => request(app).get(`/api/extra-hours-requests/${id}`).set('Authorization', tokenFor(as));
+    let recordQuery;
     beforeEach(() => {
-      jest.spyOn(ExtraHoursRequest, 'findById').mockImplementation((id) => chain(id === '64c000000000000000000001' ? stored() : null));
+      jest.spyOn(ExtraHoursRequest, 'findById').mockImplementation((id) => chain(id === '64c000000000000000000001' ? stored({
+        decision: { status: 'Approved', note: 'Approved for graduation', by: users[COORD_ID], at: new Date('2026-11-11') },
+        settlement: { option: 'Pay now', status: 'Paid' },
+        hoursActive: true,
+        history: [
+          { action: 'Submitted', by: users[ADVISOR_ID], note: 'Graduation', at: new Date('2026-11-10') },
+          { action: 'Approved', by: users[COORD_ID], note: 'Approved for graduation', at: new Date('2026-11-11') },
+          { action: 'Awaiting Payment Choice', note: 'The student can now pay now or add the amount to the next installment.', at: new Date('2026-11-11') },
+          { action: 'Paid', by: users[STUDENT_ID], note: 'TXN-2', at: new Date('2026-11-12') },
+        ],
+      }) : null));
+      jest.spyOn(FinancialRecord, 'find').mockImplementation((filter) => {
+        recordQuery = filter;
+        return chain([
+          { _id: 'f1', reference: 'TXN-1', option: 'Pay now', method: 'Gateway', amount: 2800, status: 'Failed', failedAt: new Date('2026-11-12T08:00:00Z'), createdAt: new Date('2026-11-12T07:59:00Z') },
+          { _id: 'f2', reference: 'TXN-2', option: 'Pay now', method: 'Gateway', amount: 2800, status: 'Paid', paidAt: new Date('2026-11-12T09:00:00Z'), createdAt: new Date('2026-11-12T08:58:00Z') },
+        ]);
+      });
     });
 
-    it('returns one request with all its details', async () => {
+    it('returns one request with all its details, status history and its payments', async () => {
       const res = await open('64c000000000000000000001');
       expect(res.statusCode).toBe(200);
-      expect(res.body.request).toMatchObject({ code: 'EHR-ABC123', totalCost: 2800, eligibility: { passed: true }, history: [{ action: 'Submitted' }] });
+      expect(res.body.request).toMatchObject({
+        code: 'EHR-ABC123', totalCost: 2800, eligibility: { passed: true },
+        decision: { status: 'Approved', note: 'Approved for graduation' },
+        settlement: { option: 'Pay now', status: 'Paid' },
+      });
+      expect(res.body.request.history.map((entry) => entry.action)).toEqual(['Submitted', 'Approved', 'Awaiting Payment Choice', 'Paid']);
+      expect(res.body.request.history[0].note).toBe('Graduation');
+      expect(recordQuery).toEqual({ request: '64c000000000000000000001' });
+      expect(res.body.records).toEqual([
+        { _id: 'f1', reference: 'TXN-1', option: 'Pay now', method: 'Gateway', amount: 2800, installment: null, status: 'Failed', relevantDate: '2026-11-12T08:00:00.000Z', reversal: null },
+        { _id: 'f2', reference: 'TXN-2', option: 'Pay now', method: 'Gateway', amount: 2800, installment: null, status: 'Paid', relevantDate: '2026-11-12T09:00:00.000Z', reversal: null },
+      ]);
+    });
+
+    it('lets the student open their own request, without the Advisor\'s note (req 95)', async () => {
+      users[STUDENT_ID] = { ...student, isActive: true, tokenVersion: 0 };
+      users.S2 = { _id: '507f191e810c19729de860ee', role: ROLES.ADVISING_STUDENT, isActive: true, tokenVersion: 0 };
+      const own = await open('64c000000000000000000001', STUDENT_ID);
+      expect(own.statusCode).toBe(200);
+      expect(own.body.request.history[0]).toMatchObject({ action: 'Submitted', note: '' });
+      expect(own.body.request.history[1]).toMatchObject({ action: 'Approved', note: 'Approved for graduation' });
+      expect(own.body.records).toHaveLength(2);
+      expect((await open('64c000000000000000000001', 'S2')).statusCode).toBe(404);
+      delete users[STUDENT_ID];
+      delete users.S2;
     });
 
     it('answers 404 for unknown ids and for requests made by another Advisor', async () => {
