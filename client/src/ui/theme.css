@@ -245,6 +245,7 @@ a.btn { display: inline-flex; align-items: center; justify-content: center; text
 .text-small { font-size: var(--text-sm); }
 .text-emphasis { font-size: var(--text-xl); font-weight: var(--weight-semibold); }
 .pre-wrap { white-space: pre-wrap; }
+.text-nowrap { white-space: nowrap; }
 .input-md { width: 22rem; max-width: 100%; }
 .input-lg { width: 28rem; max-width: 100%; }
 .list-compact { margin: 0; padding-left: var(--space-3); }
