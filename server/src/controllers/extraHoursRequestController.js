@@ -1,0 +1,247 @@
+const User = require('../models/User');
+const Course = require('../models/Course');
+const Term = require('../models/Term');
+const AdvisingScheduleDraft = require('../models/AdvisingScheduleDraft');
+const ExtraHoursRequest = require('../models/ExtraHoursRequest');
+const ROLES = require('../constants/roles');
+const { PRICE_PER_HOUR, MAX_TOTAL_HOURS, MAX_EXTRA_NOT_GRADUATING } = require('../constants/extraHours');
+const { buildContext } = require('./draftScheduleController');
+const { loadHistory } = require('./historyController');
+const { buildGraduationPlan, futureTerms, GraduationPlanError } = require('../services/graduationPlanService');
+const { calculateCreditHourAllowances } = require('../utils/advisingStudentSummary');
+const {
+  checkEligibility, storedEligibility, committedExtraHours, requestableCourses, validateItems,
+} = require('../utils/extraHoursRules');
+
+// Req 83 - Member 4 (Advisor): request extra credit hours for an advising student and
+// choose the courses and the hours for each. The rules are in utils/extraHoursRules.js.
+// The request is made for the term of the student's draft schedule.
+
+const OPEN_DRAFT = ['Draft', 'Reopened', 'Pending Approval'];
+const STUDENT_FIELDS = 'studentId fullName email role advisor faculty major currentSemester gpa academicStanding';
+const MAX_NOTE = 1000;
+
+class HttpError extends Error {
+  constructor(status, message, extra = {}) {
+    super(message);
+    this.status = status;
+    this.extra = extra;
+  }
+}
+
+const fail = (res, err, fallback) => {
+  if (err instanceof HttpError) return res.status(err.status).json({ message: err.message, ...err.extra });
+  if (err?.name === 'ValidationError') {
+    return res.status(400).json({ message: Object.values(err.errors || {})[0]?.message || fallback });
+  }
+  console.error(`${fallback}:`, err.message);
+  return res.status(500).json({ message: fallback });
+};
+
+const person = (user) => (user && typeof user === 'object' && user._id
+  ? { _id: user._id, fullName: user.fullName, email: user.email }
+  : null);
+
+// One request as the Advisor and the Coordinator see it (req 84).
+function toRow(request) {
+  const student = request.student && typeof request.student === 'object' && request.student._id ? request.student : null;
+  const term = request.term && typeof request.term === 'object' && request.term._id ? request.term : null;
+  return {
+    _id: request._id,
+    code: request.code,
+    student: student
+      ? { _id: student._id, fullName: student.fullName, studentId: student.studentId, email: student.email, major: student.major, currentSemester: student.currentSemester }
+      : null,
+    advisor: person(request.advisor),
+    term: term ? { _id: term._id, name: term.name, academicYear: term.academicYear } : null,
+    items: (request.items || []).map(({ code, name, creditHours, repeated, pricePerHour, subtotal }) => ({
+      code, name, creditHours, repeated: Boolean(repeated), pricePerHour, subtotal,
+    })),
+    requestedHours: request.requestedHours,
+    totalCost: request.totalCost,
+    eligibility: request.eligibility || null,
+    decision: {
+      status: request.decision?.status || 'Pending',
+      note: request.decision?.note || '',
+      by: person(request.decision?.by),
+      at: request.decision?.at || null,
+    },
+    settlement: { option: request.settlement?.option || null, status: request.settlement?.status || null },
+    hoursActive: Boolean(request.hoursActive),
+    submittedAt: request.createdAt,
+    history: (request.history || []).map(({ action, by, note, at }) => ({ action, by: person(by), note: note || '', at })),
+  };
+}
+
+const withPeople = (query) => query
+  .populate('student', 'fullName studentId email major currentSemester')
+  .populate('advisor', 'fullName email')
+  .populate('term', 'name academicYear')
+  .populate('decision.by', 'fullName email')
+  .populate('history.by', 'fullName email');
+
+// An Advisor works only on their own advising students (same rule as the draft schedule).
+async function loadAdvisingStudent(rawId, user) {
+  const id = String(rawId || '').trim();
+  if (!id) throw new HttpError(400, 'Choose the advising student');
+  const query = /^[a-f\d]{24}$/i.test(id) ? User.findById(id) : User.findOne({ studentId: id });
+  const student = await query.select(STUDENT_FIELDS).lean();
+  if (!student || student.role !== ROLES.ADVISING_STUDENT || String(student.advisor) !== String(user._id)) {
+    throw new HttpError(404, 'Advising student not found');
+  }
+  return student;
+}
+
+// A student graduates within one year when every remaining required course fits into the
+// next Winter, Spring and Summer terms. This uses the graduation-plan planner (req 103) with
+// the 34-hour maximum as the term limit, since that is the most such a student may take.
+async function graduatesWithinOneYear(student, now = new Date()) {
+  if (!student.faculty || !student.major) return false;
+  const [history, courses, calendarTerms] = await Promise.all([
+    loadHistory(student),
+    Course.find({ faculty: student.faculty, majors: student.major })
+      .select('code name type creditHours prerequisites offeringSeason')
+      .lean(),
+    Term.find().select('name academicYear termStart termEnd').lean(),
+  ]);
+  if (!courses.length) return false;
+  try {
+    buildGraduationPlan({
+      remainingCourses: history.remainingCourses,
+      catalogCourses: courses,
+      completedCodes: history.completedCourses.map((course) => course.code),
+      currentCodes: history.currentCourses.map((course) => course.code),
+      exitExamSubstitution: history.exitExamSubstitution,
+      terms: futureTerms(calendarTerms, now, 3),
+      baseCreditHourLimit: MAX_TOTAL_HOURS,
+    });
+    return true;
+  } catch (err) {
+    if (err instanceof GraduationPlanError) return false;
+    throw err;
+  }
+}
+
+// Everything the form and the checks need, for the term of the student's draft schedule.
+async function loadRequestState(student) {
+  const draft = await AdvisingScheduleDraft.findOne({ student: student._id }).lean();
+  const context = await buildContext(student, draft);
+  const { standardAllowance } = calculateCreditHourAllowances(student);
+  const graduatingWithinYear = !context.onProbation && standardAllowance != null
+    ? await graduatesWithinOneYear(student)
+    : false;
+  const requests = context.extraRequests || [];
+  return {
+    draft,
+    context,
+    courses: requestableCourses(context, draft, requests),
+    base: {
+      standardAllowance,
+      allowance: context.allowance,
+      onProbation: context.onProbation,
+      graduatingWithinYear,
+      currentHours: (draft?.courses || []).reduce((sum, course) => sum + (course.creditHours || 0), 0),
+      committedHours: context.onProbation ? 0 : committedExtraHours(requests, draft?.approvedExtraHours),
+    },
+  };
+}
+
+const draftIsOpen = (draft) => Boolean(draft) && OPEN_DRAFT.includes(draft.status) && !draft.processedAt;
+
+// Why the Advisor cannot submit a request right now; empty when they can.
+function blockersFor({ draft, context, courses }, check) {
+  const blockers = [];
+  if (!draft) blockers.push('Open a draft schedule for this student first.');
+  else if (!draftIsOpen(draft)) blockers.push(`The schedule is "${draft.status}", so courses cannot be added to it now.`);
+  if (!context.term) blockers.push('No academic term is set up for advising yet.');
+  blockers.push(...check.problems);
+  if (!check.problems.length && check.availableHours === 0) {
+    blockers.push(`No extra hours are left: the student's limit is already at the ${check.maxAllowedHours}-hour maximum for this term.`);
+  }
+  if (draftIsOpen(draft) && !courses.some((course) => !course.requestedIn)) {
+    blockers.push('Every course the student can still take this term is already in the draft or in a request.');
+  }
+  return blockers;
+}
+
+// GET /api/extra-hours-requests/options/:studentId
+// The request form: the student's term and hours, the eligibility checks, the courses that
+// can be requested with their price per hour, and the requests already made for the student.
+exports.options = async (req, res) => {
+  try {
+    const student = await loadAdvisingStudent(req.params.studentId, req.user);
+    const state = await loadRequestState(student);
+    const check = checkEligibility(state.base);
+    const previous = await withPeople(ExtraHoursRequest.find({ student: student._id }))
+      .sort({ createdAt: -1 })
+      .limit(50)
+      .lean();
+    const { term } = state.context;
+    return res.json({
+      student: {
+        _id: student._id, studentId: student.studentId, fullName: student.fullName,
+        major: student.major, currentSemester: student.currentSemester,
+      },
+      term: term ? { _id: term._id, name: term.name, academicYear: term.academicYear } : null,
+      draft: state.draft ? { status: state.draft.status, open: draftIsOpen(state.draft) } : null,
+      prices: PRICE_PER_HOUR,
+      rules: { maxTotalHours: MAX_TOTAL_HOURS, maxExtraNotGraduating: MAX_EXTRA_NOT_GRADUATING },
+      eligibility: check,
+      blockers: blockersFor(state, check),
+      courses: state.courses,
+      requests: previous.map(toRow),
+    });
+  } catch (err) {
+    return fail(res, err, 'Could not load the extra-hours request form');
+  }
+};
+
+// POST /api/extra-hours-requests  body: { studentId, items: [{ courseCode, hours }], note? }
+// Prices, totals and eligibility are worked out here; anything else in the body is ignored.
+exports.create = async (req, res) => {
+  try {
+    const note = typeof req.body?.note === 'string' ? req.body.note.trim() : '';
+    if (note.length > MAX_NOTE) {
+      throw new HttpError(400, 'Please fix the highlighted fields', { errors: { note: `Keep the note under ${MAX_NOTE} characters` } });
+    }
+    const student = await loadAdvisingStudent(req.body?.studentId, req.user);
+    const state = await loadRequestState(student);
+    const { draft, context, base, courses } = state;
+    if (!draft) throw new HttpError(409, 'Open a draft schedule for this student first');
+    if (!draftIsOpen(draft)) throw new HttpError(409, `The schedule is "${draft.status}", so courses cannot be added to it now`);
+    if (!context.term) throw new HttpError(409, 'No academic term is set up for advising yet');
+    if (base.onProbation) throw new HttpError(403, 'Probation students cannot receive extra hours');
+
+    const { items, errors } = validateItems(req.body?.items, courses);
+    if (Object.keys(errors).length) {
+      throw new HttpError(400, errors.items || 'Please fix the highlighted courses', { errors });
+    }
+    const requestedHours = items.reduce((sum, item) => sum + item.creditHours, 0);
+    const check = checkEligibility({ ...base, requestedHours });
+    if (!check.passed) throw new HttpError(400, check.problems[0], { eligibility: check });
+
+    const created = await ExtraHoursRequest.create({
+      student: student._id,
+      advisor: req.user._id,
+      term: context.term._id,
+      items,
+      eligibility: storedEligibility(check),
+      history: [{ action: 'Submitted', by: req.user._id, note }],
+    });
+    const request = toRow({
+      ...(typeof created.toObject === 'function' ? created.toObject() : created),
+      student,
+      advisor: req.user,
+      term: context.term,
+      history: [{ action: 'Submitted', by: req.user, note, at: created.history?.[0]?.at || created.createdAt }],
+    });
+    return res.status(201).json({
+      message: `Extra-hours request ${request.code} for ${request.requestedHours} hour${request.requestedHours === 1 ? '' : 's'} sent to the Coordinator`,
+      request,
+    });
+  } catch (err) {
+    return fail(res, err, 'Could not submit the extra-hours request');
+  }
+};
+
+exports.ping = (req, res) => res.json({ module: 'extra-hours-requests' });

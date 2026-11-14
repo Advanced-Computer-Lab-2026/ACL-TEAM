@@ -1,0 +1,278 @@
+const request = require('supertest');
+const jwt = require('jsonwebtoken');
+const User = require('../src/models/User');
+const Course = require('../src/models/Course');
+const Term = require('../src/models/Term');
+const AdvisingScheduleDraft = require('../src/models/AdvisingScheduleDraft');
+const ExtraHoursRequest = require('../src/models/ExtraHoursRequest');
+const { buildContext } = require('../src/controllers/draftScheduleController');
+const { buildGraduationPlan, GraduationPlanError } = require('../src/services/graduationPlanService');
+const app = require('../src/app');
+const ROLES = require('../src/constants/roles');
+
+// Req 83 - an Advisor requests extra credit hours for an advising student.
+
+jest.mock('../src/models/User', () => ({ findById: jest.fn(), findOne: jest.fn(), find: jest.fn() }));
+jest.mock('../src/controllers/draftScheduleController', () => ({
+  ...jest.requireActual('../src/controllers/draftScheduleController'),
+  buildContext: jest.fn(),
+}));
+jest.mock('../src/controllers/historyController', () => ({
+  ...jest.requireActual('../src/controllers/historyController'),
+  loadHistory: jest.fn(async () => ({ remainingCourses: [], completedCourses: [], currentCourses: [], exitExamSubstitution: null })),
+}));
+jest.mock('../src/services/graduationPlanService', () => ({
+  ...jest.requireActual('../src/services/graduationPlanService'),
+  buildGraduationPlan: jest.fn(),
+}));
+
+const ADVISOR_ID = '507f191e810c19729de860ea';
+const OTHER_ADVISOR_ID = '507f191e810c19729de860ef';
+const COORD_ID = '507f1f77bcf86cd799439011';
+const STUDENT_ID = '507f191e810c19729de860eb';
+const TERM_ID = '507f191e810c19729de860ec';
+
+const users = {
+  [ADVISOR_ID]: { _id: ADVISOR_ID, fullName: 'Dr. Advisor', email: 'advisor@guc.edu.eg', role: ROLES.ADVISOR, isActive: true, tokenVersion: 0 },
+  [OTHER_ADVISOR_ID]: { _id: OTHER_ADVISOR_ID, fullName: 'Other Advisor', role: ROLES.ADVISOR, isActive: true, tokenVersion: 0 },
+  [COORD_ID]: { _id: COORD_ID, fullName: 'Coordinator', role: ROLES.COORDINATOR, isActive: true, tokenVersion: 0 },
+};
+// Semester 5 => standard allowance 30; GPA 3.0 is not probation (probation starts at 3.7)
+let student;
+let draft;
+let context;
+let created;
+
+const term = { _id: TERM_ID, name: 'Spring', academicYear: '2026/2027' };
+const catalog = new Map([
+  ['CSEN 501', { _id: '64b000000000000000000001', code: 'CSEN 501', type: 'core', creditHours: 6 }],
+  ['CSEN 702', { _id: '64b000000000000000000002', code: 'CSEN 702', type: 'core', creditHours: 5 }],
+  ['CSEN 603', { _id: '64b000000000000000000003', code: 'CSEN 603', type: 'core', creditHours: 4 }],
+]);
+
+const chain = (value) => {
+  const q = {};
+  for (const method of ['select', 'populate', 'sort', 'limit']) q[method] = jest.fn(() => q);
+  q.lean = jest.fn(() => Promise.resolve(value));
+  q.then = (resolve, reject) => Promise.resolve(value).then(resolve, reject);
+  return q;
+};
+
+const tokenFor = (id) => `Bearer ${jwt.sign({ id, tokenVersion: 0 }, process.env.JWT_SECRET)}`;
+
+beforeEach(() => {
+  process.env.JWT_SECRET = 'test-secret';
+  jest.restoreAllMocks();
+  student = {
+    _id: STUDENT_ID, studentId: '61-12345', fullName: 'Mariam Adel', email: 'mariam@student.guc.edu.eg',
+    role: ROLES.ADVISING_STUDENT, advisor: ADVISOR_ID, faculty: 'MET', major: 'CS', currentSemester: 5, gpa: 3.0,
+  };
+  draft = { _id: 'd1', student: STUDENT_ID, status: 'Draft', term: TERM_ID, approvedExtraHours: 0, courses: [{ courseCode: 'CSEN 603', creditHours: 4 }] };
+  context = {
+    term,
+    allowance: 30,
+    onProbation: false,
+    courseByCode: catalog,
+    mandatory: [{ code: 'CSEN 501', name: 'Data Base I', status: 'failed', category: 'core', offeredInTerm: true }],
+    eligible: [
+      { code: 'CSEN 702', name: 'Microprocessors', category: 'core', creditHours: 5 },
+      { code: 'CSEN 603', name: 'Software Engineering', category: 'core', creditHours: 4 },
+    ],
+    registrations: [],
+    extraRequests: [],
+  };
+  created = null;
+
+  User.findById.mockImplementation((id) => {
+    const found = users[id] || (id === STUDENT_ID ? student : null);
+    return chain(found);
+  });
+  User.findOne.mockImplementation(({ studentId }) => chain(studentId === student.studentId ? student : null));
+  buildContext.mockImplementation(async () => context);
+  buildGraduationPlan.mockImplementation(() => { throw new GraduationPlanError('Does not fit in one year'); });
+  jest.spyOn(AdvisingScheduleDraft, 'findOne').mockImplementation(() => chain(draft));
+  jest.spyOn(Course, 'find').mockImplementation(() => chain([{ code: 'CSEN 702' }]));
+  jest.spyOn(Term, 'find').mockImplementation(() => chain([]));
+  jest.spyOn(ExtraHoursRequest, 'find').mockImplementation(() => chain([]));
+  // Run the real model validation so prices and totals are calculated as in production
+  jest.spyOn(ExtraHoursRequest, 'create').mockImplementation(async (body) => {
+    const doc = new ExtraHoursRequest(body);
+    await doc.validate();
+    created = doc;
+    return doc;
+  });
+});
+
+const submit = (body, as = ADVISOR_ID) => request(app)
+  .post('/api/extra-hours-requests')
+  .set('Authorization', tokenFor(as))
+  .send({ studentId: STUDENT_ID, ...body });
+
+describe('POST /api/extra-hours-requests (req 83)', () => {
+  it('saves the courses, hours, itemized cost, eligibility checks and term, then answers with the request', async () => {
+    const res = await submit({
+      items: [{ courseCode: 'CSEN 501', hours: 2 }, { courseCode: 'CSEN 702', hours: 1 }],
+      note: '  Needs Data Base I to graduate on time  ',
+      // Values sent by the browser are ignored
+      pricePerHour: 1, totalCost: 5, advisor: OTHER_ADVISOR_ID,
+    });
+
+    expect(res.statusCode).toBe(201);
+    expect(res.body.message).toBe(`Extra-hours request ${created.code} for 3 hours sent to the Coordinator`);
+    expect(res.body.request).toMatchObject({
+      code: created.code,
+      student: { studentId: '61-12345', fullName: 'Mariam Adel' },
+      advisor: { fullName: 'Dr. Advisor' },
+      term: { name: 'Spring', academicYear: '2026/2027' },
+      requestedHours: 3,
+      totalCost: 2800,
+      decision: { status: 'Pending' },
+      settlement: { option: null, status: null },
+      eligibility: { onProbation: false, graduatingWithinYear: false, standardAllowance: 30, currentHours: 4, maxAllowedHours: 33, passed: true },
+      history: [{ action: 'Submitted', note: 'Needs Data Base I to graduate on time', by: { fullName: 'Dr. Advisor' } }],
+    });
+    expect(res.body.request.items).toEqual([
+      { code: 'CSEN 501', name: 'Data Base I', creditHours: 2, repeated: true, pricePerHour: 1000, subtotal: 2000 },
+      { code: 'CSEN 702', name: 'Microprocessors', creditHours: 1, repeated: false, pricePerHour: 800, subtotal: 800 },
+    ]);
+    expect(String(created.advisor)).toBe(ADVISOR_ID);
+    expect(String(created.term)).toBe(TERM_ID);
+    expect(created.eligibility.notes).toContain('30 allowed + 0 already approved or requested + 3 in this request = 33 of 33 hours.');
+  });
+
+  it('also finds the student by GUC student ID', async () => {
+    const res = await submit({ studentId: '61-12345', items: [{ courseCode: 'CSEN 702', hours: 2 }] });
+    expect(res.statusCode).toBe(201);
+    expect(res.body.request.totalCost).toBe(1600);
+  });
+
+  it('blocks a probation student', async () => {
+    context.onProbation = true;
+    context.allowance = 23;
+    const res = await submit({ items: [{ courseCode: 'CSEN 702', hours: 1 }] });
+    expect(res.statusCode).toBe(403);
+    expect(res.body.message).toBe('Probation students cannot receive extra hours');
+    expect(ExtraHoursRequest.create).not.toHaveBeenCalled();
+  });
+
+  it('keeps a student who does not graduate within one year to 3 hours above the standard allowance', async () => {
+    const res = await submit({ items: [{ courseCode: 'CSEN 702', hours: 4 }] });
+    expect(res.statusCode).toBe(400);
+    expect(res.body.message).toBe('This request would raise the limit to 34 credit hours, above the 33-hour maximum.');
+    expect(res.body.eligibility).toMatchObject({ passed: false, maxAllowedHours: 33, availableHours: 3 });
+    expect(ExtraHoursRequest.create).not.toHaveBeenCalled();
+  });
+
+  it('lets a student graduating within one year reach 34 hours but not more', async () => {
+    buildGraduationPlan.mockImplementation(() => ({ terms: [] }));
+    const ok = await submit({ items: [{ courseCode: 'CSEN 702', hours: 4 }] });
+    expect(ok.statusCode).toBe(201);
+    expect(ok.body.request.eligibility).toMatchObject({ graduatingWithinYear: true, maxAllowedHours: 34 });
+
+    const over = await submit({ items: [{ courseCode: 'CSEN 702', hours: 5 }] });
+    expect(over.statusCode).toBe(400);
+    expect(over.body.message).toMatch(/35 credit hours, above the 34-hour maximum/);
+  });
+
+  it('counts hours already approved or requested for the term', async () => {
+    draft.approvedExtraHours = 2;
+    const res = await submit({ items: [{ courseCode: 'CSEN 702', hours: 2 }] });
+    expect(res.statusCode).toBe(400);
+    expect(res.body.message).toMatch(/34 credit hours, above the 33-hour maximum/);
+  });
+
+  it('rejects hours outside the course credit hours, courses already in the draft or in another request', async () => {
+    context.extraRequests = [{ code: 'EHR-OLD', requestedHours: 1, decision: { status: 'Pending' }, items: [{ code: 'CSEN 501' }] }];
+    const res = await submit({ items: [
+      { courseCode: 'CSEN 702', hours: 6 },
+      { courseCode: 'CSEN 603', hours: 1 },
+      { courseCode: 'CSEN 501', hours: 1 },
+    ] });
+    expect(res.statusCode).toBe(400);
+    expect(res.body.errors).toEqual({
+      'CSEN 702': 'Request a whole number of hours from 1 to 5 for CSEN 702',
+      'CSEN 603': 'CSEN 603 cannot be requested for this student in this term',
+      'CSEN 501': 'CSEN 501 is already in extra-hours request EHR-OLD',
+    });
+  });
+
+  it('needs at least one course', async () => {
+    const res = await submit({ items: [] });
+    expect(res.statusCode).toBe(400);
+    expect(res.body.message).toBe('Choose at least one course and the extra hours it needs');
+  });
+
+  it('needs an open draft schedule', async () => {
+    draft = null;
+    expect((await submit({ items: [{ courseCode: 'CSEN 702', hours: 1 }] })).body.message).toBe('Open a draft schedule for this student first');
+    draft = { status: 'Processed', processedAt: new Date(), courses: [] };
+    const processed = await submit({ items: [{ courseCode: 'CSEN 702', hours: 1 }] });
+    expect(processed.statusCode).toBe(409);
+    expect(processed.body.message).toBe('The schedule is "Processed", so courses cannot be added to it now');
+  });
+
+  it('limits the note length', async () => {
+    const res = await submit({ items: [{ courseCode: 'CSEN 702', hours: 1 }], note: 'x'.repeat(1001) });
+    expect(res.statusCode).toBe(400);
+    expect(res.body.errors.note).toMatch(/under 1000 characters/);
+  });
+
+  it('is only for the student\'s own Advisor', async () => {
+    expect((await submit({ items: [{ courseCode: 'CSEN 702', hours: 1 }] }, OTHER_ADVISOR_ID)).statusCode).toBe(404);
+    expect((await submit({ items: [{ courseCode: 'CSEN 702', hours: 1 }] }, COORD_ID)).statusCode).toBe(403);
+    expect(ExtraHoursRequest.create).not.toHaveBeenCalled();
+  });
+});
+
+describe('GET /api/extra-hours-requests/options/:studentId (req 83)', () => {
+  const load = (as = ADVISOR_ID) => request(app)
+    .get(`/api/extra-hours-requests/options/${STUDENT_ID}`)
+    .set('Authorization', tokenFor(as));
+
+  it('returns the term, hours, eligibility, requestable courses with prices and earlier requests', async () => {
+    ExtraHoursRequest.find.mockImplementation(() => chain([{
+      _id: 'r1', code: 'EHR-OLD', student, advisor: users[ADVISOR_ID], term,
+      items: [{ code: 'CSEN 702', name: 'Microprocessors', creditHours: 1, repeated: false, pricePerHour: 800, subtotal: 800 }],
+      requestedHours: 1, totalCost: 800, decision: { status: 'Rejected' }, createdAt: new Date('2026-11-01'),
+    }]));
+    const res = await load();
+    expect(res.statusCode).toBe(200);
+    expect(res.body).toMatchObject({
+      student: { studentId: '61-12345', currentSemester: 5 },
+      term: { name: 'Spring', academicYear: '2026/2027' },
+      draft: { status: 'Draft', open: true },
+      prices: { repeated: 1000, new: 800 },
+      rules: { maxTotalHours: 34, maxExtraNotGraduating: 3 },
+      eligibility: { standardAllowance: 30, allowance: 30, currentHours: 4, committedHours: 0, maxAllowedHours: 33, availableHours: 3 },
+      blockers: [],
+    });
+    expect(res.body.courses.map((c) => [c.code, c.repeated, c.pricePerHour, c.creditHours])).toEqual([
+      ['CSEN 501', true, 1000, 6],
+      ['CSEN 702', false, 800, 5],
+    ]);
+    expect(res.body.requests[0]).toMatchObject({ code: 'EHR-OLD', decision: { status: 'Rejected' }, totalCost: 800 });
+  });
+
+  it('explains why a probation student cannot get extra hours', async () => {
+    context.onProbation = true;
+    context.allowance = 23;
+    const res = await load();
+    expect(res.body.blockers).toEqual(['Probation students cannot receive extra hours.']);
+    expect(res.body.eligibility.availableHours).toBe(0);
+  });
+
+  it('explains when no extra hours are left or there is no draft', async () => {
+    student.currentSemester = 3; // allowance 34 is already the maximum
+    context.allowance = 34;
+    expect((await load()).body.blockers).toEqual([
+      "No extra hours are left: the student's limit is already at the 34-hour maximum for this term.",
+    ]);
+    draft = null;
+    expect((await load()).body.blockers).toContain('Open a draft schedule for this student first.');
+  });
+
+  it('is only for Advisors', async () => {
+    expect((await load(COORD_ID)).statusCode).toBe(403);
+    expect((await load(OTHER_ADVISOR_ID)).statusCode).toBe(404);
+  });
+});

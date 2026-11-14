@@ -63,10 +63,8 @@ function checkEligibility({
   }
 
   const totalHours = limit == null ? null : limit + requestedHours;
-  if (!onProbation && max != null && limit != null) {
-    if (requestedHours > 0) {
-      notes.push(`${allowance} allowed + ${committedHours} already approved or requested + ${requestedHours} in this request = ${totalHours} of ${max} hours.`);
-    }
+  if (!onProbation && max != null && limit != null && requestedHours > 0) {
+    notes.push(`${allowance} allowed + ${committedHours} already approved or requested + ${requestedHours} in this request = ${totalHours} of ${max} hours.`);
     if (totalHours > max) {
       problems.push(`This request would raise the limit to ${hoursText(totalHours)}, above the ${max}-hour maximum.`);
     }

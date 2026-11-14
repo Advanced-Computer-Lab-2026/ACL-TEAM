@@ -41,6 +41,7 @@ app.use('/api/transcripts', require('./routes/transcripts'));
 app.use('/api/mandatory-course-removal-requests', require('./routes/mandatoryCourseRemovalRequests'));
 app.use('/api/calendar', require('./routes/calendar'));
 app.use('/api/financial-records', require('./routes/financialRecords'));
+app.use('/api/extra-hours-requests', require('./routes/extraHoursRequests'));
 app.use((req, res) => res.status(404).json({ message: 'Route not found' }));
 
 module.exports = app;

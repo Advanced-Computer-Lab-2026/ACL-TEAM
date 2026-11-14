@@ -1,0 +1,12 @@
+const router = require('express').Router();
+const c = require('../controllers/extraHoursRequestController');
+const { protect, authorize } = require('../middleware/auth');
+const ROLES = require('../constants/roles');
+
+// Reqs 83-85 - Member 4: extra-hours requests
+router.get('/ping', c.ping);
+// Req 83 - the Advisor loads the request form for one of their students, then submits it
+router.get('/options/:studentId', protect, authorize(ROLES.ADVISOR), c.options);
+router.post('/', protect, authorize(ROLES.ADVISOR), c.create);
+
+module.exports = router;
