@@ -73,33 +73,6 @@ export default function StudentDetails() {
     return () => { cancelled = true; };
   }, [id]);
 
-  useEffect(() => {
-    let cancelled = false;
-    setHasGraduationPlan(false);
-    setGraduationPlanError('');
-    if (!isMyStudent) return () => { cancelled = true; };
-
-    api.get(`/graduation-plans/${encodeURIComponent(id)}/view`)
-      .then(() => { if (!cancelled) setHasGraduationPlan(true); })
-      .catch((requestError) => {
-        if (cancelled || requestError.response?.status === 404) return;
-        setGraduationPlanError(requestError.response?.data?.message || 'Could not check for a graduation plan.');
-      });
-    return () => { cancelled = true; };
-  }, [id, isMyStudent]);
-
-  const decideSlotRequest = async (requestId, decision) => {
-    setActionError('');
-    setActionSuccess('');
-    try {
-      const { data } = await api.patch(`/schedules/slot-change-requests/${requestId}/decision`, { decision });
-      setSlotRequests((prev) => prev.map((r) => (r._id === requestId ? data.request : r)));
-      setActionSuccess(data.message);
-    } catch (err) {
-      setActionError(err.response?.data?.message || 'Could not decide slot-change request');
-    }
-  };
-
   const sendProbationWarning = async () => {
     setActionError('');
     setActionSuccess('');
@@ -381,7 +354,8 @@ export default function StudentDetails() {
             columns={[
               { key: 'courseCode', header: 'Course' },
               { key: 'slotType', header: 'Type' },
-              { key: 'toGroupNumber', header: 'Target group', render: (r) => `Group ${r.toGroupNumber}` },
+              { key: 'fromGroupNumber', header: 'Current group', render: (r) => (r.fromGroupNumber ? `Group ${r.fromGroupNumber}` : '—') },
+              { key: 'toGroupNumber', header: 'Approved group', render: (r) => (r.toGroupNumber ? `Group ${r.toGroupNumber}` : '—') },
               { key: 'reason', header: 'Reason', render: (r) => show(r.reason) },
               { key: 'status', header: 'Status', render: (r) => <Badge>{r.status}</Badge> },
               {
@@ -389,10 +363,8 @@ export default function StudentDetails() {
                 header: 'Decision',
                 render: (r) =>
                   r.status === 'Pending' ? (
-                    <div className="toolbar is-flush">
-                      <Button variant="primary" onClick={() => decideSlotRequest(r._id, 'Approved')}>Approve</Button>
-                      <Button variant="danger" onClick={() => decideSlotRequest(r._id, 'Rejected')}>Reject</Button>
-                    </div>
+                    // Approval needs an exact replacement slot, which is chosen on the review page (reqs 47, 48).
+                    <Link className="btn btn-secondary" to="/advisor/slot-changes">Review request</Link>
                   ) : '—',
               },
             ]}

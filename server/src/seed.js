@@ -17,7 +17,8 @@ const StandardScheduleGroup = require('./models/StandardScheduleGroup');
 const Notification = require('./models/Notification');
 const SlotChangeRequest = require('./models/SlotChangeRequest');
 const WalletTransaction = require('./models/WalletTransaction');
-const { admin, coordinator, advisors, advisingStudents, normalStudents } = require('./data/users');
+const { missingSessions } = require('./utils/missingSessions');
+const { admin, coordinator, advisors, advisingStudents, normalStudents, SWAP_PARTNER_IDS } = require('./data/users');
 const { calculateGpa } = require('./utils/calculateGpa');
 const { buildDemoNotifications } = require('./data/notifications');
 const { evaluateConsecutiveProbation } = require('./services/probationWarningService');
@@ -61,6 +62,9 @@ const STUDENT_WALLET_BALANCES = {
   '64-20010': 0, // Mostafa Saeed
   '64-30001': 0, // Rana Khaled
   '64-30002': 0, // Ziad Amr
+  '64-30003': 0, // Laila Hany
+  '64-30004': 0, // Seif Magdy
+  '64-30005': 0, // Jana Fouad
 };
 
 // Req 6 - workflow statuses and blocking steps per student type. Only "Schedule Assigned" is
@@ -272,10 +276,18 @@ async function seed() {
         : [{ major, semester: courseSemester(course, major) }]),
     }));
   }
+  // Courses with four contact hours of one type meet twice a week: give every group its second session.
+  for (const { offering, slot } of missingSessions([...offeringByCourse.values()], createdCourses)) offering.slots.push(slot);
 
   // Normal-student cohorts receive published standard templates (Group A assigned,
   // plus open eligible destination groups B and C for whole-schedule swaps).
   const standardGroups = new Map();
+  // Swap partners are seeded into group B so every cohort has two students who can exchange.
+  const partnerGroups = new Map();
+  const groupOf = (student) => {
+    const key = `${student.major}:${student.currentSemester}`;
+    return SWAP_PARTNER_IDS.includes(student.studentId) ? partnerGroups.get(key) : standardGroups.get(key);
+  };
   for (const student of createdStudents.filter((item) => item.role === 'Normal Student')) {
     const key = `${student.major}:${student.currentSemester}`;
     if (standardGroups.has(key)) continue;
@@ -293,7 +305,7 @@ async function seed() {
       groupNumber: 1,
       name: `${student.major} Semester ${student.currentSemester} A`, published: true, courses: coursesForGroup(1),
     });
-    await StandardScheduleGroup.create({
+    const groupB = await StandardScheduleGroup.create({
       term: term._id, major: student.major, semester: student.currentSemester,
       groupNumber: 2,
       name: `${student.major} Semester ${student.currentSemester} B`, published: true, courses: coursesForGroup(2),
@@ -304,6 +316,7 @@ async function seed() {
       name: `${student.major} Semester ${student.currentSemester} C`, published: true, courses: coursesForGroup(3),
     });
     standardGroups.set(key, groupA);
+    partnerGroups.set(key, groupB);
   }
 
   // Register every student in the courses recommended for their major and semester
@@ -314,20 +327,20 @@ async function seed() {
       const offering = offeringByCourse.get(String(course._id));
       if (!offering) continue;
       if (course.majors?.length && !course.majors.includes(student.major)) continue;
+      const group = student.role === 'Normal Student' ? groupOf(student) : null;
+      const slotGroup = group?.groupNumber || 1;
       await CourseRegistration.create({
         student: student._id, offering: offering._id, term: term._id,
-        assignedSlots: offering.slots.filter((slot) => slot.groupNumber === 1).map((slot) => slot._id),
-        standardScheduleGroup: student.role === 'Normal Student'
-          ? standardGroups.get(`${student.major}:${student.currentSemester}`)._id
-          : null,
+        assignedSlots: offering.slots.filter((slot) => slot.groupNumber === slotGroup).map((slot) => slot._id),
+        standardScheduleGroup: group ? group._id : null,
       });
-      offering.slots.filter((slot) => slot.groupNumber === 1).forEach((slot) => { slot.assignedCount += 1; });
+      offering.slots.filter((slot) => slot.groupNumber === slotGroup).forEach((slot) => { slot.assignedCount += 1; });
       registrations += 1;
     }
   }
   for (const offering of offeringByCourse.values()) await offering.save();
   for (const student of createdStudents.filter((item) => item.role === 'Normal Student')) {
-    const group = standardGroups.get(`${student.major}:${student.currentSemester}`);
+    const group = groupOf(student);
     student.standardScheduleGroup = group._id;
     student.studyGroup = group.name;
     student.scheduleStatus = 'Processed';

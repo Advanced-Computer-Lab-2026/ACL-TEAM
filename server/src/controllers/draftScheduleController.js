@@ -10,7 +10,7 @@ const ROLES = require('../constants/roles');
 const validateAdvisingDraft = require('../utils/validateAdvisingDraft');
 const recordWorkflowAction = require('../utils/recordWorkflowAction');
 const { notifyAdvisingScheduleReview } = require('../services/notificationService');
-const { notifyAfterCommit } = require('../utils/requestScheduleRules');
+const { notifyAfterCommit, transaction, overlaps } = require('../utils/requestScheduleRules');
 const { mandatoryCourseCandidates } = require('../utils/mandatoryCourseCandidates');
 const { calculateCreditHourAllowances } = require('../utils/advisingStudentSummary');
 const {
@@ -144,7 +144,8 @@ function toResponse(student, draft, context) {
         termLocked: Boolean(draft.term),
         mandatorySelected: Boolean(draft.mandatorySelectedAt),
         courses: draftCourses.map(({ courseCode, courseName, category, creditHours, mandatory }) =>
-          ({ courseCode, courseName, category, creditHours, mandatory: Boolean(mandatory), slots: slotsFor(courseCode, context) })),
+          ({ courseCode, courseName, category, creditHours, mandatory: Boolean(mandatory), slots: slotsFor(courseCode, context) }))
+          .map((course, index) => ({ ...course, assignedSlots: (draftCourses[index].assignedSlots || []).map(String) })),
         bachelorProject: draft.bachelorProject || null,
         note: draft.note || '',
         savedAt: draft.savedAt || null,
@@ -161,8 +162,21 @@ function toResponse(student, draft, context) {
   };
 }
 
-async function loadEditableDraft(student) {
-  const draft = await AdvisingScheduleDraft.findOne({ student: student._id });
+// Seats reserved by a draft course go back to its slots when the course leaves the draft.
+async function releaseSeats(draft, entries) {
+  for (const entry of entries) {
+    for (const slotId of entry.assignedSlots || []) {
+      await CourseOffering.updateOne(
+        { term: draft.term, course: entry.course, slots: { $elemMatch: { _id: slotId, assignedCount: { $gt: 0 } } } },
+        { $inc: { 'slots.$.assignedCount': -1 } }
+      );
+    }
+  }
+}
+
+async function loadEditableDraft(student, session = null) {
+  const query = AdvisingScheduleDraft.findOne({ student: student._id });
+  const draft = await (session ? query.session(session) : query);
   if (!draft) throw new HttpError(409, 'Open a draft schedule for this student first');
   if (!EDITABLE.includes(draft.status) || draft.processedAt) {
     throw new HttpError(409, `The schedule is "${draft.status}" and can no longer be edited`);
@@ -214,13 +228,18 @@ exports.selectMandatoryCourses = async (req, res) => {
     }
 
     const others = draft.courses.filter((course) => !course.mandatory && !mandatoryByCode.has(course.courseCode));
+    const previous = new Map(draft.courses.map((course) => [course.courseCode, course]));
     const chosen = selected.map((code) => {
       const course = context.courseByCode.get(code);
       return {
         course: course._id, courseCode: code, courseName: course.name,
         category: course.type, creditHours: course.creditHours, mandatory: true,
+        // A mandatory course that stays selected keeps its assigned sessions.
+        assignedSlots: previous.get(code)?.assignedSlots || [],
       };
     });
+    const dropped = draft.courses.filter((course) => course.assignedSlots?.length
+      && !selected.includes(course.courseCode) && !others.includes(course));
     const hours = creditHourSummary([...chosen, ...others], context.allowance, extraHours(context, draft));
     if (hours.remaining != null && hours.remaining < 0) {
       const mandatoryOver = hours.mandatoryHours - hours.limit;
@@ -235,6 +254,7 @@ exports.selectMandatoryCourses = async (req, res) => {
     draft.term = context.term._id;
     draft.mandatorySelectedAt = new Date();
     await draft.save();
+    if (dropped.length) await releaseSeats(draft, dropped);
 
     const saved = draft.toObject();
     return res.json({
@@ -326,6 +346,7 @@ exports.removeCourse = async (req, res) => {
 
     draft.courses = draft.courses.filter((course) => course.courseCode !== code);
     await draft.save();
+    if (entry.assignedSlots?.length) await releaseSeats(draft, [entry]);
     const context = await buildContext(student, draft);
     return res.json({
       message: `${code} ${entry.courseName} was removed from the draft schedule.`,
@@ -333,6 +354,86 @@ exports.removeCourse = async (req, res) => {
     });
   } catch (err) {
     return fail(res, err, 'Could not remove the course');
+  }
+};
+
+// PUT /api/students/:studentId/draft-schedule/slots  body: { assignments: [{ courseCode, slotIds: [...] }] }
+// Reqs 76-78 - assign, change or remove a student's lecture, tutorial and lab slots.
+// Courses left out of the body keep their sessions; an empty slotIds list removes them.
+// Sessions may not overlap, and seats are reserved in the same transaction, so two users
+// cannot take the same final seat.
+exports.assignSlots = async (req, res) => {
+  try {
+    const assignments = req.body?.assignments;
+    const valid = Array.isArray(assignments) && assignments.every((a) => a && typeof a.courseCode === 'string'
+      && Array.isArray(a.slotIds) && a.slotIds.every((slotId) => mongoose.isValidObjectId(slotId)));
+    if (!valid) return res.status(400).json({ message: 'Send the slot assignments as a list of courses with their slot ids' });
+    const student = await loadStudent(req);
+
+    await transaction(async (session) => {
+      const draft = await loadEditableDraft(student, session);
+      if (!draft.term) throw new HttpError(409, 'Save the mandatory courses first so the draft has a term');
+      const offerings = await CourseOffering.find({ term: draft.term, course: { $in: draft.courses.map((c) => c.course) } }).session(session).lean();
+      const offeringOf = (entry) => offerings.find((o) => String(o.course) === String(entry.course));
+      for (const wanted of assignments) {
+        if (!draft.courses.some((c) => c.courseCode === wanted.courseCode)) throw new HttpError(400, `${wanted.courseCode} is not in the draft schedule`);
+      }
+
+      const sessions = [];
+      const changes = []; // { offering, slot, code, delta }
+      for (const entry of draft.courses) {
+        const offering = offeringOf(entry);
+        const current = (entry.assignedSlots || []).map(String);
+        const wanted = assignments.find((a) => a.courseCode === entry.courseCode);
+        const next = wanted ? [...new Set(wanted.slotIds.map(String))] : current;
+        const slotById = new Map((offering?.slots || []).map((slot) => [String(slot._id), slot]));
+        if (wanted && next.length && !offering?.published) throw new HttpError(409, `${entry.courseCode} has no published offering in the draft term`);
+        for (const slotId of next) {
+          const slot = slotById.get(slotId);
+          if (!slot) {
+            if (wanted) throw new HttpError(400, `${entry.courseCode} has no such lecture, tutorial or lab slot this term`);
+            continue; // a stale stored slot is reported by the draft validation
+          }
+          sessions.push({ code: entry.courseCode, slot });
+          if (!current.includes(slotId)) changes.push({ offering, slot, code: entry.courseCode, delta: 1 });
+        }
+        for (const slotId of current) {
+          if (!next.includes(slotId) && slotById.has(slotId)) changes.push({ offering, slot: slotById.get(slotId), code: entry.courseCode, delta: -1 });
+        }
+        entry.assignedSlots = next;
+      }
+
+      for (let i = 0; i < sessions.length; i += 1) {
+        for (let j = i + 1; j < sessions.length; j += 1) {
+          const a = sessions[i]; const b = sessions[j];
+          if (overlaps(a.slot, b.slot)) {
+            throw new HttpError(409, `${a.code} ${a.slot.type} and ${b.code} ${b.slot.type} overlap on ${a.slot.day} (${a.slot.startTime}-${a.slot.endTime} / ${b.slot.startTime}-${b.slot.endTime})`);
+          }
+        }
+      }
+
+      // Release first, then reserve. Each reservation only succeeds while a seat is still free.
+      for (const { offering, slot } of changes.filter((c) => c.delta < 0)) {
+        await CourseOffering.updateOne(
+          { _id: offering._id, slots: { $elemMatch: { _id: slot._id, assignedCount: { $gt: 0 } } } },
+          { $inc: { 'slots.$.assignedCount': -1 } }, { session }
+        );
+      }
+      for (const { offering, slot, code } of changes.filter((c) => c.delta > 0)) {
+        const reserved = await CourseOffering.updateOne(
+          { _id: offering._id, slots: { $elemMatch: { _id: slot._id, assignedCount: { $lt: slot.maxCapacity } } } },
+          { $inc: { 'slots.$.assignedCount': 1 } }, { session }
+        );
+        if (reserved.modifiedCount !== 1) throw new HttpError(409, `${code} ${slot.type} group ${slot.groupNumber} is full. Choose another group.`);
+      }
+      await draft.save({ session });
+    });
+
+    const draft = await AdvisingScheduleDraft.findOne({ student: student._id }).lean();
+    const context = await buildContext(student, draft);
+    return res.json({ message: 'Slot assignments saved.', ...toResponse(student, draft, context) });
+  } catch (err) {
+    return fail(res, err, 'Could not save slot assignments');
   }
 };
 

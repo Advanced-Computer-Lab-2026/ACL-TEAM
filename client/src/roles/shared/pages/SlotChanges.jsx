@@ -1,7 +1,10 @@
 import { useEffect, useState } from 'react';
 import api, { getErrorMessage } from '../../../api';
 import { useAuth } from '../../../context/AuthContext';
-import { Alert, Badge, Button, Card, EmptyState, Field, PageHeader, Table } from '../../../ui';
+import { Alert, Badge, Button, Card, ConfirmDialog, EmptyState, Field, PageHeader, Table } from '../../../ui';
+import { useToast } from '../../../feedback/ToastContext';
+
+const STATUS_TONE = { Pending: 'warning', Approved: 'success', Rejected: 'danger' };
 
 const slotLabel = (s) => s ? `${s.type} · Group ${s.groupNumber} · ${s.day} ${s.startTime}–${s.endTime} · ${s.room}` : 'Not recorded';
 const blankFilters = { search: '', status: '', advisor: '', course: '', from: '', to: '' };
@@ -22,7 +25,9 @@ export default function SlotChanges() {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [message, setMessage] = useState('');
+  const toast = useToast();
+  // A destructive action waiting for confirmation: { title, message, confirmLabel, run }.
+  const [confirm, setConfirm] = useState(null);
   async function load(currentFilters = filters) {
     const { data } = await api.get('/schedules/slot-change-requests', { params: currentFilters });
     setRows(data.requests); setAdvisors(data.advisors);
@@ -37,10 +42,10 @@ export default function SlotChanges() {
     return () => { alive = false; };
   }, [student]);
   async function act(work) {
-    setBusy(true); setError(''); setMessage('');
-    try { const result = await work(); setMessage(result.data.message); setDetail(null); setReplacement(''); setResponseNote(''); await load(); }
-    catch (err) { setError(getErrorMessage(err, 'Could not update request')); }
-    finally { setBusy(false); }
+    setBusy(true); setError('');
+    try { const result = await work(); toast.success(result.data.message); setDetail(null); setReplacement(''); setResponseNote(''); await load(); }
+    catch (err) { toast.error(getErrorMessage(err, 'Could not update request')); }
+    finally { setConfirm(null); setBusy(false); }
   }
   async function open(row) {
     setError(''); setDetail(null); setReplacement(''); setResponseNote(''); setBusy(true);
@@ -51,7 +56,7 @@ export default function SlotChanges() {
   const options = (context?.courses || []).flatMap((course) => course.slots.map((slot) => ({ course, slot, value: `${course.code}|${slot.id}` })));
   return <>
     <PageHeader title="Slot-change requests" subtitle={student ? 'Ask for a change to one assigned session. Your advisor chooses the replacement.' : 'Review requests and compare replacement sessions before deciding.'} />
-    {error && <Alert kind="error">{error}</Alert>}{message && <Alert kind="success">{message}</Alert>}
+    {error && <Alert kind="error">{error}</Alert>}
     {loading && <Alert>Loading requests…</Alert>}
     {student && context && <Card title="Request a slot change">
       {!context.canRequest ? <Alert>{context.unavailableReason}</Alert> : <form onSubmit={(event) => {
@@ -79,16 +84,6 @@ export default function SlotChanges() {
         <Button variant="secondary" disabled={busy} onClick={async () => { setFilters(blankFilters); setDetail(null); setBusy(true); setError(''); try { await load(blankFilters); } catch (err) { setError(getErrorMessage(err, 'Could not refresh requests')); } finally { setBusy(false); } }}>Reset filters</Button>
       </form>
     </Card>}
-    <Card title={student ? 'My requests' : 'Student requests'}>
-      {!(error && !rows.length) && <Table rows={rows.map((r) => ({ ...r, id: r._id }))} empty="No slot-change requests found." columns={[
-        ...(!student ? [{ key: 'student', header: 'Student', render: (r) => `${r.student?.fullName} (${r.student?.studentId})` }, { key: 'advisor', header: 'Advisor', render: (r) => r.advisor?.fullName || 'Unassigned' }] : []),
-        { key: 'courseCode', header: 'Course' }, { key: 'slotType', header: 'Component' },
-        { key: 'status', header: 'Status', render: (r) => <Badge>{r.status}</Badge> },
-        { key: 'submittedAt', header: 'Submitted', render: (r) => new Date(r.submittedAt).toLocaleString() },
-        { key: 'responseNote', header: 'Response', render: (r) => r.responseNote || '—' },
-        { key: 'actions', header: 'Actions', render: (r) => <><Button variant="secondary" disabled={busy} onClick={() => open(r)}>Details</Button>{student && r.status === 'Pending' && <> <Button variant="danger" disabled={busy} onClick={() => act(() => api.patch(`/schedules/slot-change-requests/${r._id}/withdraw`))}>Withdraw</Button></>}</> },
-      ]} />}
-    </Card>
     {detail && <Card title={`Request details — ${detail.request.courseCode}`}>
       <p>{!student && `${detail.student.fullName} (${detail.student.studentId}) · `}{detail.request.status}</p>
       <p><strong>Current session:</strong> {slotLabel(detail.request.currentSlotSnapshot)}</p>
@@ -97,15 +92,26 @@ export default function SlotChanges() {
       {detail.request.replacementSlotSnapshot && <p><strong>Approved replacement:</strong> {slotLabel(detail.request.replacementSlotSnapshot)}</p>}
       {detail.unavailableReason && <Alert kind="warning">{detail.unavailableReason}</Alert>}
       {!student && detail.request.status === 'Pending' && <>
-        {!detail.alternatives.length ? <EmptyState>No replacement sessions available.</EmptyState> : <fieldset><legend>Compare replacement sessions</legend>{detail.alternatives.map((s) => <div key={s.id} className="card">
+        {!detail.alternatives.length ? <EmptyState>No replacement sessions available.</EmptyState> : <fieldset><legend>Compare replacement sessions</legend>{detail.alternatives.map((s) => <div key={s.id} className="card-section">
           <label><input type="radio" name="replacement" value={s.id} checked={replacement === s.id} disabled={!s.available || busy} onChange={() => setReplacement(s.id)} /> {slotLabel(s)}</label>
           <p>{s.remainingSeats} seats remaining. {s.clashes.length ? `Clashes: ${s.clashes.join('; ')}` : 'No timetable clashes.'}</p>
         </div>)}</fieldset>}
         <Field name="response-note" label="Response note (optional)" as="textarea" maxLength={1000} value={responseNote} onChange={(e) => setResponseNote(e.target.value)} />
         <Button disabled={busy || !replacement || Boolean(detail.unavailableReason)} onClick={() => act(() => api.patch(`/schedules/slot-change-requests/${detail.request._id}/decision`, { decision: 'Approved', replacementSlotId: replacement, responseNote }))}>Approve replacement</Button>{' '}
-        <Button variant="danger" disabled={busy} onClick={() => act(() => api.patch(`/schedules/slot-change-requests/${detail.request._id}/decision`, { decision: 'Rejected', responseNote }))}>Reject request</Button>
+        <Button variant="danger" disabled={busy} onClick={() => setConfirm({ title: 'Reject this slot-change request?', message: 'The student keeps the current session and is notified of your response note.', confirmLabel: 'Reject request', run: () => api.patch(`/schedules/slot-change-requests/${detail.request._id}/decision`, { decision: 'Rejected', responseNote }) })}>Reject request</Button>
       </>}
       <p><Button variant="secondary" onClick={() => setDetail(null)}>Close details</Button></p>
     </Card>}
+    <Card title={student ? 'My requests' : 'Student requests'}>
+      {!(error && !rows.length) && <Table rows={rows.map((r) => ({ ...r, id: r._id }))} empty="No slot-change requests found." columns={[
+        ...(!student ? [{ key: 'student', header: 'Student', render: (r) => `${r.student?.fullName} (${r.student?.studentId})` }, { key: 'advisor', header: 'Advisor', render: (r) => r.advisor?.fullName || 'Unassigned' }] : []),
+        { key: 'courseCode', header: 'Course' }, { key: 'slotType', header: 'Component' },
+        { key: 'status', header: 'Status', render: (r) => <Badge tone={STATUS_TONE[r.status]}>{r.status}</Badge> },
+        { key: 'submittedAt', header: 'Submitted', render: (r) => new Date(r.submittedAt).toLocaleString() },
+        { key: 'responseNote', header: 'Response', render: (r) => r.responseNote || '—' },
+        { key: 'actions', header: 'Actions', render: (r) => <><Button variant="secondary" disabled={busy} onClick={() => open(r)}>Details</Button>{student && r.status === 'Pending' && <> <Button variant="danger" disabled={busy} onClick={() => setConfirm({ title: 'Withdraw this slot-change request?', message: `Your request for ${r.courseCode} (${r.slotType}) will be withdrawn. Your assigned session stays as it is.`, confirmLabel: 'Withdraw request', run: () => api.patch(`/schedules/slot-change-requests/${r._id}/withdraw`) })}>Withdraw</Button></>}</> },
+      ]} />}
+    </Card>
+    <ConfirmDialog open={Boolean(confirm)} title={confirm?.title} message={confirm?.message} confirmLabel={confirm?.confirmLabel} busy={busy} onCancel={() => setConfirm(null)} onConfirm={() => act(confirm.run)} />
   </>;
 }

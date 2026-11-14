@@ -37,8 +37,14 @@ const signature = (courses) => JSON.stringify(courses.map((c) => [c.code, c.offe
 async function expire() {
   const open = await Swap.find({ status: 'Open' }).populate('term').lean();
   const expired = open.filter((r) => !r.term || !beforeDeadline(r.term.swapDeadline)).map((r) => r._id);
-  if (expired.length) await Swap.updateMany({ _id: { $in: expired }, status: 'Open' }, { $set: { status: 'Expired' } });
+  if (!expired.length) return;
+  await Swap.updateMany({ _id: { $in: expired }, status: 'Open' }, { $set: { status: 'Expired' } });
+  const students = open.filter((r) => expired.includes(r._id)).map((r) => r.student);
+  await User.updateMany({ _id: { $in: students }, workflowStatus: 'Swap Request Open' }, { $set: { workflowStatus: 'Swap Expired', blockingStep: null } });
 }
+// Req 34/35: a destination must teach exactly the student's registered subjects, no more and no fewer.
+const groupCodes = (group) => group.courses.map((c) => c.offering?.course?.code).filter(Boolean);
+const GROUP_COURSES = { path: 'courses.offering', populate: { path: 'course', select: 'code name' } };
 async function evidence(student, actor, state, term, group, session) {
   await Action.create([{ student: student._id, actor, kind: 'group_swap', state, term: term._id, targetGroup: group._id, groupName: group.name }], { session });
 }
@@ -50,9 +56,10 @@ exports.eligibleGroups = async (req, res) => {
     const student = await User.findById(req.user._id);
     const current = await snapshot(student, term);
     const groups = await Group.find({ term: term._id, published: true, major: student.major, semester: student.currentSemester,
-      _id: { $ne: current.group._id } }).populate({ path: 'courses.offering', populate: { path: 'course', select: 'code name' } }).sort({ name: 1 }).lean();
+      _id: { $ne: current.group._id } }).populate(GROUP_COURSES).sort({ name: 1 }).lean();
+    const matching = groups.filter((g) => sameCodes(groupCodes(g), current.codes));
     return res.json({ term, current: { groupName: current.group.name, courses: current.courses }, canSubmit: beforeDeadline(term.swapDeadline),
-      groups: groups.map((g) => ({ id: g._id, name: g.name, groupNumber: g.groupNumber || g.name,
+      groups: matching.map((g) => ({ id: g._id, name: g.name, groupNumber: g.groupNumber || g.name,
         courses: g.courses.filter((c) => c.offering?.course).map((c) => {
           const schedule = { lecture: [], tutorial: [], lab: [] };
           for (const slot of c.offering.slots) if (c.slotIds.some((s) => id(s) === id(slot))) {
@@ -74,10 +81,12 @@ exports.submit = async (req, res) => {
       const source = await snapshot(student, term, session);
       const unique = [...new Set(desired.map(String))];
       const groups = await Group.find({ _id: { $in: unique, $ne: source.group._id }, term: term._id,
-        published: true, major: student.major, semester: student.currentSemester }).session(session);
+        published: true, major: student.major, semester: student.currentSemester }).session(session).populate(GROUP_COURSES).lean();
       demand(groups.length === unique.length, 'Choose eligible groups other than your current group', 400);
+      demand(groups.every((g) => sameCodes(groupCodes(g), source.codes)), 'Choose groups whose subjects exactly match your registered subjects', 400);
       demand(!await Swap.exists({ student: student._id, status: 'Open' }).session(session), 'You already have an open swap request');
-      await User.updateOne({ _id: student._id }, { $inc: { __v: 1 } }, { session });
+      await User.updateOne({ _id: student._id }, { $set: { workflowStatus: 'Swap Request Open',
+        blockingStep: 'Waiting for another student to complete the swap' }, $inc: { __v: 1 } }, { session });
       const [request] = await Swap.create([{ student: student._id, term: term._id, sourceGroup: source.group._id,
         sourceGroupName: source.group.name, desiredGroups: unique, courseCodes: source.codes, scheduleSnapshot: source.courses, deadline: term.swapDeadline }], { session });
       await evidence(student, req.user._id, 'open', term, source.group, session);
@@ -164,6 +173,7 @@ exports.withdraw = async (req, res) => {
     await expire();
     const row = await Swap.findOneAndUpdate({ _id: req.params.requestId, student: req.user._id, status: 'Open' }, { $set: { status: 'Withdrawn', withdrawnAt: new Date() } }, { new: true });
     demand(row, 'Only your own open request can be withdrawn');
+    await User.updateOne({ _id: req.user._id, workflowStatus: 'Swap Request Open' }, { $set: { workflowStatus: 'Swap Withdrawn', blockingStep: null } });
     await notifyAfterCommit(() => Action.create({ student: req.user._id, actor: req.user._id, kind: 'group_swap', state: 'withdrawn', term: row.term }));
     return res.json({ message: 'Swap request withdrawn.' });
   } catch (error) { return handleError(res, error); }

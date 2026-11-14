@@ -11,11 +11,14 @@ const Advisor = require('../src/models/AdvisingSystemAdvisor');
 const Notification = require('../src/models/Notification');
 const SlotChangeRequest = require('../src/models/SlotChangeRequest');
 const WalletTransaction = require('../src/models/WalletTransaction');
+const GraduationPlan = require('../src/models/GraduationPlan');
+const ExitExamDecision = require('../src/models/ExitExamDecision');
 const { numericGrade } = require('../src/constants/grading');
 const { seed } = require('../src/seed');
+jest.setTimeout(120000); // the full seed runs in beforeAll
 
 const stored = new Map();
-const models = [User, Course, Term, Offering, Registration, Group, Advisor, Notification, SlotChangeRequest, WalletTransaction];
+const models = [User, Course, Term, Offering, Registration, Group, Advisor, Notification, SlotChangeRequest, WalletTransaction, GraduationPlan, ExitExamDecision];
 const rows = (model) => stored.get(model);
 const byId = (model, id) => rows(model).find((row) => String(row._id) === String(id));
 const courseOf = (registration) => byId(Course, byId(Offering, registration.offering).course);
@@ -55,9 +58,17 @@ beforeAll(async () => {
 afterAll(() => jest.restoreAllMocks());
 
 it('creates valid demo accounts, graded history, current enrollments and standard schedules', () => {
-  expect(students()).toHaveLength(12);
+  expect(students()).toHaveLength(15);
   expect(students().filter((student) => student.role === 'Advising Student')).toHaveLength(9);
-  expect(students().filter((student) => student.role === 'Normal Student')).toHaveLength(3);
+  expect(students().filter((student) => student.role === 'Normal Student')).toHaveLength(6);
+  // Reqs 36, 37 - every normal-student cohort has two students in different groups with the same subjects.
+  for (const [first, partner] of [['64-30001', '64-30003'], ['64-30002', '64-30004'], ['64-20004', '64-30005']]) {
+    const [a, b] = [first, partner].map((studentId) => students().find((student) => student.studentId === studentId));
+    expect(byId(Group, a.standardScheduleGroup).groupNumber).toBe(1);
+    expect(byId(Group, b.standardScheduleGroup).groupNumber).toBe(2);
+    expect(currentOf(b).map((row) => courseOf(row).code).sort()).toEqual(currentOf(a).map((row) => courseOf(row).code).sort());
+    expect(currentOf(b).every((row) => String(row.standardScheduleGroup) === String(b.standardScheduleGroup))).toBe(true);
+  }
   for (const student of students()) {
     expect(resultsOf(student).length).toBeGreaterThan(0);
     expect(currentOf(student).length).toBeGreaterThan(0);
@@ -100,7 +111,7 @@ it('provides different grade patterns, unresolved failures, an absence and succe
         other.academicResult === 'passed' && courseOf(other).code === courseOf(result).code))).toBe(true);
     }
   }
-  expect(gradePatterns.size).toBe(12);
+  expect(gradePatterns.size).toBe(15);
   expect(rows(Registration).some((result) => result.academicResult === 'unattended')).toBe(true);
   const ziad = students().find((student) => student.studentId === '64-30002');
   const attempts = resultsOf(ziad).filter((result) => courseOf(result).code === 'EDPT 201');

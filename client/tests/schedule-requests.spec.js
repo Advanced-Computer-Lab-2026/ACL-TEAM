@@ -42,7 +42,9 @@ test('40–42 student sends assigned slot and preference, sees response and with
   await page.getByLabel('Preference note (optional)').fill('Prefer Tuesday'); await page.getByRole('button', { name: 'Submit request' }).click();
   await expect(page.getByRole('button', { name: 'Withdraw', exact: true })).toBeVisible();
   expect(submitted).toEqual({ courseCode: course.code, currentSlotId: 'slot-1', preferenceNote: 'Prefer Tuesday' });
-  await page.getByRole('button', { name: 'Withdraw', exact: true }).click(); await expect(page.getByText('Withdrawn', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Withdraw', exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Withdraw request', exact: true }).click();
+  await expect(page.getByText('Withdrawn', { exact: true })).toBeVisible();
 });
 test('43–48 staff filters, opens details, compares seats/clashes and approves exact slot', async ({ page }) => {
   let decision, listUrl;
