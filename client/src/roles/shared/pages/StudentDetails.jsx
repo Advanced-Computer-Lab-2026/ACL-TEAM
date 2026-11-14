@@ -27,6 +27,8 @@ export default function StudentDetails() {
   const base = ROLE_PATHS[user.role];
 
   const [student, setStudent] = useState(null);
+  const [hasGraduationPlan, setHasGraduationPlan] = useState(false);
+  const [graduationPlanError, setGraduationPlanError] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [groups, setGroups] = useState([]);
@@ -47,6 +49,21 @@ export default function StudentDetails() {
 
   const isAdvising = student?.studentType === 'Advising Student';
   const isNormal = student?.studentType === 'Normal Student';
+
+  useEffect(() => {
+    let cancelled = false;
+    setHasGraduationPlan(false);
+    setGraduationPlanError('');
+    if (user.role !== 'Coordinator' || !isAdvising) return () => { cancelled = true; };
+
+    api.get(`/graduation-plans/${encodeURIComponent(studentId)}/view`)
+      .then(() => { if (!cancelled) setHasGraduationPlan(true); })
+      .catch((requestError) => {
+        if (cancelled || requestError.response?.status === 404) return;
+        setGraduationPlanError(requestError.response?.data?.message || 'Could not check for a graduation plan.');
+      });
+    return () => { cancelled = true; };
+  }, [isAdvising, studentId, user.role]);
 
   useEffect(() => {
     if (user.role !== 'Coordinator' || !isNormal) return undefined;
@@ -100,6 +117,7 @@ export default function StudentDetails() {
 
       {loading && <Alert>Loading student…</Alert>}
       {error && <Alert kind="error">{error}</Alert>}
+      {graduationPlanError && <Alert kind="error">{graduationPlanError}</Alert>}
 
       {student && (
         <>
@@ -190,6 +208,9 @@ export default function StudentDetails() {
                 <>
                   <Link className="btn btn-secondary" to={`${base}/students/${student.id}/history`}>Academic history</Link>
                   <Link className="btn btn-secondary" to={`${base}/students/${student.id}/transcript`}>Transcript</Link>
+                  {hasGraduationPlan && (
+                    <Link className="btn btn-primary" to={`${base}/students/${student.id}/graduation-plan`}>View graduation plan</Link>
+                  )}
                 </>
               )}
               {user.role === 'Coordinator' && isAdvising && (

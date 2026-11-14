@@ -123,6 +123,46 @@ exports.listMine = async (req, res) => {
   }
 };
 
+exports.getOne = async (req, res) => {
+  try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.studentId)) {
+      return res.status(404).json({ message: 'Graduation plan not found' });
+    }
+
+    const student = await User.findById(req.params.studentId)
+      .select('_id studentId fullName role advisor')
+      .lean();
+    if (!student || student.role !== ROLES.ADVISING_STUDENT) {
+      return res.status(404).json({ message: 'Graduation plan not found' });
+    }
+
+    const planQuery = { student: student._id };
+    if (req.user.role === ROLES.ADVISOR) {
+      if (String(student.advisor) !== String(req.user._id)) {
+        return res.status(404).json({ message: 'Graduation plan not found' });
+      }
+      planQuery.advisor = req.user._id;
+    } else {
+      planQuery.status = 'Submitted';
+    }
+
+    const plan = await GraduationPlan.findOne(planQuery).lean();
+    if (!plan) return res.status(404).json({ message: 'Graduation plan not found' });
+
+    return res.json({
+      student: {
+        id: student._id,
+        fullName: student.fullName,
+        studentId: student.studentId,
+      },
+      plan,
+    });
+  } catch (err) {
+    console.error('Could not load graduation plan:', err.message);
+    return res.status(500).json({ message: 'Could not load graduation plan' });
+  }
+};
+
 async function generateForStudent(student, advisorId, calendarTerms, now) {
   const existingPlan = await GraduationPlan.findOne({ student: student._id })
     .select('advisor status')

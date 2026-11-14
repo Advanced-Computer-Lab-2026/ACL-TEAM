@@ -127,6 +127,98 @@ describe('advisor graduation-plan permissions', () => {
     });
   });
 
+  it('lets the owning Advisor view their student’s private draft', async () => {
+    User.findById.mockImplementation((id) => query(String(id) === STUDENT_ID ? {
+      _id: STUDENT_ID, role: 'Advising Student', advisor: ADVISOR_ID,
+    } : {
+      _id: id,
+      role: String(id) === ADVISOR_ID ? 'Advisor' : 'Coordinator',
+      isActive: true,
+      tokenVersion: 0,
+    }));
+    const plan = { student: STUDENT_ID, advisor: ADVISOR_ID, status: 'Draft', terms: [] };
+    GraduationPlan.findOne.mockImplementation(() => query(plan));
+
+    const response = await request(app)
+      .get(`/api/graduation-plans/${STUDENT_ID}/view`)
+      .set('Authorization', authHeader());
+
+    expect(response.status).toBe(200);
+    expect(response.body.plan).toEqual(plan);
+    expect(GraduationPlan.findOne).toHaveBeenCalledWith({ student: STUDENT_ID, advisor: ADVISOR_ID });
+  });
+
+  it('does not expose another Advisor’s submitted plan', async () => {
+    User.findById.mockImplementation((id) => query(String(id) === STUDENT_ID ? {
+      _id: STUDENT_ID, role: 'Advising Student', advisor: COORDINATOR_ID,
+    } : {
+      _id: id,
+      role: String(id) === ADVISOR_ID ? 'Advisor' : 'Coordinator',
+      isActive: true,
+      tokenVersion: 0,
+    }));
+
+    const response = await request(app)
+      .get(`/api/graduation-plans/${STUDENT_ID}/view`)
+      .set('Authorization', authHeader());
+
+    expect(response.status).toBe(404);
+    expect(GraduationPlan.findOne).not.toHaveBeenCalled();
+  });
+
+  it('does not expose a private draft to the Coordinator', async () => {
+    role = 'Coordinator';
+    User.findById.mockImplementation((id) => query(String(id) === STUDENT_ID ? {
+      _id: STUDENT_ID, role: 'Advising Student', advisor: ADVISOR_ID,
+    } : {
+      _id: id,
+      role: String(id) === ADVISOR_ID ? 'Advisor' : 'Coordinator',
+      isActive: true,
+      tokenVersion: 0,
+    }));
+    GraduationPlan.findOne.mockImplementation(() => query(null));
+
+    const response = await request(app)
+      .get(`/api/graduation-plans/${STUDENT_ID}/view`)
+      .set('Authorization', authHeader());
+
+    expect(response.status).toBe(404);
+    expect(GraduationPlan.findOne).toHaveBeenCalledWith({
+      student: STUDENT_ID,
+      status: 'Submitted',
+    });
+  });
+
+  it('lets the Coordinator view submitted plans', async () => {
+    role = 'Coordinator';
+    User.findById.mockImplementation((id) => query(String(id) === STUDENT_ID ? {
+      _id: STUDENT_ID,
+      role: 'Advising Student',
+      advisor: ADVISOR_ID,
+      fullName: 'Ada Student',
+      studentId: '20-1111',
+    } : {
+      _id: id,
+      role: String(id) === ADVISOR_ID ? 'Advisor' : 'Coordinator',
+      isActive: true,
+      tokenVersion: 0,
+    }));
+    const plan = { student: STUDENT_ID, advisor: ADVISOR_ID, status: 'Submitted', terms: [] };
+    GraduationPlan.findOne.mockImplementation(() => query(plan));
+
+    const response = await request(app)
+      .get(`/api/graduation-plans/${STUDENT_ID}/view`)
+      .set('Authorization', authHeader());
+
+    expect(response.status).toBe(200);
+    expect(response.body.plan).toEqual(plan);
+    expect(response.body.student.fullName).toBe('Ada Student');
+    expect(GraduationPlan.findOne).toHaveBeenCalledWith({
+      student: STUDENT_ID,
+      status: 'Submitted',
+    });
+  });
+
   it('does not allow an advisor to record an exit-exam result for another advisor’s student', async () => {
     const response = await request(app)
       .post(`/api/graduation-plans/${STUDENT_ID}/exit-exam`)
