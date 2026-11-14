@@ -13,6 +13,87 @@ async function login(page) {
 }
 test.beforeEach(async ({ request }) => { expect((await request.post(`${api}/__e2e/reset`)).ok()).toBeTruthy(); });
 
+test('general pending-work search matches students while the Advisor filter selects the Advisor', async ({ page }) => {
+  await page.route('**/api/pending-work', async (route) => {
+    const response = await route.fetch();
+    const data = await response.json();
+    data.graduationPlanRequests = [
+      {
+        _id: 'plan-ada',
+        student: { _id: 'student-ada', fullName: 'Ada Plan Student', studentId: '70-12345', email: 'ada.student@guc.edu.eg' },
+        advisor: { _id: 'advisor-alex', fullName: 'Alex Advisor', email: 'alex.advisor@guc.edu.eg' },
+        status: 'Submitted',
+        terms: [],
+        totalCreditHours: 0,
+        remainingCourseCount: 0,
+      },
+      {
+        _id: 'plan-basma',
+        student: { _id: 'student-basma', fullName: 'Basma Plan Student', studentId: '70-67890', email: 'basma.student@guc.edu.eg' },
+        advisor: { _id: 'advisor-samira', fullName: 'Samira Advisor', email: 'samira.advisor@guc.edu.eg' },
+        status: 'Submitted',
+        terms: [],
+        totalCreditHours: 0,
+        remainingCourseCount: 0,
+      },
+    ];
+    data.students = data.graduationPlanRequests.map((plan) => ({
+      _id: plan.student._id,
+      fullName: plan.student.fullName,
+      studentId: plan.student.studentId,
+      email: plan.student.email,
+      studentType: 'Advising Student',
+      advisor: plan.advisor,
+      workflowStatus: 'Graduation plan submitted',
+      blockingStep: 'Coordinator must review graduation plan',
+      complete: false,
+      needsAction: true,
+      pendingCount: 1,
+      requests: [{
+        type: 'graduation_plan',
+        label: 'Graduation-plan review',
+        status: 'Submitted',
+        pending: true,
+        description: 'Graduation plan is awaiting Coordinator review',
+        reference: plan._id,
+      }],
+    }));
+    data.summary = { students: 2, needsAction: 2, pendingRequests: 2, completed: 0 };
+    await route.fulfill({ response, json: data });
+  });
+  await login(page);
+
+  await page.getByRole('button', { name: /^Awaiting action/ }).click();
+  const search = page.getByLabel('Search students');
+  const tasks = page.getByRole('table', { name: 'Pending tasks', exact: true }).locator('tbody tr');
+  await expect(tasks).toHaveCount(2);
+  await expect(page.getByLabel("Response note for Ada Plan Student's graduation plan")).toBeVisible();
+  await expect(page.getByLabel("Response note for Basma Plan Student's graduation plan")).toBeVisible();
+
+  await search.fill('70-12345');
+  await expect(tasks).toHaveCount(1);
+  await expect(tasks.first()).toContainText('Ada Plan Student');
+
+  await search.fill('ada.student@guc.edu.eg');
+  await expect(tasks).toHaveCount(1);
+  await expect(tasks.first()).toContainText('Ada Plan Student');
+
+  await search.fill('Basma Plan Student');
+  await expect(tasks).toHaveCount(1);
+  await expect(tasks.first()).toContainText('Basma Plan Student');
+
+  await search.fill('Samira Advisor');
+  await expect(tasks).toHaveCount(0);
+  await search.fill('');
+  await page.getByLabel('Advisor', { exact: true }).selectOption({ label: 'Samira Advisor' });
+  await expect(tasks).toHaveCount(1);
+  await expect(tasks.first()).toContainText('Basma Plan Student');
+
+  await search.fill('not-found');
+  await expect(tasks).toHaveCount(0);
+  await expect(page.getByText('No pending tasks match these filters. Use Awaiting action to see all pending tasks.')).toBeVisible();
+});
+
 async function workflowSnapshot(page) {
   return page.evaluate(async () => {
     const response = await fetch('/api/pending-work', { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } });

@@ -151,11 +151,17 @@ Plan updates and deletions are allowed only while the plan remains a draft.
 The Advisor can submit a final plan only after all remaining courses are
 assigned to upcoming Winter, Spring, or Summer terms, except for one failed
 course represented by an approved exit exam. Submitted plans are read-only
-while awaiting a Coordinator decision; Coordinator acceptance or rejection of
-graduation plans is not yet implemented.
+while awaiting a Coordinator decision. The Coordinator reviews submitted plans
+in **Pending work** and must provide a response note when accepting or rejecting.
+Acceptance is allowed only when all planned courses fit within the next three
+upcoming terms (the one-year completion window); accepted plans remain
+read-only. Rejection returns the plan to its creating Advisor as a private,
+editable draft that can be corrected and resubmitted.
 From a student's details page, the assigned Advisor can open that student's
 draft or submitted plan. Coordinators can open a plan from student details only
 after it has been submitted; private drafts remain unavailable to them.
+Coordinators can also review the submitted plan's term assignments directly in
+the **Graduation plan requests** section of **Pending work**.
 The advisor page has a separate generate/regenerate action for each student.
 Draft edits can move planned courses between terms; a course cannot be moved
 before a planned prerequisite, into a term when it is not offered, or beyond a
@@ -165,8 +171,10 @@ Individual plan generation is available through
 available through `POST /api/graduation-plans/mine/generate`. Exit-exam requests
 and approved exam results use `POST /api/graduation-plans/:studentId/exit-exam`.
 Plan submission uses `PUT /api/graduation-plans/:studentId` with
-`{ status: "Submitted" }`; the Coordinator reviews exit-exam requests from the
-existing `GET /api/pending-work` dashboard.
+`{ status: "Submitted" }`; the Coordinator reviews exit-exam and graduation-plan
+requests from the existing `GET /api/pending-work` dashboard. Graduation-plan
+decisions use `PATCH /api/graduation-plans/:studentId` with
+`{ graduationPlanDecision: { status: "Accepted" | "Rejected", responseNote } }`.
 
 Backend verification: `cd server` then `npm test -- --runInBand tests/pendingWork.test.js`.
 Full browser verification: `cd client` then `npm run test:pending-work`.

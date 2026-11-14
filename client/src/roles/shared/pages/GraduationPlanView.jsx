@@ -47,7 +47,7 @@ export default function GraduationPlanView() {
       <PageHeader
         title="Graduation plan"
         subtitle={student ? `${student.fullName} (${student.studentId})` : undefined}
-        meta={plan && <Badge tone={plan.status === 'Submitted' ? 'warning' : 'info'}>{plan.status || 'Draft'}</Badge>}
+        meta={plan && <Badge tone={plan.status === 'Accepted' ? 'success' : plan.status === 'Submitted' ? 'warning' : 'info'}>{plan.status || 'Draft'}</Badge>}
         actions={back}
       />
       {loading && <Alert>Loading graduation plan…</Alert>}
@@ -57,6 +57,14 @@ export default function GraduationPlanView() {
       )}
       {plan?.status === 'Submitted' && (
         <Alert kind="warning">This submitted plan is read-only while awaiting the Coordinator’s decision.</Alert>
+      )}
+      {plan?.status === 'Accepted' && (
+        <Alert kind="success">The Coordinator accepted this plan, confirming the remaining requirements can be completed within one year.</Alert>
+      )}
+      {plan?.coordinatorDecision?.decision === 'Rejected' && (
+        <Alert kind="warning">
+          The Coordinator returned this plan as a private draft. Response: {plan.coordinatorDecision.responseNote}
+        </Alert>
       )}
       {plan && (
         <>

@@ -370,10 +370,18 @@ export default function GraduationPlans() {
             <p>
               <Badge>{student.role}</Badge>
               {' '}
-              <Badge tone={plan?.status === 'Submitted' ? 'warning' : 'info'}>{plan ? plan.status || 'Draft' : 'No plan'}</Badge>
+              <Badge tone={plan?.status === 'Accepted' ? 'success' : plan?.status === 'Submitted' ? 'warning' : 'info'}>{plan ? plan.status || 'Draft' : 'No plan'}</Badge>
             </p>
             {plan?.status === 'Submitted' && (
               <Alert kind="warning">This plan is read-only while awaiting the Coordinator’s decision.</Alert>
+            )}
+            {plan?.status === 'Accepted' && (
+              <Alert kind="success">The Coordinator accepted this plan, confirming the remaining requirements can be completed within one year.</Alert>
+            )}
+            {plan?.coordinatorDecision?.decision === 'Rejected' && (
+              <Alert kind="warning">
+                The Coordinator returned this plan as a private draft. Response: {plan.coordinatorDecision.responseNote}
+              </Alert>
             )}
             {generationErrors[student.id] && <Alert kind="error">{generationErrors[student.id]}</Alert>}
             {entry.planReadError && (
@@ -391,7 +399,7 @@ export default function GraduationPlans() {
             )}
             {plan ? (
               <>
-                {plan.status !== 'Submitted' && (
+                {!['Submitted', 'Accepted'].includes(plan.status) && (
                   <div className="toolbar">
                     {editingPlan ? (
                       <>
@@ -571,7 +579,7 @@ export default function GraduationPlans() {
                 Exit-exam result for {exitExamDecision.courseCode}: {exitExamDecision.decision}.
               </Alert>
             )}
-            {plan?.status !== 'Submitted'
+            {!['Submitted', 'Accepted'].includes(plan?.status)
               && failedCourses.length === 1
               && plan?.unassignedCourses?.some((course) => course.code === failedCourses[0].code)
               && entry.planSaved !== false
@@ -598,7 +606,7 @@ export default function GraduationPlans() {
                 </form>
               </>
             )}
-            {plan?.status !== 'Submitted' && entry.exitExamRequest?.status === 'Approved'
+            {!['Submitted', 'Accepted'].includes(plan?.status) && entry.exitExamRequest?.status === 'Approved'
               && failedCourses.some((course) => course.code === entry.exitExamRequest.courseCode) && (
               <form className="mt-3" onSubmit={(event) => { event.preventDefault(); recordExitExam(entry); }}>
                 <div className="advisor-student-filter-fields">

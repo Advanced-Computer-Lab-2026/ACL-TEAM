@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import api, { getErrorMessage } from '../../../api';
-import { Alert, Badge, Button, Card, EmptyState, Field, MenuIcon, PageHeader, StudentTypeBadge } from '../../../ui';
+import { Alert, Badge, Button, EmptyState, Field, MenuIcon, PageHeader, StudentTypeBadge } from '../../../ui';
 import { useToast, withToast } from '../../../feedback/ToastContext';
 
 const base = '/coordinator';
@@ -19,7 +19,105 @@ function StudentIdentity({ student }) {
   );
 }
 
-function TaskRows({ tasks }) {
+function RequestReview({ request, exitExamRequest, graduationPlan, actions }) {
+  if (!request.pending || request.type === 'exit_exam' && !exitExamRequest
+    || request.type === 'graduation_plan' && !graduationPlan) return null;
+
+  if (request.type === 'exit_exam') {
+    return (
+      <div className="mt-3">
+        <p>{exitExamRequest.reason}</p>
+        <Field
+          as="textarea"
+          label={`Response note for ${exitExamRequest.courseCode}`}
+          name={`exit-exam-response-${exitExamRequest._id}`}
+          value={actions.exitExamNotes[exitExamRequest._id] || ''}
+          required
+          minLength={3}
+          maxLength={1000}
+          onChange={(event) => actions.setExitExamNotes((current) => ({
+            ...current,
+            [exitExamRequest._id]: event.target.value,
+          }))}
+          hint="A response note is required for either decision."
+        />
+        <div className="toolbar">
+          <Button
+            onClick={() => actions.decideExitExamRequest(exitExamRequest, 'Approved')}
+            disabled={actions.decidingExitExam === exitExamRequest._id
+              || String(actions.exitExamNotes[exitExamRequest._id] || '').trim().length < 3}
+          >
+            {actions.decidingExitExam === exitExamRequest._id ? 'Saving decision…' : 'Approve request'}
+          </Button>
+          <Button
+            variant="danger"
+            onClick={() => actions.decideExitExamRequest(exitExamRequest, 'Rejected')}
+            disabled={actions.decidingExitExam === exitExamRequest._id
+              || String(actions.exitExamNotes[exitExamRequest._id] || '').trim().length < 3}
+          >
+            Reject request
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
+  if (request.type === 'graduation_plan') {
+    return (
+      <div className="mt-3">
+        <details>
+          <summary>Review planned terms</summary>
+          {graduationPlan.terms?.map((term) => (
+            <section key={`${graduationPlan._id}-${term.academicYear}-${term.name}`} className="mt-3">
+              <h4>{term.name} {term.academicYear}</h4>
+              <ul>
+                {(term.courses || []).map((course) => (
+                  <li key={course.code}>{course.code} — {course.name} ({course.creditHours} credits)</li>
+                ))}
+              </ul>
+            </section>
+          ))}
+        </details>
+        <p>{graduationPlan.remainingCourseCount} remaining courses · {graduationPlan.totalCreditHours} planned credit hours</p>
+        <Field
+          as="textarea"
+          label={`Response note for ${graduationPlan.student?.fullName || 'this student'}'s graduation plan`}
+          name={`graduation-plan-response-${graduationPlan._id}`}
+          value={actions.graduationPlanNotes[graduationPlan._id] || ''}
+          required
+          minLength={3}
+          maxLength={1000}
+          onChange={(event) => actions.setGraduationPlanNotes((current) => ({
+            ...current,
+            [graduationPlan._id]: event.target.value,
+          }))}
+          hint="Acceptance confirms that the remaining requirements can be completed within one year. A note is required for either decision."
+        />
+        <div className="toolbar">
+          <Button
+            onClick={() => actions.decideGraduationPlan(graduationPlan, 'Accepted')}
+            disabled={actions.decidingGraduationPlan === graduationPlan._id
+              || String(actions.graduationPlanNotes[graduationPlan._id] || '').trim().length < 3}
+          >
+            {actions.decidingGraduationPlan === graduationPlan._id ? 'Saving decision…' : 'Accept plan'}
+          </Button>
+          <Button
+            variant="danger"
+            onClick={() => actions.decideGraduationPlan(graduationPlan, 'Rejected')}
+            disabled={actions.decidingGraduationPlan === graduationPlan._id
+              || String(actions.graduationPlanNotes[graduationPlan._id] || '').trim().length < 3}
+          >
+            Reject plan
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
+  return null;
+}
+
+function TaskRows({ tasks, reviewActions, exitExamRequestsById, graduationPlansById }) {
   const [limit, setLimit] = useState(20);
   return (
     <>
@@ -31,7 +129,14 @@ function TaskRows({ tasks }) {
             <tr key={key}>
               <td><StudentIdentity student={student} /></td>
               <td><strong>{request.label}</strong><span className="pending-work-meta"><Badge tone="warning">{request.status}</Badge></span>
-                <p className="text-small pending-work-task-description">{request.description}</p></td>
+                <p className="text-small pending-work-task-description">{request.description}</p>
+                <RequestReview
+                  request={request}
+                  exitExamRequest={exitExamRequestsById.get(String(request.reference))}
+                  graduationPlan={graduationPlansById.get(String(request.reference))}
+                  actions={reviewActions}
+                />
+              </td>
               <td>{student.blockingStep || request.description || 'Review this request'}</td>
               <td>{student.advisor?.fullName || <Link to={`${base}/advisors`}>Unassigned</Link>}</td>
               <td>{request.type === 'removal' && request.reference
@@ -48,7 +153,7 @@ function TaskRows({ tasks }) {
   );
 }
 
-function StudentRows({ students }) {
+function StudentRows({ students, reviewActions, exitExamRequestsById, graduationPlansById }) {
   const [limit, setLimit] = useState(20);
   return (
     <>
@@ -70,6 +175,12 @@ function StudentRows({ students }) {
                       <strong>{request.label}</strong> <Badge tone={request.pending ? 'warning' : 'neutral'}>{request.status}</Badge>
                       <p className="text-small">{request.description}</p>
                       {request.type === 'removal' && request.reference && <Link to={`${base}/mandatory-course-removal-requests/${request.reference}`}>Open request</Link>}
+                      <RequestReview
+                        request={request}
+                        exitExamRequest={exitExamRequestsById.get(String(request.reference))}
+                        graduationPlan={graduationPlansById.get(String(request.reference))}
+                        actions={reviewActions}
+                      />
                     </li>
                   ))}</ul>
                 </details>
@@ -93,6 +204,8 @@ export default function PendingWork() {
   const [revision, setRevision] = useState(0);
   const [exitExamNotes, setExitExamNotes] = useState({});
   const [decidingExitExam, setDecidingExitExam] = useState('');
+  const [graduationPlanNotes, setGraduationPlanNotes] = useState({});
+  const [decidingGraduationPlan, setDecidingGraduationPlan] = useState('');
   const resultsHeading = useRef(null);
   const focusTasksOnChange = useRef(false);
   const value = (key) => params.get(key) || '';
@@ -139,12 +252,19 @@ export default function PendingWork() {
 
   const students = state.data?.students || [];
   const exitExamRequests = state.data?.exitExamRequests || [];
+  const graduationPlanRequests = state.data?.graduationPlanRequests || [];
+  const exitExamRequestsById = new Map(exitExamRequests.map((request) => [String(request._id), request]));
+  const graduationPlansById = new Map(graduationPlanRequests.map((request) => [String(request._id), request]));
   const requestTypes = state.data?.requestTypes || {};
   const advisors = useMemo(() => [...new Map(students.filter((s) => s.advisor)
     .map((s) => [s.advisor._id, s.advisor])).values()].sort((a, b) => a.fullName.localeCompare(b.fullName)), [state.data]);
   const search = value('search').trim().toLowerCase();
   const filtered = students.filter((student) => {
-    if (search && ![student.fullName, student.studentId, student.email].some((text) => text?.toLowerCase().includes(search))) return false;
+    if (search && ![
+      student.fullName,
+      student.studentId,
+      student.email,
+    ].some((text) => text?.toLowerCase().includes(search))) return false;
     if (value('type') && student.studentType !== value('type')) return false;
     if (value('advisor') && (student.advisor?._id || 'unassigned') !== value('advisor')) return false;
     if (value('request') && !student.requests.some((request) => request.type === value('request'))) return false;
@@ -184,6 +304,35 @@ export default function PendingWork() {
       setDecidingExitExam('');
     }
   };
+  const decideGraduationPlan = async (request, status) => {
+    const responseNote = String(graduationPlanNotes[request._id] || '').trim();
+    setDecidingGraduationPlan(request._id);
+    try {
+      await withToast(toast, () => api.patch(`/graduation-plans/${encodeURIComponent(request.student._id)}`, {
+        graduationPlanDecision: { status, responseNote },
+      }), {
+        success: status === 'Accepted'
+          ? 'Graduation plan accepted.'
+          : 'Graduation plan rejected and returned to the Advisor as a private draft.',
+        error: `Could not ${status.toLowerCase()} the graduation plan.`,
+      });
+      setRevision((number) => number + 1);
+    } catch {
+      // withToast reports the decision failure.
+    } finally {
+      setDecidingGraduationPlan('');
+    }
+  };
+  const reviewActions = {
+    exitExamNotes,
+    setExitExamNotes,
+    decidingExitExam,
+    decideExitExamRequest,
+    graduationPlanNotes,
+    setGraduationPlanNotes,
+    decidingGraduationPlan,
+    decideGraduationPlan,
+  };
   const stats = [
     { label: 'All students', count: summary?.students, icon: 'students', mode: 'all', detail: 'Normal and advising students' },
     { label: 'Need follow-up', count: summary?.needsAction, icon: 'history', mode: 'pending', detail: 'Students with an outstanding step' },
@@ -195,60 +344,6 @@ export default function PendingWork() {
       <PageHeader title="Pending work" subtitle="Every student, every next step. Follow the workflow from request to completion."
         meta={<Badge tone="info">System-derived statuses</Badge>}
         actions={<Button variant="secondary" disabled={state.loading} onClick={() => setRevision((number) => number + 1)}>{state.loading ? 'Refreshing…' : 'Refresh dashboard'}</Button>} />
-      {exitExamRequests.length > 0 && (
-        <Card title={`Exit-exam requests (${exitExamRequests.length})`}>
-          {exitExamRequests.map((request) => (
-            <section key={request._id} className="mt-3">
-              <h3>
-                {request.student?.fullName || 'Student'} ({request.student?.studentId || 'ID unavailable'}) — {request.courseCode}
-                {' '}
-                <Badge tone={request.status === 'Pending' ? 'warning' : request.status === 'Approved' ? 'success' : 'danger'}>
-                  {request.status}
-                </Badge>
-              </h3>
-              <p>{request.reason}</p>
-              <p className="text-muted text-small">Advisor: {request.advisor?.fullName || 'Unknown'}</p>
-              {request.status === 'Pending' ? (
-                <>
-                  <Field
-                    as="textarea"
-                    label={`Response note for ${request.courseCode}`}
-                    name={`exit-exam-response-${request._id}`}
-                    value={exitExamNotes[request._id] || ''}
-                    required
-                    minLength={3}
-                    maxLength={1000}
-                    onChange={(event) => setExitExamNotes((current) => ({
-                      ...current,
-                      [request._id]: event.target.value,
-                    }))}
-                    hint="A response note is required for either decision."
-                  />
-                  <div className="toolbar">
-                    <Button
-                      onClick={() => decideExitExamRequest(request, 'Approved')}
-                      disabled={decidingExitExam === request._id
-                        || String(exitExamNotes[request._id] || '').trim().length < 3}
-                    >
-                      {decidingExitExam === request._id ? 'Saving decision…' : 'Approve request'}
-                    </Button>
-                    <Button
-                      variant="danger"
-                      onClick={() => decideExitExamRequest(request, 'Rejected')}
-                      disabled={decidingExitExam === request._id
-                        || String(exitExamNotes[request._id] || '').trim().length < 3}
-                    >
-                      Reject request
-                    </Button>
-                  </div>
-                </>
-              ) : (
-                <p className="text-muted mb-0">Coordinator response: {request.responseNote}</p>
-              )}
-            </section>
-          ))}
-        </Card>
-      )}
       <div className="pending-work-stats" aria-label="Workflow overview">
         {stats.map((stat) => (
           <button key={stat.label} type="button" className={`pending-work-stat${view === stat.mode ? ' is-selected' : ''}`}
@@ -262,7 +357,7 @@ export default function PendingWork() {
         <div className="pending-work-filter-heading"><h2>Find the work that needs you</h2>
           <Button variant="secondary" onClick={() => setParams({}, { replace: true })}>Reset filters</Button></div>
         <div className="pending-work-filter-grid">
-          <Field label="Search students" name="work-search" type="search" placeholder="Name, student ID or email" value={value('search')} onChange={(event) => change('search', event.target.value)} />
+          <Field label="Search students" name="work-search" type="search" placeholder="Student name, ID or GUC email" value={value('search')} onChange={(event) => change('search', event.target.value)} />
           <Field label="Student type" name="work-type" as="select" value={value('type')} onChange={(event) => change('type', event.target.value)}>
             <option value="">All student types</option><option>Normal Student</option><option>Advising Student</option></Field>
           <Field label="Request type" name="work-request" as="select" value={value('request')} onChange={(event) => change('request', event.target.value)}>
@@ -295,7 +390,19 @@ export default function PendingWork() {
             <span className="text-muted text-small">{view === 'tasks'
               ? countLabel(new Set(rows.map((row) => row.student._id)).size, 'student')
               : `${rows.filter((row) => row.needsAction).length} need follow-up`}</span></div>
-          {view === 'tasks' ? <TaskRows tasks={rows} /> : <StudentRows students={rows} />}
+          {view === 'tasks'
+            ? <TaskRows
+              tasks={rows}
+              reviewActions={reviewActions}
+              exitExamRequestsById={exitExamRequestsById}
+              graduationPlansById={graduationPlansById}
+            />
+            : <StudentRows
+              students={rows}
+              reviewActions={reviewActions}
+              exitExamRequestsById={exitExamRequestsById}
+              graduationPlansById={graduationPlansById}
+            />}
         </section>
       ))}
       </div>
