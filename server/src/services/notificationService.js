@@ -180,6 +180,19 @@ async function notifyExtraHoursDecision(student, { requestedHours = null, decisi
   });
 }
 
+// Req 96 - the Advisor withdrew an extra-hours request before the Coordinator decided it.
+async function notifyExtraHoursWithdrawn(student, { requestedHours = null, note = '', recordStudentId } = {}) {
+  if (!student || student.role !== ROLES.ADVISING_STUDENT) return [];
+  const hoursText = requestedHours != null ? ` (${requestedHours} credit hours)` : '';
+  const cleanNote = String(note || '').trim();
+  return sendToStudent(student, {
+    message: `Your Advisor withdrew the extra-hours request${hoursText} before the Coordinator decided it.${cleanNote ? ` ${cleanNote}` : ''}`,
+    type: 'info',
+    category: NOTIFICATION_CATEGORIES.EXTRA_HOURS_DECISION,
+    recordStudentId,
+  });
+}
+
 // 5. Payments, deferred charges, and refunds (Advising Students ONLY)
 async function notifyPaymentSettlement(student, { eventType = 'payment', amount = 0, reference = '', balanceAfter = null, recordStudentId } = {}) {
   if (!student || student.role !== ROLES.ADVISING_STUDENT) return [];
@@ -335,6 +348,7 @@ module.exports = {
   notifySlotChangeDecision,
   notifyScheduleProcessingOrReopening,
   notifyExtraHoursDecision,
+  notifyExtraHoursWithdrawn,
   notifyPaymentSettlement,
   notifyGraduationOrExitExamDecision,
   notifyAdvisorStudentAssigned,

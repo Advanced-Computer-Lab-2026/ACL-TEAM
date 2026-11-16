@@ -17,5 +17,7 @@ router.get('/', viewers, c.list);
 router.get('/:id', viewers, c.get);
 // Req 87 - the Coordinator approves or rejects a pending request with a response note
 router.post('/:id/decision', protect, authorize(ROLES.COORDINATOR), c.decide);
+// Req 96 - the requesting Advisor withdraws a request before the Coordinator decides it
+router.post('/:id/withdraw', protect, authorize(ROLES.ADVISOR), c.withdraw);
 
 module.exports = router;
