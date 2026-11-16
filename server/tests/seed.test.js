@@ -13,12 +13,19 @@ const SlotChangeRequest = require('../src/models/SlotChangeRequest');
 const WalletTransaction = require('../src/models/WalletTransaction');
 const GraduationPlan = require('../src/models/GraduationPlan');
 const ExitExamDecision = require('../src/models/ExitExamDecision');
+const ExtraHoursRequest = require('../src/models/ExtraHoursRequest');
+const FinancialRecord = require('../src/models/FinancialRecord');
+const FinancialReversalRequest = require('../src/models/FinancialReversalRequest');
 const { numericGrade } = require('../src/constants/grading');
 const { seed } = require('../src/seed');
 jest.setTimeout(120000); // the full seed runs in beforeAll
 
 const stored = new Map();
-const models = [User, Course, Term, Offering, Registration, Group, Advisor, Notification, SlotChangeRequest, WalletTransaction, GraduationPlan, ExitExamDecision];
+const models = [
+  User, Course, Term, Offering, Registration, Group, Advisor, Notification,
+  SlotChangeRequest, WalletTransaction, GraduationPlan, ExitExamDecision,
+  ExtraHoursRequest, FinancialRecord, FinancialReversalRequest,
+];
 const rows = (model) => stored.get(model);
 const byId = (model, id) => rows(model).find((row) => String(row._id) === String(id));
 const courseOf = (registration) => byId(Course, byId(Offering, registration.offering).course);

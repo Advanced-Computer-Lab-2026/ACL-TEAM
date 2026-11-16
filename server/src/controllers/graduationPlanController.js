@@ -16,7 +16,7 @@ const {
   futureTerms,
   reassignGraduationPlan,
 } = require('../services/graduationPlanService');
-const { notifyGraduationOrExitExamDecision } = require('../services/notificationService');
+const { notifyGraduationOrExitExamDecision, notifyCoordinators } = require('../services/notificationService');
 
 const STUDENT_ROLES = [ROLES.ADVISING_STUDENT];
 const STUDENT_FIELDS = '_id studentId fullName email role faculty major gpa academicStanding currentSemester advisor';
@@ -581,6 +581,9 @@ exports.updateOne = async (req, res) => {
       return res.status(409).json({ message: 'A submitted graduation plan cannot be updated.' });
     }
 
+    if (nextStatus === 'Submitted') {
+      await notifyCoordinators('graduation_plan', student, { entityId: updatedPlan._id });
+    }
     return res.json({
       message: nextStatus === 'Submitted'
         ? 'Graduation plan submitted and is awaiting the Coordinator’s decision.'
@@ -700,6 +703,7 @@ exports.recordExitExamDecision = async (req, res) => {
         },
         { new: true, upsert: true, runValidators: true, setDefaultsOnInsert: true }
       ).lean();
+      await notifyCoordinators('exit_exam', student, { entityId: request._id, detail: courseCode });
       return res.status(201).json({
         message: 'Exit-exam request submitted to the Coordinator.',
         exitExamRequest: request,

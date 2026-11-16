@@ -1,3 +1,4 @@
+const mongoose = require('mongoose');
 const User = require('../models/User');
 const ROLES = require('../constants/roles');
 const { NOTIFICATION_CATEGORIES, isCategoryAllowedForRole } = require('../constants/notifications');
@@ -329,6 +330,49 @@ async function notifyAdvisorSlotChangeWithdrawn(student, requestDetails = {}) {
   ]);
 }
 
+// Coordinator notifications: something needs the Coordinator's action.
+// Every active Coordinator is notified. The notification carries what it is about
+// (kind, target entity id, student name and ID) so the UI can show and open it.
+const COORDINATOR_ACTIONS = {
+  graduation_plan: { category: NOTIFICATION_CATEGORIES.COORDINATOR_GRADUATION_PLAN, entityType: 'graduation_plan', text: 'submitted a graduation plan for your review' },
+  exit_exam: { category: NOTIFICATION_CATEGORIES.COORDINATOR_EXIT_EXAM, entityType: 'exit_exam_request', text: 'has an exit-exam request that needs your decision' },
+  course_removal: { category: NOTIFICATION_CATEGORIES.COORDINATOR_COURSE_REMOVAL, entityType: 'mandatory_course_removal_request', text: 'has a mandatory-course removal request that needs your decision' },
+  extra_hours: { category: NOTIFICATION_CATEGORIES.COORDINATOR_EXTRA_HOURS, entityType: 'extra_hours_request', text: 'has an extra-hours request that needs your decision' },
+  financial_reversal: { category: NOTIFICATION_CATEGORIES.COORDINATOR_FINANCIAL_REVERSAL, entityType: 'financial_reversal_request', text: 'has asked for a financial reversal that needs your decision' },
+};
+
+async function notifyCoordinators(kind, student, { entityId, detail = '' } = {}) {
+  const action = COORDINATOR_ACTIONS[kind];
+  if (!action || !student) return [];
+  const canQuery = mongoose.connection.readyState === 1 || Boolean(User.find && User.find._isMockFunction);
+  if (!canQuery) return [];
+  try {
+    const query = User.find({ role: ROLES.COORDINATOR, isActive: { $ne: false } });
+    const coordinators = await (query && typeof query.select === 'function' ? query.select('_id').lean() : query);
+    const doc = unwrapDoc(student);
+    const name = resolveStudentName(doc);
+    const studentId = doc?.studentId ? String(doc.studentId) : '';
+    const who = studentId && name !== 'A student' ? `${name} (${studentId})` : name;
+    const message = `${who} ${action.text}${detail ? ` — ${detail}` : ''}.`;
+    return await notify((coordinators || []).map((coordinator) => ({
+      user: coordinator._id,
+      role: ROLES.COORDINATOR,
+      message,
+      type: 'warning',
+      category: action.category,
+      meta: {
+        entityType: action.entityType,
+        entityId: entityId ? String(extractId(entityId)) : undefined,
+        studentName: name,
+        studentId,
+      },
+    })));
+  } catch (err) {
+    console.error('Could not notify the Coordinators:', err.message);
+    return [];
+  }
+}
+
 module.exports = {
   notifyScheduleSwap,
   notifyAdvisingScheduleReview,
@@ -340,5 +384,6 @@ module.exports = {
   notifyAdvisorStudentAssigned,
   notifyAdvisorSlotChangeSubmitted,
   notifyAdvisorSlotChangeWithdrawn,
+  notifyCoordinators,
 };
 

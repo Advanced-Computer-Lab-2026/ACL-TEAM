@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { PageHeader, Card, Button, Alert, Badge, EmptyState, Field } from '../../../ui';
 import { useNotifications } from '../../../notifications/NotificationsContext';
 import { useAuth } from '../../../context/AuthContext';
 import {
   NOTIFICATION_CATEGORY_LABELS,
+  COORDINATOR_ENTITY_PATHS,
   categoriesForRole,
   categoryLabel,
 } from '../../../notifications/notificationCategories';
@@ -89,6 +91,14 @@ export default function Notifications() {
                       <span className="text-muted text-small">{new Date(n.createdAt).toLocaleString()}</span>
                     </div>
                     <p className={n.read ? 'm-0' : 'm-0 notification-unread'}>{n.message}</p>
+                    {n.meta?.studentName && (
+                      <p className="text-muted text-small mt-2 mb-0">
+                        Student: {n.meta.studentName}{n.meta.studentId ? ` (${n.meta.studentId})` : ''}
+                        {user?.role === 'Coordinator' && COORDINATOR_ENTITY_PATHS[n.meta.entityType]?.(n.meta.entityId) && (
+                          <> · <Link to={COORDINATOR_ENTITY_PATHS[n.meta.entityType](n.meta.entityId)}>Open</Link></>
+                        )}
+                      </p>
+                    )}
                   </div>
                   {!n.read && (
                     <Button variant="secondary" onClick={() => markRead(n._id)}>Mark read</Button>

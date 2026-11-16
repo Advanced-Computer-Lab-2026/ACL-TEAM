@@ -14,7 +14,8 @@ const { buildGraduationPlan, futureTerms, GraduationPlanError } = require('../se
 const { calculateCreditHourAllowances } = require('../utils/advisingStudentSummary');
 const recordWorkflowAction = require('../utils/recordWorkflowAction');
 const approveBachelorProject = require('../utils/approveBachelorProject');
-const { notifyExtraHoursDecision } = require('../services/notificationService');
+const { notifyExtraHoursDecision, notifyCoordinators } = require('../services/notificationService');
+const { isSettleable, nextInstallmentLabel } = require('./extraHoursSettlementController');
 const {
   checkEligibility, storedEligibility, committedExtraHours, requestableCourses, validateItems,
 } = require('../utils/extraHoursRules');
@@ -263,6 +264,10 @@ exports.create = async (req, res) => {
       term: context.term,
       history: [{ action: 'Submitted', by: req.user, note, at: created.history?.[0]?.at || created.createdAt }],
     });
+    await notifyCoordinators('extra_hours', student, {
+      entityId: created._id,
+      detail: `${request.code} for ${request.requestedHours} hour${request.requestedHours === 1 ? '' : 's'} (${request.totalCost} EGP)`,
+    });
     return res.status(201).json({
       message: `Extra-hours request ${request.code} for ${request.requestedHours} hour${request.requestedHours === 1 ? '' : 's'} sent to the Coordinator`,
       request,
@@ -361,10 +366,25 @@ exports.get = async (req, res) => {
     if (hidden) return res.status(404).json({ message: 'Extra-hours request not found' });
 
     const records = await FinancialRecord.find({ request: found._id }).sort({ createdAt: 1 }).lean();
-    return res.json({
+    const response = {
       request: toRow(found, { forStudent: role === ROLES.ADVISING_STUDENT }),
       records: records.map(recordRow),
-    });
+    };
+    // Reqs 90-94: what the student can do now. Paying needs an explicit confirmation of one option.
+    if (role === ROLES.ADVISING_STUDENT) {
+      const wallet = await User.findById(req.user._id).select('walletBalance').lean();
+      const balance = wallet?.walletBalance || 0;
+      const canSettle = isSettleable(found, records);
+      response.settlement = {
+        canSettle,
+        walletBalance: balance,
+        walletSufficient: balance >= found.totalCost,
+        nextInstallment: nextInstallmentLabel(found.term),
+        openCheckout: records.find((r) => r.method === 'Gateway' && r.status === 'Pending')?._id || null,
+        retryAvailable: canSettle && ['Failed', 'Cancelled'].includes(found.settlement?.status),
+      };
+    }
+    return res.json(response);
   } catch (err) {
     return fail(res, err, 'Could not load the extra-hours request');
   }

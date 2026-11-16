@@ -23,6 +23,14 @@ export const CATEGORY_LABEL = { core: 'Core', elective: 'Elective', huma: 'Human
 export const RECORD_TONE = { Paid: 'success', Outstanding: 'warning', Pending: 'warning', Failed: 'danger', Refunded: 'neutral', Cancelled: 'neutral' };
 // A history entry is a decision, a settlement status or the submission
 export const historyTone = (action) => DECISION_TONE[action] || SETTLEMENT_TONE[action] || 'info';
-export const settlementText = (record) => (record.option === 'Pay now'
-  ? `Pay now${record.method ? ` · ${record.method}` : ''}`
-  : 'Next installment');
+// Settlement option as the student reads it (req 97)
+export const settlementText = (record) => {
+  if (record.option === 'Next installment') return 'Deferred to Next Installment';
+  return `Pay Now${record.method ? ` - ${record.method}` : ''}`;
+};
+// Record status as the student reads it (req 97): an outstanding deferred charge is scheduled, not unpaid
+export const recordStatusText = (record) => {
+  if (record.status === 'Outstanding') return 'Deferred / Scheduled for Installment';
+  if (record.status === 'Pending') return 'Checkout in progress';
+  return record.status;
+};

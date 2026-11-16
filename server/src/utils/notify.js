@@ -22,6 +22,7 @@ async function notify(entries) {
       message: String(entry.message),
       type: entry.type || 'info',
       ...(category ? { category } : {}),
+      ...(entry.meta ? { meta: entry.meta } : {}),
     });
   }
   const isMocked = Boolean(Notification.insertMany && Notification.insertMany._isMockFunction);
