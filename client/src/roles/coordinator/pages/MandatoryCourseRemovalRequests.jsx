@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { PageHeader, Card, Alert, Field, Button, Table, ExpandableSearch } from '../../../ui';
+import { PageHeader, Card, Alert, Field, Button, Table, ExpandableSearch, FilterPanel } from '../../../ui';
 import api from '../../../api';
 
 const columns = [
@@ -64,10 +64,10 @@ export default function MandatoryCourseRemovalRequests() {
 
   return (
     <>
-      <PageHeader title="Mandatory-course removal requests" subtitle="Review and decide on requested removals."
-        actions={<ExpandableSearch label="Search" value={search} onChange={(event) => setSearch(event.target.value)}
-                                   onSubmit={() => load()} onClear={clearSearch} placeholder="Student ID, course code, advisor name" />} />
-      <Card title="Filters">
+      <PageHeader title="Mandatory-course removal requests" subtitle="Review and decide on requested removals." />
+      <ExpandableSearch label="Search" name="search" value={search} onChange={(event) => setSearch(event.target.value)}
+                        onSubmit={() => load()} onClear={clearSearch} placeholder="Student ID, course code, advisor name" />
+      <FilterPanel activeCount={[advisor, status, dateFrom, dateTo].filter(Boolean).length}>
         <form onSubmit={applyFilters}>
           <div className="advisor-student-filter-fields">
             <Field as="select" label="Advisor" name="advisor" value={advisor} onChange={(event) => setAdvisor(event.target.value)}>
@@ -86,7 +86,7 @@ export default function MandatoryCourseRemovalRequests() {
             <Button variant="secondary" type="button" onClick={clearFilters}>Clear</Button>
           </div>
         </form>
-      </Card>
+      </FilterPanel>
       <Card title={`Requests (${requests.length})`}>
         {error && <Alert kind="error">{error}</Alert>}
         {loading ? <Alert>Loading requests…</Alert> : error && !requests.length ? null : <Table columns={columns} rows={requests} empty="No mandatory-course removal requests match the current filters." />}

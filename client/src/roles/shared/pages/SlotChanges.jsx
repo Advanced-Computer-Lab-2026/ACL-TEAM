@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import api, { getErrorMessage } from '../../../api';
 import { useAuth } from '../../../context/AuthContext';
-import { Alert, Badge, Button, Card, ConfirmDialog, EmptyState, Field, PageHeader, Table } from '../../../ui';
+import { Alert, Badge, Button, Card, ConfirmDialog, EmptyState, Field, PageHeader, Table, ExpandableSearch, FilterPanel } from '../../../ui';
 import { useToast } from '../../../feedback/ToastContext';
 
 const STATUS_TONE = { Pending: 'warning', Approved: 'success', Rejected: 'danger' };
@@ -28,6 +28,11 @@ export default function SlotChanges() {
   const toast = useToast();
   // A destructive action waiting for confirmation: { title, message, confirmLabel, run }.
   const [confirm, setConfirm] = useState(null);
+  // Search and Apply filters both reload the list with the given values.
+  async function search(values) {
+    setBusy(true); setError(''); setDetail(null);
+    try { await load(values); } catch (err) { setError(getErrorMessage(err, 'Could not filter requests')); } finally { setBusy(false); }
+  }
   async function load(currentFilters = filters) {
     const { data } = await api.get('/schedules/slot-change-requests', { params: currentFilters });
     setRows(data.requests); setAdvisors(data.advisors);
@@ -71,10 +76,13 @@ export default function SlotChanges() {
         <Button type="submit" disabled={busy || !selection}>Submit request</Button>
       </form>}
     </Card>}
-    {!student && <Card title="Search and filter">
-      <form onSubmit={async (e) => { e.preventDefault(); setBusy(true); setError(''); setDetail(null); try { await load(); } catch (err) { setError(getErrorMessage(err, 'Could not filter requests')); } finally { setBusy(false); } }}>
+    {!student && <>
+      <ExpandableSearch name="request-search" label="Student ID, name or course code" value={filters.search}
+        onChange={(e) => setFilters({ ...filters, search: e.target.value })} onSubmit={() => search(filters)}
+        onClear={() => { const next = { ...filters, search: '' }; setFilters(next); search(next); }} />
+      <FilterPanel activeCount={Object.entries(filters).filter(([key, v]) => key !== 'search' && v).length}>
+      <form onSubmit={(e) => { e.preventDefault(); search(filters); }}>
         <div className="form-grid">
-          <Field name="request-search" label="Student ID, name or course code" value={filters.search} onChange={(e) => setFilters({ ...filters, search: e.target.value })} />
           <Field name="request-status" label="Status" as="select" value={filters.status} onChange={(e) => setFilters({ ...filters, status: e.target.value })}><option value="">All statuses</option>{['Pending', 'Approved', 'Rejected', 'Withdrawn'].map((s) => <option key={s}>{s}</option>)}</Field>
           <Field name="request-advisor" label="Advisor" as="select" value={filters.advisor} onChange={(e) => setFilters({ ...filters, advisor: e.target.value })}><option value="">All advisors</option>{advisors.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</Field>
           <Field name="request-course" label="Course code" value={filters.course} onChange={(e) => setFilters({ ...filters, course: e.target.value })} />
@@ -83,7 +91,8 @@ export default function SlotChanges() {
         </div><Button type="submit" disabled={busy}>Apply filters</Button>{' '}
         <Button variant="secondary" disabled={busy} onClick={async () => { setFilters(blankFilters); setDetail(null); setBusy(true); setError(''); try { await load(blankFilters); } catch (err) { setError(getErrorMessage(err, 'Could not refresh requests')); } finally { setBusy(false); } }}>Reset filters</Button>
       </form>
-    </Card>}
+      </FilterPanel>
+    </>}
     {detail && <Card title={`Request details — ${detail.request.courseCode}`}>
       <p>{!student && `${detail.student.fullName} (${detail.student.studentId}) · `}{detail.request.status}</p>
       <p><strong>Current session:</strong> {slotLabel(detail.request.currentSlotSnapshot)}</p>

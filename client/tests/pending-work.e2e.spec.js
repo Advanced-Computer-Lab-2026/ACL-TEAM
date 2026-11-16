@@ -1,5 +1,11 @@
 import { test, expect } from '@playwright/test';
 const api = 'http://127.0.0.1:5003';
+// Search sits behind a magnifying glass: open it if it is closed, then return the input.
+const searchBox = async (page, name) => {
+  const toggle = page.getByRole('button', { name, exact: true });
+  if (await toggle.count()) await toggle.click();
+  return page.getByRole('searchbox', { name, exact: true });
+};
 const row = (page, name) => page.getByRole('row').filter({ has: page.getByRole('link', { name, exact: true }) });
 async function login(page) {
   await page.goto('/login');
@@ -27,12 +33,12 @@ test('Awaiting action opens every counted pending task and excludes completed it
   const card = page.getByRole('button', { name: /^Awaiting action/ });
   await expect(card.locator('strong')).toHaveText(String(data.summary.pendingRequests));
   // The card is a global count, so a previous student filter must not hide its items.
-  await page.getByLabel('Search students').fill('Gamal');
+  await (await searchBox(page, 'Search students')).fill('Gamal');
   await card.click();
   const heading = page.getByRole('heading', { name: 'Tasks awaiting action', exact: true });
   await expect(heading).toBeFocused();
   await expect(card).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.getByLabel('Search students')).toHaveValue('');
+  await expect((await searchBox(page, 'Search students'))).toHaveValue('');
   await expect(page.getByLabel('Group by', { exact: true })).toHaveValue('requestType');
   const tables = page.getByRole('table', { name: 'Pending tasks', exact: true });
   await expect(tables.locator('tbody tr')).toHaveCount(data.summary.pendingRequests);
@@ -91,7 +97,7 @@ test('task card is keyboard accessible on mobile and has clear filtered/empty st
   await expect(page.getByRole('heading', { name: 'Tasks awaiting action', exact: true })).toBeFocused();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.screenshot({ path: 'test-results/pending-work/pending-tasks-mobile.png' });
-  await page.getByLabel('Search students').fill('no-such-student');
+  await (await searchBox(page, 'Search students')).fill('no-such-student');
   await expect(page.getByText('No pending tasks match these filters. Use Awaiting action to see all pending tasks.')).toBeVisible();
   await page.getByRole('button', { name: /^Awaiting action/ }).click();
   await expect(page.getByRole('table', { name: 'Pending tasks' }).first()).toBeVisible();
@@ -140,7 +146,7 @@ test('search, filters and all three groupings work and survive a reload', async 
   await expect(page.getByLabel('Group by', { exact: true })).toHaveValue('requestType');
   await expect(row(page, 'Gamal Changes')).toBeVisible();
   await page.getByRole('button', { name: 'Reset filters' }).click();
-  await page.getByLabel('Search students').fill('70-00005');
+  await (await searchBox(page, 'Search students')).fill('70-00005');
   await expect(page.getByRole('status')).toContainText('1 of 14 students');
   await row(page, 'Eman Draft').getByRole('link', { name: 'Eman Draft' }).click();
   await expect(page.getByRole('heading', { name: 'Eman Draft', exact: true })).toBeVisible();
@@ -169,7 +175,7 @@ test('real Advisor actions update the Coordinator dashboard without allowing dir
 
 test('empty results, no students and failed requests have clear recovery paths', async ({ page, request }) => {
   await login(page);
-  await page.getByLabel('Search students').fill('no-match-exists');
+  await (await searchBox(page, 'Search students')).fill('no-match-exists');
   await expect(page.getByText('No students match these filters. Reset filters to see every student.')).toBeVisible();
   await page.getByRole('button', { name: 'Reset filters' }).click();
   await page.route('**/api/pending-work', (route) => route.abort());
@@ -187,7 +193,7 @@ test('mobile cards fit the viewport and grouping is operable with a keyboard', a
   await page.setViewportSize({ width: 375, height: 812 });
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await login(page);
-  await page.getByLabel('Search students').fill('Gamal');
+  await (await searchBox(page, 'Search students')).fill('Gamal');
   await expect(row(page, 'Gamal Changes')).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.getByLabel('Group by', { exact: true }).focus();

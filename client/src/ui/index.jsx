@@ -53,37 +53,61 @@ export function PageHeader({ title, subtitle, meta, actions }) {
   );
 }
 
-// A magnifying-glass button that opens into a search bar. Enter searches; the close button or
-// Esc closes the bar and clears the search. Starts open when it already has a value.
-export function ExpandableSearch({ label = 'Search', value, onChange, onSubmit, onClear, placeholder }) {
-  const [open, setOpen] = useState(Boolean(value));
+// Every list page uses the same controls: ExpandableSearch, then FilterPanel.
+// A magnifying-glass button that opens into a search bar. Enter searches (onSubmit); pages that
+// search as you type can leave onSubmit out. The close button or Esc closes the bar and calls
+// onClear. It starts open when it already has a value or an error. hint and error show under
+// the bar; any other props (name, maxLength, inputMode…) go to the input.
+export function ExpandableSearch({ label = 'Search', value, onChange, onSubmit, onClear, placeholder, hint, error, ...inputProps }) {
+  const [open, setOpen] = useState(Boolean(value) || Boolean(error));
   const inputRef = useRef(null);
   const toggleRef = useRef(null);
   const opened = useRef(false);
+  const id = useId();
   useEffect(() => {
-    if (open) inputRef.current?.focus();
-    else if (opened.current) toggleRef.current?.focus();
+    // Closing returns focus to the magnifying glass; opening focuses the input (see onClick).
+    if (!open && opened.current) toggleRef.current?.focus();
     opened.current = open;
   }, [open]);
+  useEffect(() => { if (error) setOpen(true); }, [error]);
   const close = () => { setOpen(false); onClear?.(); };
+  const describedBy = [hint && `${id}-hint`, error && `${id}-error`].filter(Boolean).join(' ') || undefined;
 
-  if (!open) {
-    return (
-      <button ref={toggleRef} type="button" className="btn btn-secondary btn-icon" aria-label={label} aria-expanded="false"
-              title={label} onClick={() => setOpen(true)}>
-        <MenuIcon name="search" />
-      </button>
-    );
-  }
   return (
-    <form role="search" className="search-expand" onSubmit={(event) => { event.preventDefault(); onSubmit?.(); }}>
-      <MenuIcon name="search" />
-      <input ref={inputRef} className="search-expand-input" type="search" aria-label={label} placeholder={placeholder}
-             value={value} onChange={onChange} onKeyDown={(event) => { if (event.key === 'Escape') close(); }} />
-      <button type="button" className="search-expand-close" aria-label={`Close ${label.toLowerCase()}`} onClick={close}>
-        <MenuIcon name="close" />
-      </button>
-    </form>
+    <div className="expandable-search">
+      {!open ? (
+        <button ref={toggleRef} type="button" className="btn btn-secondary btn-icon" aria-label={label} aria-expanded="false"
+                title={label} onClick={() => { setOpen(true); requestAnimationFrame(() => inputRef.current?.focus()); }}>
+          <MenuIcon name="search" />
+        </button>
+      ) : (
+        <>
+          <form role="search" className={`search-expand${error ? ' has-error' : ''}`} onSubmit={(event) => { event.preventDefault(); onSubmit?.(); }}>
+            <MenuIcon name="search" />
+            <input ref={inputRef} className="search-expand-input" type="search" aria-label={label} placeholder={placeholder}
+                   aria-describedby={describedBy} aria-invalid={error ? true : undefined} {...inputProps}
+                   value={value} onChange={onChange} onKeyDown={(event) => { if (event.key === 'Escape') close(); }} />
+            <button type="button" className="search-expand-close" aria-label={`Close ${label.toLowerCase()}`} onClick={close}>
+              <MenuIcon name="close" />
+            </button>
+          </form>
+          {hint && <p id={`${id}-hint`} className="field-hint">{hint}</p>}
+          {error && <p id={`${id}-error`} className="field-error">{error}</p>}
+        </>
+      )}
+    </div>
+  );
+}
+
+// Collapsible filters (a native <details>, so it works by keyboard). Open on wide screens,
+// collapsed on phones so the list stays in view. activeCount shows in the summary.
+export function FilterPanel({ activeCount = 0, children }) {
+  const [open] = useState(() => !window.matchMedia('(max-width: 48rem)').matches);
+  return (
+    <details className="filter-panel" open={open}>
+      <summary>Filters{activeCount ? ` (${activeCount} active)` : ''}</summary>
+      {children}
+    </details>
   );
 }
 

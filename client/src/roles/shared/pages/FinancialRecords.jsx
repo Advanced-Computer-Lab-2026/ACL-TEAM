@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { PageHeader, Card, Alert, Field, Button, Table, Badge } from '../../../ui';
+import { PageHeader, Card, Alert, Field, Button, Table, Badge, ExpandableSearch, FilterPanel } from '../../../ui';
 import api, { getErrorMessage } from '../../../api';
 
 // Reqs 98, 99, 100 - Coordinator, Administrator (Member 6): list, search and filter
@@ -62,16 +62,24 @@ export default function FinancialRecords() {
   const apply = (e) => { e.preventDefault(); load(filters); };
   const clear = () => { setFilters(EMPTY); load(EMPTY); };
   const active = Object.values(applied).some(Boolean);
+  const activeFilters = Object.entries(applied).filter(([key, value]) => key !== 'search' && value).length;
+  // The search runs with the filters already applied, and closing it clears only the search.
+  const runSearch = () => load({ ...applied, search: filters.search });
+  const clearSearch = () => {
+    setFilters((f) => ({ ...f, search: '' }));
+    if (applied.search) load({ ...applied, search: '' });
+  };
 
   return (
     <>
       <PageHeader title="Financial records" subtitle="Extra-hours payments and deferred charges." />
 
-      <Card title="Search and filters">
+      <ExpandableSearch label="Search" name="search" value={filters.search} onChange={onChange}
+                        onSubmit={runSearch} onClear={clearSearch} error={fieldErrors.search}
+                        placeholder="Student ID, request ID, transaction or deferred-charge reference"
+                        hint="Separate several with commas" />
+      <FilterPanel activeCount={activeFilters}>
         <form onSubmit={apply}>
-          <Field name="search" label="Search" value={filters.search} onChange={onChange} className="input-lg"
-                 placeholder="Student ID, request ID, transaction or deferred-charge reference"
-                 hint="Separate several with commas" />
           <div className="toolbar align-start">
             <Field as="select" name="option" label="Settlement option" value={filters.option} onChange={onChange} error={fieldErrors.option}>
               <option value="">All options</option>
@@ -89,7 +97,7 @@ export default function FinancialRecords() {
             <Button variant="secondary" onClick={clear} disabled={loading}>Clear</Button>
           </div>
         </form>
-      </Card>
+      </FilterPanel>
 
       <Card title="Records">
         {error && <Alert kind="error">{error}</Alert>}
