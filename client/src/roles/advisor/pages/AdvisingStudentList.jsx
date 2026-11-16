@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { Alert, Badge, Button, Card, Field, PageHeader, Table } from '../../../ui';
+import { Alert, Badge, Button, Card, Field, PageHeader, Table, ExpandableSearch, FilterPanel } from '../../../ui';
 import api from '../../../api';
 
 const emptyFilters = {
@@ -115,10 +115,7 @@ export default function AdvisingStudentList() {
     setDraftFilters((current) => ({ ...current, [name]: value }));
   };
 
-  const applySearch = (event) => {
-    event.preventDefault();
-    setSearch(draftSearch.trim());
-  };
+  const applySearch = () => setSearch(draftSearch.trim());
 
   const applyFilters = (event) => {
     event.preventDefault();
@@ -138,24 +135,17 @@ export default function AdvisingStudentList() {
   return (
     <>
       <PageHeader title="All students" subtitle="Search and review every student account in the database." />
-      <div className="advisor-student-controls">
-        <Card title="Search students">
-          <form onSubmit={applySearch}>
-            <Field
-              label="Search by student details"
-              name="searchStudents"
-              value={draftSearch}
-              onChange={(event) => setDraftSearch(event.target.value)}
-              placeholder="Name, ID, or email; e.g. Karim, 61-20007"
-              hint="Use any order. Separate multiple details with commas; every detail must match. Search includes normal and advising students assigned to every advisor. Student IDs use XX-XXXXX format, for example 64-12345."
-            />
-            <div className="toolbar">
-              <Button type="submit">Search</Button>
-              <Button variant="secondary" onClick={clearSearch}>Clear search</Button>
-            </div>
-          </form>
-        </Card>
-        <Card title="Filters">
+      <ExpandableSearch
+        label="Search by student details"
+        name="searchStudents"
+        value={draftSearch}
+        onChange={(event) => setDraftSearch(event.target.value)}
+        onSubmit={applySearch}
+        onClear={clearSearch}
+        placeholder="Name, ID, or email; e.g. Karim, 61-20007"
+        hint="Use any order. Separate multiple details with commas; every detail must match. Search includes normal and advising students assigned to every advisor. Student IDs use XX-XXXXX format, for example 64-12345."
+      />
+      <FilterPanel activeCount={Object.values(filters).filter(Boolean).length}>
           <form onSubmit={applyFilters}>
             <div className="advisor-student-filter-fields">
               <Field label="Advisor" as="select" name="advisor" value={draftFilters.advisor} onChange={updateDraftFilter}>
@@ -187,8 +177,7 @@ export default function AdvisingStudentList() {
               <Button variant="secondary" onClick={clearFilters}>Clear filters</Button>
             </div>
           </form>
-        </Card>
-      </div>
+      </FilterPanel>
       <Card title={`Students (${students.length})`}>
         {error && <Alert kind="error">{error}</Alert>}
         {loading

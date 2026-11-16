@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { PageHeader, Field, Button, Table, Alert, Badge, StudentTypeBadge, WorkflowBadge } from '../../../ui';
+import { PageHeader, Field, Button, Table, Alert, Badge, StudentTypeBadge, WorkflowBadge, ExpandableSearch, FilterPanel } from '../../../ui';
 import api from '../../../api';
 import { useAuth } from '../../../context/AuthContext';
 import { ROLE_PATHS } from '../../roleConfig';
@@ -42,8 +42,6 @@ export default function StudentDirectory() {
   const [options, setOptions] = useState({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  // Filters start collapsed on phones so the list is visible without scrolling.
-  const [filtersOpen] = useState(() => !window.matchMedia('(max-width: 48rem)').matches);
 
   // Reload whenever the search or a filter changes (the short delay waits for the typing to pause).
   useEffect(() => {
@@ -102,17 +100,11 @@ export default function StudentDirectory() {
 
       {error && <Alert kind="error">{error}</Alert>}
 
-      <div className="toolbar">
-        <Field name="search" label="Search" type="search" value={filters.search} onChange={setFilter('search')}
-               placeholder="Student ID, name or GUC email" autoComplete="off"
-               hint="Separate several terms with commas" className="input-md" />
-        <Button variant="secondary" onClick={() => setFilters(EMPTY_FILTERS)} disabled={!hasFilters}>
-          Clear filters
-        </Button>
-      </div>
+      <ExpandableSearch label="Search" name="search" value={filters.search} onChange={setFilter('search')}
+                        onClear={() => setFilters((current) => ({ ...current, search: '' }))}
+                        placeholder="Student ID, name or GUC email" autoComplete="off" hint="Separate several terms with commas" />
 
-      <details className="filter-panel" open={filtersOpen}>
-        <summary>Filters{activeSelects ? ` (${activeSelects} active)` : ''}</summary>
+      <FilterPanel activeCount={activeSelects}>
         <div className="toolbar">
           {SELECTS.map(({ key, label, choices }) => (
             <Field key={key} as="select" name={key} label={label} value={filters[key]} onChange={setFilter(key)}>
@@ -123,7 +115,12 @@ export default function StudentDirectory() {
             </Field>
           ))}
         </div>
-      </details>
+        <div className="toolbar is-flush">
+          <Button variant="secondary" onClick={() => setFilters(EMPTY_FILTERS)} disabled={!hasFilters}>
+            Clear filters
+          </Button>
+        </div>
+      </FilterPanel>
 
       <div className="result-count" aria-live="polite">
         {!(loading && !students.length) && (

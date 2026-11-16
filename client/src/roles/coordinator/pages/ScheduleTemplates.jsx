@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { PageHeader, Card, Button, Field, Table, Alert, Badge } from '../../../ui';
+import { PageHeader, Card, Button, Field, Table, Alert, Badge, FilterPanel } from '../../../ui';
 import api from '../../../api';
 import { useToast } from '../../../feedback/ToastContext';
 import TemplateForm from '../components/TemplateForm';
@@ -113,7 +113,7 @@ export default function ScheduleTemplates() {
         actions={<Button onClick={() => openForm('new')} disabled={!terms.length}>New template</Button>}
       />
       {loadError && <Alert kind="error">{loadError}</Alert>}
-      <Card>
+      <FilterPanel activeCount={Object.values(filters).filter(Boolean).length}>
         <div className="toolbar">
           <Field label="Term" as="select" name="filterTerm" value={filters.term}
                  onChange={(e) => setFilters((f) => ({ ...f, term: e.target.value }))}>
@@ -133,6 +133,8 @@ export default function ScheduleTemplates() {
             <option value="Published">Published</option>
           </Field>
         </div>
+      </FilterPanel>
+      <Card>
         {loading
           ? <Alert>Loading templates…</Alert>
           : loadError && !templates.length ? null : <Table columns={columns} rows={templates} onRowClick={(t) => openForm(t._id)}

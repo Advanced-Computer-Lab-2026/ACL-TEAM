@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
-import { PageHeader, Card, Field, Button, Badge, Alert, MenuIcon } from '../../../ui';
+import { PageHeader, Card, Field, Button, Badge, Alert, MenuIcon, ExpandableSearch, FilterPanel } from '../../../ui';
 import api, { getErrorMessage } from '../../../api';
 import { useAuth } from '../../../context/AuthContext';
 import { ROLE_PATHS } from '../../roleConfig';
@@ -108,12 +108,13 @@ export default function ScheduleHistory() {
             <p className="text-muted mb-0">Each processing creates a new schedule version. Reopening records the version being revised and the reason.</p>
           </div>
         </div>
+        <ExpandableSearch label="Search history" name="history-search" placeholder="Student ID or staff details"
+          disabled={exporting} autoComplete="off" maxLength={200}
+          hint="Search by student ID, staff full name or GUC email."
+          value={params.get('search') || ''} onChange={(event) => updateFilter('search', event.target.value)}
+          onClear={() => updateFilter('search', '')} />
+        <FilterPanel activeCount={['action', 'from', 'to'].filter((key) => params.get(key)).length}>
         <div className="schedule-history-filters">
-          <Field name="history-search" label="Search history" type="search" placeholder="Student ID or staff details"
-            disabled={exporting}
-            autoComplete="off" aria-describedby="history-search-help"
-            hint={<span id="history-search-help">Search by student ID, staff full name or GUC email.</span>}
-            value={params.get('search') || ''} maxLength={200} onChange={(event) => updateFilter('search', event.target.value)} />
           <Field as="select" name="history-action" label="Action" value={params.get('action') || ''}
             disabled={exporting}
             onChange={(event) => updateFilter('action', event.target.value)}>
@@ -133,6 +134,7 @@ export default function ScheduleHistory() {
           <Button variant="secondary" disabled={exporting || !query} onClick={() => setParams({})}>Clear filters</Button>
           <span className="text-muted text-small">Newest first · All times in UTC</span>
         </div>
+        </FilterPanel>
       </Card>
       {loading && <Alert>Loading schedule history…</Alert>}
       {error && <Alert kind="error">{error} Use Refresh history to try again.</Alert>}
