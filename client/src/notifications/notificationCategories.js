@@ -16,6 +16,21 @@ export const NOTIFICATION_CATEGORY_LABELS = {
   student_assigned: 'Student assigned',
   slot_change_submitted: 'Slot-change request',
   slot_change_withdrawn: 'Slot-change withdrawn',
+  coordinator_graduation_plan: 'Graduation plan submitted',
+  coordinator_exit_exam: 'Exit-exam request',
+  coordinator_course_removal: 'Mandatory-course removal',
+  coordinator_extra_hours: 'Extra-hours request',
+  coordinator_financial_reversal: 'Financial reversal',
+};
+
+// Where a Coordinator opens the item a notification is about. Only pages that already exist.
+// A path is returned only when the notification names the item that page needs.
+export const COORDINATOR_ENTITY_PATHS = {
+  extra_hours_request: (id) => (id ? `/coordinator/extra-hours-requests/${id}` : null),
+  mandatory_course_removal_request: (id) => (id ? `/coordinator/mandatory-course-removal-requests/${id}` : null),
+  graduation_plan: () => '/coordinator/pending-work',
+  exit_exam_request: () => '/coordinator/pending-work',
+  financial_reversal_request: () => '/coordinator/financial-records',
 };
 
 export const ROLE_NOTIFICATION_CATEGORIES = {

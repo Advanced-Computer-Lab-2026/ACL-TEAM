@@ -22,4 +22,9 @@ module.exports = {
   // Pay now:          Pending (gateway checkout open) -> Paid | Failed | Cancelled; Paid -> Refunded
   // Next installment: Outstanding -> Cancelled (unpaid deferred charge removed from the installment)
   RECORD_STATUSES: ['Pending', 'Paid', 'Failed', 'Cancelled', 'Outstanding', 'Refunded'],
+
+  // Sandbox gateway checkout results (req 92, 93); the gateway never returns card data
+  GATEWAY_OUTCOMES: ['success', 'failure', 'cancel'],
+  // Request-level states from which the student may still choose how to pay (reqs 90, 93)
+  SETTLEABLE_STATUSES: ['Awaiting Payment Choice', 'Failed', 'Cancelled'],
 };

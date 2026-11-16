@@ -34,6 +34,8 @@ export default function StudentDetails() {
   const { user } = useAuth();
   const toast = useToast();
   const [student, setStudent] = useState(null);
+  const [hasGraduationPlan, setHasGraduationPlan] = useState(false);
+  const [graduationPlanError, setGraduationPlanError] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [actionError, setActionError] = useState('');
@@ -47,6 +49,8 @@ export default function StudentDetails() {
   const [reopeningReason, setReopeningReason] = useState('');
   const [reopenDialogOpen, setReopenDialogOpen] = useState(false);
   const [decisionBusy, setDecisionBusy] = useState(false);
+  const isMyStudent = Boolean(student)
+    && String(student.advisor?._id || student.advisor || '') === String(user?.id || user?._id || '');
 
   useEffect(() => {
     let cancelled = false;
@@ -185,7 +189,6 @@ export default function StudentDetails() {
   const isAdvisingStudent = student.studentType === 'Advising Student';
   // Advisors can view every advising student (req 50), but drafts, the bachelor project and
   // removal requests are only for their own students; the server refuses the others.
-  const isMyStudent = String(student.advisor?._id || student.advisor || '') === String(user?.id || user?._id || '');
   const statusRows = [
     ...(isAdvisingStudent ? [
       ['Advising reason', student.advisingReason],
@@ -221,7 +224,9 @@ export default function StudentDetails() {
             <Link className="btn btn-secondary" to={`${LIST_PATH}/${id}/history`}>Academic history</Link>
             <Link className="btn btn-secondary" to={`${LIST_PATH}/${id}/transcript`}>Transcript</Link>
             <Link className="btn btn-secondary" to={`${LIST_PATH}/${id}/mandatory-courses`}>Mandatory courses</Link>
-            {isMyStudent && <Link className="btn btn-secondary" to="/advisor/graduation-plans">Graduation plans</Link>}
+            {hasGraduationPlan && (
+              <Link className="btn btn-primary" to={`${LIST_PATH}/${id}/graduation-plan`}>View graduation plan</Link>
+            )}
             {isAdvisingStudent && isMyStudent && (
               <>
                 {student.scheduleStatus !== 'Processed' && <Button variant="secondary" onClick={openDraftSchedule} disabled={Boolean(busyAction)}>Open draft schedule</Button>}
@@ -252,6 +257,7 @@ export default function StudentDetails() {
       )}
       {actionError && <Alert kind="error">{actionError}</Alert>}
       {actionSuccess && <Alert kind="success">{actionSuccess}</Alert>}
+      {graduationPlanError && <Alert kind="error">{graduationPlanError}</Alert>}
       {draftPreferences !== undefined && (
         <Card title="Preferences shown on the draft">
           {!draftPreferences ? (

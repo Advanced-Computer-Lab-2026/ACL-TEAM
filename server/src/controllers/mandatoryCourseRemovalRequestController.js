@@ -8,6 +8,7 @@ const AdvisingScheduleDraft = require('../models/AdvisingScheduleDraft');
 const ROLES = require('../constants/roles');
 const { REMOVAL_REASON_TYPES } = require('../constants/advising');
 const { mandatoryCourseCandidates } = require('../utils/mandatoryCourseCandidates');
+const { notifyCoordinators } = require('../services/notificationService');
 
 function escapeRegExp(value) {
   return String(value || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -147,6 +148,7 @@ exports.create = async (req, res) => {
       status: 'Pending',
     });
 
+    await notifyCoordinators('course_removal', student, { entityId: request._id, detail: course.code });
     res.status(201).json({ message: 'Mandatory-course removal request submitted.', request });
   } catch (error) {
     console.error('Could not submit the mandatory-course removal request:', error.message);

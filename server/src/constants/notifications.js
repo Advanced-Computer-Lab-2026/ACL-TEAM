@@ -22,6 +22,12 @@ const NOTIFICATION_CATEGORIES = Object.freeze({
   STUDENT_ASSIGNED: 'student_assigned',
   SLOT_CHANGE_SUBMITTED: 'slot_change_submitted',
   SLOT_CHANGE_WITHDRAWN: 'slot_change_withdrawn',
+  // Coordinator events: something needs the Coordinator's action
+  COORDINATOR_GRADUATION_PLAN: 'coordinator_graduation_plan',
+  COORDINATOR_EXIT_EXAM: 'coordinator_exit_exam',
+  COORDINATOR_COURSE_REMOVAL: 'coordinator_course_removal',
+  COORDINATOR_EXTRA_HOURS: 'coordinator_extra_hours',
+  COORDINATOR_FINANCIAL_REVERSAL: 'coordinator_financial_reversal',
 });
 
 const NOTIFICATION_CATEGORY_LABELS = Object.freeze({
@@ -42,6 +48,11 @@ const NOTIFICATION_CATEGORY_LABELS = Object.freeze({
   [NOTIFICATION_CATEGORIES.STUDENT_ASSIGNED]: 'Student assigned',
   [NOTIFICATION_CATEGORIES.SLOT_CHANGE_SUBMITTED]: 'Slot-change request',
   [NOTIFICATION_CATEGORIES.SLOT_CHANGE_WITHDRAWN]: 'Slot-change withdrawn',
+  [NOTIFICATION_CATEGORIES.COORDINATOR_GRADUATION_PLAN]: 'Graduation plan submitted',
+  [NOTIFICATION_CATEGORIES.COORDINATOR_EXIT_EXAM]: 'Exit-exam request',
+  [NOTIFICATION_CATEGORIES.COORDINATOR_COURSE_REMOVAL]: 'Mandatory-course removal',
+  [NOTIFICATION_CATEGORIES.COORDINATOR_EXTRA_HOURS]: 'Extra-hours request',
+  [NOTIFICATION_CATEGORIES.COORDINATOR_FINANCIAL_REVERSAL]: 'Financial reversal',
 });
 
 // Strict rule: each student type and advisor only receives notifications relevant to their role.

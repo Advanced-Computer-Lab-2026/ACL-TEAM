@@ -8,6 +8,13 @@ const notificationSchema = new mongoose.Schema(
     type: { type: String, enum: ['info', 'warning', 'success', 'error'], default: 'info' },
     category: { type: String, enum: Object.values(NOTIFICATION_CATEGORIES), default: NOTIFICATION_CATEGORIES.GENERAL },
     read: { type: Boolean, default: false },
+    // What the notification is about, so the UI can show who and link to the item (Coordinator actions)
+    meta: {
+      entityType: { type: String },
+      entityId: { type: String },
+      studentName: { type: String },
+      studentId: { type: String },
+    },
     reminderKey: { type: String },
   },
   { timestamps: true }

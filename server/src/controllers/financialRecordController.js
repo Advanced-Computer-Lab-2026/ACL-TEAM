@@ -1,4 +1,6 @@
+const mongoose = require('mongoose');
 const FinancialRecord = require('../models/FinancialRecord');
+const ExtraHoursRequest = require('../models/ExtraHoursRequest');
 const User = require('../models/User');
 const { SETTLEMENT_OPTIONS, RECORD_STATUSES } = require('../constants/extraHours');
 
@@ -95,8 +97,33 @@ exports.mine = async (req, res) => {
     const records = await FinancialRecord.find({ student: req.user._id })
       .sort({ createdAt: -1 })
       .limit(500);
+
+    const requestIds = [...new Set(records.map((r) => r.request?._id || r.request).filter(Boolean).map(String))];
+    const canLookupRequests =
+      requestIds.length > 0
+      && (mongoose.connection.readyState === 1 || Boolean(ExtraHoursRequest.find?._isMockFunction));
+
+    let requestById = new Map();
+    if (canLookupRequests && typeof ExtraHoursRequest.find === 'function') {
+      const q = ExtraHoursRequest.find({ _id: { $in: requestIds } });
+      const reqDocs = await (typeof q?.select === 'function' ? q.select('code items requestedHours totalCost').lean() : q);
+      requestById = new Map((reqDocs || []).map((doc) => [String(doc._id), doc]));
+    }
+
     const rows = records
-      .map(toRow)
+      .map((record) => {
+        const base = toRow(record);
+        const reqDoc = (record.request && typeof record.request === 'object' && record.request.items)
+          ? record.request
+          : requestById.get(String(base.request));
+        if (!reqDoc) return base;
+        return {
+          ...base,
+          courses: (reqDoc.items || []).map(({ code, name, creditHours }) => ({ code, name, creditHours })),
+          requestedHours: reqDoc.requestedHours ?? null,
+          requestTotal: reqDoc.totalCost ?? null,
+        };
+      })
       .map(({ student, ...row }) => row)
       .sort((a, b) => new Date(b.relevantDate) - new Date(a.relevantDate));
     res.json({ records: rows, total: rows.length });

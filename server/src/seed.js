@@ -17,6 +17,10 @@ const StandardScheduleGroup = require('./models/StandardScheduleGroup');
 const Notification = require('./models/Notification');
 const SlotChangeRequest = require('./models/SlotChangeRequest');
 const WalletTransaction = require('./models/WalletTransaction');
+const ExtraHoursRequest = require('./models/ExtraHoursRequest');
+const FinancialRecord = require('./models/FinancialRecord');
+const FinancialReversalRequest = require('./models/FinancialReversalRequest');
+const { NOTIFICATION_CATEGORIES } = require('./constants/notifications');
 const { missingSessions } = require('./utils/missingSessions');
 const { admin, coordinator, advisors, advisingStudents, normalStudents, SWAP_PARTNER_IDS } = require('./data/users');
 const { calculateGpa } = require('./utils/calculateGpa');
@@ -129,6 +133,9 @@ async function seed() {
     Notification.deleteMany({}),
     clearModel(SlotChangeRequest),
     clearModel(WalletTransaction),
+    clearModel(ExtraHoursRequest),
+    clearModel(FinancialRecord),
+    clearModel(FinancialReversalRequest),
   ]);
 
   const createdCourses = await Course.insertMany(courses);
@@ -420,7 +427,101 @@ async function seed() {
       : []
   );
 
-  const demoNotifications = await Notification.insertMany(buildDemoNotifications({
+  // Extra-hours settlement demo (reqs 83-97). Every state the student flow needs is seeded:
+  //   Karim  - approved, awaiting payment choice, wallet (2,200 EGP) covers it
+  //   Omar   - approved, awaiting payment choice, wallet (0 EGP) cannot cover it -> gateway or installment
+  //   Salma  - approved and deferred to the next installment (confirmation + a reversal request)
+  //   Youssef- approved and paid through the gateway after one failed attempt (receipt + retry history)
+  //   Hana   - still pending, so the Coordinator can approve it and watch the student flow start
+  const DAY_AGO = (n) => new Date(Date.now() - n * DAY_MS);
+  const HOUR_MS = 60 * 60 * 1000;
+  const studentByNumber = (number) => createdStudents.find((s) => s.studentId === number);
+  const extraItems = (student, { hours, repeated, skip = 0 }) => {
+    const taken = new Set(coursesForSemester(student, student.currentSemester, createdCourses).map((c) => c.code));
+    const course = createdCourses.filter((c) => c.recommendedSemester && c.creditHours >= hours && c.type !== 'elective'
+      && !taken.has(c.code) && (!c.majors?.length || c.majors.includes(student.major)))[skip];
+    return [{ course: course._id, code: course.code, name: course.name, creditHours: hours, repeated }];
+  };
+  const makeRequest = async (code, student, { hours, repeated = false, skip = 0, decided, settlement, hoursActive = false, extraHistory = [] }) => {
+    const submittedAt = DAY_AGO(5);
+    const history = [{ action: 'Submitted', by: student.advisor, note: 'Needed to finish the semester on time.', at: submittedAt }];
+    if (decided) {
+      history.push({ action: 'Approved', by: coordinatorDoc._id, note: 'Eligibility confirmed.', at: DAY_AGO(4) });
+      history.push({ action: 'Awaiting Payment Choice', at: DAY_AGO(4), note: 'The student can now pay now or add the amount to the next installment.' });
+    }
+    return ExtraHoursRequest.create({
+      code,
+      student: student._id, advisor: student.advisor, term: term._id,
+      items: extraItems(student, { hours, repeated, skip }),
+      eligibility: { onProbation: false, graduatingWithinYear: true, standardAllowance: 30, currentHours: 30, maxAllowedHours: 34, passed: true, notes: ['Demo data.'] },
+      decision: decided
+        ? { status: 'Approved', note: 'Eligibility confirmed.', by: coordinatorDoc._id, at: DAY_AGO(4) }
+        : { status: 'Pending' },
+      settlement: decided ? { option: settlement?.option || null, status: settlement?.status || 'Awaiting Payment Choice' } : { option: null, status: null },
+      hoursActive,
+      history: [...history, ...extraHistory],
+      createdAt: submittedAt,
+    });
+  };
+
+  const karim = studentByNumber('64-20007');
+  const omar = studentByNumber('64-20001');
+  const salma = studentByNumber('64-20002');
+  const youssef = studentByNumber('64-20003');
+  const hana = studentByNumber('64-20009');
+  const karimRequest = await makeRequest('EHR-DEMO0001', karim, { hours: 2, decided: true });
+  const omarRequest = await makeRequest('EHR-DEMO0002', omar, { hours: 3, repeated: true, decided: true });
+  const salmaRequest = await makeRequest('EHR-DEMO0003', salma, {
+    hours: 2, decided: true, hoursActive: true,
+    settlement: { option: 'Next installment', status: 'Deferred to Next Installment' },
+    extraHistory: [{ action: 'Deferred to Next Installment', by: salma._id, note: 'The amount was added to the next university installment.', at: DAY_AGO(3) }],
+  });
+  const youssefRequest = await makeRequest('EHR-DEMO0004', youssef, {
+    hours: 2, decided: true, hoursActive: true,
+    settlement: { option: 'Pay now', status: 'Paid' },
+    extraHistory: [
+      { action: 'Failed', by: youssef._id, note: 'The gateway payment failed. You can try again.', at: DAY_AGO(3) },
+      { action: 'Paid', by: youssef._id, note: 'Paid through the payment gateway (TXN-DEMO0002).', at: DAY_AGO(2) },
+    ],
+  });
+  const hanaRequest = await makeRequest('EHR-DEMO0005', hana, { hours: 2 });
+
+  const deferredRecord = await FinancialRecord.create({
+    request: salmaRequest._id, requestCode: salmaRequest.code, student: salma._id,
+    option: 'Next installment', amount: salmaRequest.totalCost, status: 'Outstanding',
+    installment: 'Spring 2026/2027 installment', deferredAt: DAY_AGO(3), reference: 'DEF-DEMO0001',
+  });
+  await FinancialRecord.create({
+    request: youssefRequest._id, requestCode: youssefRequest.code, student: youssef._id,
+    option: 'Pay now', method: 'Gateway', amount: youssefRequest.totalCost, status: 'Failed',
+    failedAt: DAY_AGO(3), gatewayReference: 'SBX-DEMO0001', reference: 'TXN-DEMO0001',
+  });
+  await FinancialRecord.create({
+    request: youssefRequest._id, requestCode: youssefRequest.code, student: youssef._id,
+    option: 'Pay now', method: 'Gateway', amount: youssefRequest.totalCost, status: 'Paid',
+    paidAt: DAY_AGO(2), gatewayReference: 'SBX-DEMO0002', reference: 'TXN-DEMO0002',
+  });
+  const reversalRequest = await FinancialReversalRequest.create({
+    record: deferredRecord._id, request: salmaRequest._id, requestCode: salmaRequest.code,
+    recordReference: deferredRecord.reference, student: salma._id, kind: 'Cancellation',
+    reason: 'I registered for fewer hours than requested.',
+  });
+
+  // Coordinator action notifications (one of each kind, with the student and the item they are about)
+  const coordinatorNote = (category, entityType, entityId, student, text, ago) => ({
+    user: coordinatorDoc._id, message: `${student.fullName} (${student.studentId}) ${text}.`, type: 'warning', category, read: false,
+    meta: { entityType, entityId: entityId ? String(entityId) : undefined, studentName: student.fullName, studentId: student.studentId },
+    createdAt: new Date(Date.now() - ago), updatedAt: new Date(Date.now() - ago),
+  });
+  const coordinatorNotes = [
+    coordinatorNote(NOTIFICATION_CATEGORIES.COORDINATOR_EXTRA_HOURS, 'extra_hours_request', hanaRequest._id, hana, `has an extra-hours request that needs your decision — ${hanaRequest.code} for ${hanaRequest.requestedHours} hours (${hanaRequest.totalCost} EGP)`, 5 * HOUR_MS),
+    coordinatorNote(NOTIFICATION_CATEGORIES.COORDINATOR_FINANCIAL_REVERSAL, 'financial_reversal_request', reversalRequest._id, salma, `has asked for a financial reversal that needs your decision — cancellation of ${deferredRecord.amount} EGP for ${salmaRequest.code} (${deferredRecord.reference})`, 4 * HOUR_MS),
+    coordinatorNote(NOTIFICATION_CATEGORIES.COORDINATOR_GRADUATION_PLAN, 'graduation_plan', null, studentByNumber('64-20005'), 'submitted a graduation plan for your review', 3 * HOUR_MS),
+    coordinatorNote(NOTIFICATION_CATEGORIES.COORDINATOR_EXIT_EXAM, 'exit_exam_request', null, studentByNumber('64-20010'), 'has an exit-exam request that needs your decision — CSEN 701', 2 * HOUR_MS),
+    coordinatorNote(NOTIFICATION_CATEGORIES.COORDINATOR_COURSE_REMOVAL, 'mandatory_course_removal_request', null, studentByNumber('64-20006'), 'has a mandatory-course removal request that needs your decision — MATH 501', HOUR_MS),
+  ];
+
+  const demoNotifications = await Notification.insertMany([...buildDemoNotifications({
     admin: createdStaff.find((u) => u.role === 'Administrator'),
     coordinator: createdStaff.find((u) => u.role === 'Coordinator'),
     advisors: createdAdvisors,
@@ -428,7 +529,8 @@ async function seed() {
     term,
     courseCount: createdCourses.length,
     offeringCount: offeringByCourse.size,
-  }));
+  }), ...coordinatorNotes]);
+  console.log(`Seeded 5 extra-hours requests (awaiting choice, deferred, paid after a failed attempt, pending) and ${coordinatorNotes.length} Coordinator action notifications.`);
   console.log(`Seeded ${demoNotifications.length} demo notifications.`);
   console.log(`Seeded ${seededSlotRequests.length} pending slot-change requests and ${seededWalletTransactions.length} wallet transactions.`);
   console.log(`Seeded ${historyTerms.size} history terms and ${historyRegistrations} completed course results (including failures).`);

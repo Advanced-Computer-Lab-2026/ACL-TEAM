@@ -3,7 +3,7 @@ import { PageHeader, Card, Alert, Table, Badge } from '../../../ui';
 import api from '../../../api';
 import useApiData from '../../../hooks/useApiData';
 import {
-  DECISION_TONE, SETTLEMENT_TONE, RECORD_TONE, egp, day, hoursText, settlementText,
+  DECISION_TONE, SETTLEMENT_TONE, RECORD_TONE, egp, day, hoursText, settlementText, recordStatusText,
 } from '../../shared/extraHoursFormat';
 
 // Req 95 - Advising Student: the extra-hours requests my Advisor made for me, with the
@@ -37,20 +37,46 @@ const requestColumns = [
   { key: 'submittedAt', header: 'Submitted', render: (r) => <span className="text-nowrap">{day(r.submittedAt)}</span> },
 ];
 
-// Req 97 - one row per payment attempt or deferred charge
-const recordColumns = [
-  { key: 'date', header: 'Date', render: (record) => <span className="text-nowrap">{day(record.relevantDate)}</span> },
+// Req 97 - one row per payment attempt or deferred charge, plus an "Awaiting Payment Choice"
+// row for every approved request the student has not settled yet.
+const historyColumns = [
+  { key: 'date', header: 'Date', render: (row) => <span className="text-nowrap">{day(row.relevantDate)}</span> },
   {
-    key: 'request', header: 'Request',
-    render: (record) => <Link className="text-nowrap" to={`/advising-student/extra-hours/${record.request}`}>{record.requestCode}</Link>,
+    key: 'request', header: 'Request and courses',
+    render: (row) => (
+      <>
+        <Link className="text-nowrap" to={`/advising-student/extra-hours/${row.request}`}>{row.requestCode}</Link>
+        {row.courses.map((course) => <span key={course.code} className="text-small text-muted"><br />{course.code} · {hoursText(course.creditHours)}</span>)}
+      </>
+    ),
   },
+  { key: 'amount', header: 'Amount', render: (row) => <span className="text-nowrap">{egp(row.amount)}</span> },
   {
     key: 'option', header: 'Settlement option',
-    render: (record) => <>{settlementText(record)}{record.installment && <><br /><span className="text-muted text-small">{record.installment}</span></>}</>,
+    render: (row) => (row.pendingChoice
+      ? <span className="text-muted">Not chosen yet</span>
+      : <>{settlementText(row)}{row.installment && <><br /><span className="text-muted text-small">{row.installment}</span></>}</>),
   },
-  { key: 'amount', header: 'Amount', render: (record) => <span className="text-nowrap">{egp(record.amount)}</span> },
-  { key: 'reference', header: 'Reference', render: (record) => <span className="text-small text-nowrap">{record.reference}</span> },
-  { key: 'status', header: 'Status', render: (record) => <Badge tone={RECORD_TONE[record.status] || 'neutral'}>{record.status}</Badge> },
+  {
+    key: 'status', header: 'Status',
+    render: (row) => (
+      <Badge tone={row.pendingChoice ? 'warning' : RECORD_TONE[row.status] || 'neutral'}>
+        {row.pendingChoice ? 'Awaiting Payment Choice' : recordStatusText(row)}
+      </Badge>
+    ),
+  },
+  { key: 'reference', header: 'Reference', render: (row) => <span className="text-small text-nowrap">{row.reference || '—'}</span> },
+  {
+    key: 'action', header: 'Action',
+    render: (row) => {
+      const to = `/advising-student/extra-hours/${row.request}`;
+      if (row.pendingChoice) return <Link className="btn btn-secondary" to={to}>Choose how to pay</Link>;
+      if (row.status === 'Paid') return <Link className="btn btn-secondary" to={to}>View receipt</Link>;
+      if (row.status === 'Outstanding') return <Link className="btn btn-secondary" to={to}>View confirmation</Link>;
+      if (['Failed', 'Cancelled'].includes(row.status) && row.method === 'Gateway') return <Link className="btn btn-secondary" to={to}>Retry payment</Link>;
+      return '—';
+    },
+  },
 ];
 
 export default function ExtraHours() {
@@ -62,6 +88,19 @@ export default function ExtraHours() {
     () => api.get('/financial-records/mine').then((res) => res.data.records),
     'Could not load your payment history'
   );
+
+  // Records, plus the approved requests that still wait for the student's payment choice
+  const awaiting = (requests.data || [])
+    .filter((r) => r.decision.status === 'Approved' && r.settlement.status === 'Awaiting Payment Choice')
+    .filter((r) => !(records.data || []).some((record) => String(record.request) === String(r._id)))
+    .map((r) => ({
+      id: `await-${r._id}`, pendingChoice: true, request: r._id, requestCode: r.code, amount: r.totalCost,
+      relevantDate: r.decision.at, courses: r.items.map(({ code, creditHours }) => ({ code, creditHours })),
+    }));
+  const historyRows = [
+    ...awaiting,
+    ...(records.data || []).map((record) => ({ ...record, id: record._id, courses: record.courses || [] })),
+  ];
 
   return (
     <>
@@ -81,7 +120,7 @@ export default function ExtraHours() {
         {records.loading && <Alert>Loading your payment history…</Alert>}
         {records.error && <Alert kind="error">{records.error}</Alert>}
         {!records.loading && !records.error && (
-          <Table columns={recordColumns} rows={records.data}
+          <Table columns={historyColumns} rows={historyRows}
                  empty="You have no extra-hours payments or deferred charges yet." />
         )}
       </Card>
