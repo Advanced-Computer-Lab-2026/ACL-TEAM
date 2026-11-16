@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
-import { Card, Alert, Field, Button, Table, Badge } from '../../../ui';
+import { Link, useNavigate } from 'react-router-dom';
+import { Card, Alert, Field, Button, Table, Badge, ExpandableSearch, FilterPanel } from '../../../ui';
 import api, { getErrorMessage } from '../../../api';
 import { DECISION_TONE, SETTLEMENT_TONE, egp, day, hoursText } from '../extraHoursFormat';
 
@@ -15,7 +15,7 @@ const columnsFor = (basePath, showAdvisor) => [
     key: 'code', header: 'Request',
     render: (r) => (
       <>
-        <Link className="text-nowrap" to={`${basePath}/${r._id}`}>{r.code}</Link><br />
+        <Link className="text-nowrap" to={`${basePath}/${r._id}`} onClick={(event) => event.stopPropagation()}>{r.code}</Link><br />
         <span className="text-muted text-small text-nowrap">{r.term ? `${r.term.name} ${r.term.academicYear}` : '—'}</span>
       </>
     ),
@@ -52,6 +52,7 @@ const columnsFor = (basePath, showAdvisor) => [
 ];
 
 export default function ExtraHoursRequestList({ basePath, showAdvisor = true }) {
+  const navigate = useNavigate();
   const [filters, setFilters] = useState(EMPTY);
   const [applied, setApplied] = useState(EMPTY); // what the table currently shows
   const [requests, setRequests] = useState([]);
@@ -91,15 +92,23 @@ export default function ExtraHoursRequestList({ basePath, showAdvisor = true }) 
     load(EMPTY);
   };
   const active = Object.values(applied).some(Boolean);
+  const activeFilters = Object.entries(applied).filter(([key, value]) => key !== 'search' && value).length;
+  // The search runs with the filters already applied, and closing it clears only the search.
+  const runSearch = () => load({ ...applied, search: filters.search });
+  const clearSearch = () => {
+    setFilters((current) => ({ ...current, search: '' }));
+    if (applied.search) load({ ...applied, search: '' });
+  };
   const choices = (list = []) => list.map((value) => <option key={value} value={value}>{value}</option>);
 
   return (
     <>
-      <Card title="Search and filters">
-        <form onSubmit={apply} role="search">
-          <Field name="search" label="Student ID" value={filters.search} className="input-md" inputMode="numeric"
-                 placeholder="For example 61-12345" error={fieldErrors.search}
-                 hint="Part of an ID works too. Separate several IDs with commas." onChange={onChange} />
+      <ExpandableSearch label="Student ID" name="search" value={filters.search} inputMode="numeric"
+                        placeholder="For example 61-12345" error={fieldErrors.search}
+                        hint="Part of an ID works too. Separate several IDs with commas."
+                        onChange={onChange} onSubmit={runSearch} onClear={clearSearch} />
+      <FilterPanel activeCount={activeFilters}>
+        <form onSubmit={apply}>
           <div className="form-grid">
             {options?.advisors && (
               <Field as="select" name="advisor" label="Requesting Advisor" value={filters.advisor} onChange={onChange} error={fieldErrors.advisor}>
@@ -125,7 +134,7 @@ export default function ExtraHoursRequestList({ basePath, showAdvisor = true }) 
             <Button variant="secondary" onClick={clear} disabled={loading || (!active && filters === EMPTY)}>Clear</Button>
           </div>
         </form>
-      </Card>
+      </FilterPanel>
 
       <Card title="Requests">
         {error && <Alert kind="error">{error}</Alert>}
@@ -140,7 +149,8 @@ export default function ExtraHoursRequestList({ basePath, showAdvisor = true }) 
                 {active && ' the current search and filters'}
               </span>
             </p>
-            <Table columns={columnsFor(basePath, showAdvisor)} rows={requests}
+            {/* Clicking anywhere on a request (or Enter on a focused row) opens its own page. */}
+            <Table columns={columnsFor(basePath, showAdvisor)} rows={requests} onRowClick={(r) => navigate(`${basePath}/${r._id}`)}
                    empty={active ? 'No extra-hours requests match the current search and filters.' : 'No extra-hours requests have been submitted yet.'} />
           </>
         )}

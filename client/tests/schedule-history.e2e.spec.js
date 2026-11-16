@@ -3,6 +3,12 @@ import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 const { parseCsv } = createRequire(import.meta.url)('../../server/src/utils/courseCsv.js');
 const api = 'http://127.0.0.1:5004';
+// Search sits behind a magnifying glass: open it if it is closed, then return the input.
+const searchBox = async (page, name) => {
+  const toggle = page.getByRole('button', { name, exact: true });
+  if (await toggle.count()) await toggle.click();
+  return page.getByRole('searchbox', { name, exact: true });
+};
 let fixture;
 const table = (page) => page.getByRole('table', { name: 'Schedule processing history' });
 async function login(page, role = 'coordinator') {
@@ -171,7 +177,7 @@ test('filters persist on reload and give useful empty, invalid-date and failure 
   await login(page); await page.goto('/coordinator/schedule-history');
   await page.getByLabel('Action', { exact: true }).selectOption('reopened');
   await expect(table(page).locator('tbody tr')).toHaveCount(1);
-  await page.getByLabel('Search history').fill('70-12001');
+  await (await searchBox(page, 'Search history')).fill('70-12001');
   await expect(page).toHaveURL(/search=70-12001/);
   await page.reload();
   await expect(table(page).locator('tbody tr')).toHaveCount(1);
@@ -201,6 +207,8 @@ test('mobile history supports keyboard filters and long reasons without horizont
   await login(page); await page.goto('/coordinator/schedule-history');
   await expect(table(page).locator('tbody tr')).toHaveCount(1);
   await expect(table(page)).toContainText(reason.trim());
+  // Filters start collapsed on phones; open them from the keyboard.
+  await page.locator('summary', { hasText: 'Filters' }).focus(); await page.keyboard.press('Enter');
   await page.getByLabel('Action', { exact: true }).focus();
   await page.keyboard.press('r'); await page.keyboard.press('Enter');
   await expect(page.getByLabel('Action', { exact: true })).toBeFocused();
@@ -272,16 +280,16 @@ test('Req 125: both roles search by student ID, staff name and GUC email and ret
     await login(page, role); await page.goto(`/${role}/schedule-history`);
     await expect(table(page).locator('tbody tr')).toHaveCount(3);
     for (const [search, count] of [['70-12001', 2], ['OMAR HASS', 3], ['ADVISOR@GUC.EDU.EG', 3]]) {
-      await page.getByLabel('Search history').fill(search);
+      await (await searchBox(page, 'Search history')).fill(search);
       await expect(page.getByRole('button', { name: 'Refresh history' })).toBeEnabled();
       await expect(table(page).locator('tbody tr')).toHaveCount(count);
     }
     await page.getByLabel('Action', { exact: true }).selectOption('reopened');
     await expect(table(page).locator('tbody tr')).toHaveCount(1);
     await page.reload();
-    await expect(page.getByLabel('Search history')).toHaveValue('ADVISOR@GUC.EDU.EG');
+    await expect((await searchBox(page, 'Search history'))).toHaveValue('ADVISOR@GUC.EDU.EG');
     await expect(table(page).locator('tbody tr')).toHaveCount(1);
-    await page.getByLabel('Search history').fill('no-such-staff@guc.edu.eg');
+    await (await searchBox(page, 'Search history')).fill('no-such-staff@guc.edu.eg');
     await expect(page.getByRole('heading', { name: 'No activity matches these filters' })).toBeVisible();
     await page.getByRole('button', { name: 'Clear filters', exact: true }).click();
     await expect(table(page).locator('tbody tr')).toHaveCount(3);
@@ -295,7 +303,7 @@ test('Req 126: both roles download filtered global and student-specific CSV file
   const today = new Date().toISOString().slice(0, 10);
   for (const role of ['coordinator', 'administrator']) {
     await login(page, role); await page.goto(`/${role}/schedule-history`);
-    await page.getByLabel('Search history').fill('70-12001');
+    await (await searchBox(page, 'Search history')).fill('70-12001');
     await page.getByLabel('Action', { exact: true }).selectOption('reopened');
     await page.getByLabel('From date (UTC)').fill(today); await page.getByLabel('To date (UTC)').fill(today);
     await expect(table(page).locator('tbody tr')).toHaveCount(1);
@@ -328,7 +336,7 @@ test('Req 126: export reports progress, handles failure, permits retry and disab
   await expect(page.getByRole('alert')).toContainText('Export temporarily unavailable');
   await page.unroute('**/api/schedule-history/export**');
   expect((await downloadCsv(page, testInfo)).rows).toHaveLength(2);
-  await page.getByLabel('Search history').fill('no-match');
+  await (await searchBox(page, 'Search history')).fill('no-match');
   await expect(page.getByRole('heading', { name: 'No activity matches these filters' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Export CSV', exact: true })).toBeDisabled();
 });

@@ -55,7 +55,7 @@ test('43–48 staff filters, opens details, compares seats/clashes and approves 
       alternatives: [{ ...slot, id: 'slot-2', groupNumber: 2, remainingSeats: 1, clashes: [], available: true }, { ...slot, id: 'slot-3', groupNumber: 3, remainingSeats: 0, clashes: ['MATH 301'], available: false }] };
     if (path.endsWith('/slot-change-requests')) { listUrl = req.url(); return { requests: [row], advisors: [{ id: 'a1', name: 'Advisor' }] }; }
   });
-  await page.goto('/advisor/slot-changes'); await page.getByLabel('Student ID, name or course code').fill('Dina'); await page.getByLabel('Status', { exact: true }).selectOption('Pending');
+  await page.goto('/advisor/slot-changes'); await page.getByRole('button', { name: 'Student ID, name or course code' }).click(); await page.getByRole('searchbox', { name: 'Student ID, name or course code', exact: true }).fill('Dina'); await page.getByLabel('Status', { exact: true }).selectOption('Pending');
   await page.getByRole('button', { name: 'Apply filters' }).click(); await expect.poll(() => listUrl).toContain('search=Dina');
   await page.getByRole('button', { name: 'Details', exact: true }).click(); await expect(page.getByText('1 seats remaining. No timetable clashes.')).toBeVisible();
   await expect(page.getByRole('radio').nth(1)).toBeDisabled(); await page.getByRole('radio').first().check();

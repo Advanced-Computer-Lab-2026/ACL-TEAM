@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import api, { getErrorMessage } from '../../../api';
-import { Alert, Badge, Button, EmptyState, Field, MenuIcon, PageHeader, StudentTypeBadge } from '../../../ui';
+import { Alert, Badge, Button, EmptyState, Field, MenuIcon, PageHeader, StudentTypeBadge, ExpandableSearch, FilterPanel } from '../../../ui';
 import { useToast, withToast } from '../../../feedback/ToastContext';
 
 const base = '/coordinator';
@@ -356,8 +356,10 @@ export default function PendingWork() {
       <section className="card pending-work-filters" aria-label="Filter pending work">
         <div className="pending-work-filter-heading"><h2>Find the work that needs you</h2>
           <Button variant="secondary" onClick={() => setParams({}, { replace: true })}>Reset filters</Button></div>
+        <ExpandableSearch label="Search students" name="work-search" placeholder="Student name, ID or GUC email" value={value('search')}
+          onChange={(event) => change('search', event.target.value)} onClear={() => change('search', '')} />
+        <FilterPanel activeCount={['type', 'request', 'advisor'].filter((key) => value(key)).length}>
         <div className="pending-work-filter-grid">
-          <Field label="Search students" name="work-search" type="search" placeholder="Student name, ID or GUC email" value={value('search')} onChange={(event) => change('search', event.target.value)} />
           <Field label="Student type" name="work-type" as="select" value={value('type')} onChange={(event) => change('type', event.target.value)}>
             <option value="">All student types</option><option>Normal Student</option><option>Advising Student</option></Field>
           <Field label="Request type" name="work-request" as="select" value={value('request')} onChange={(event) => change('request', event.target.value)}>
@@ -365,6 +367,7 @@ export default function PendingWork() {
           <Field label="Advisor" name="work-advisor" as="select" value={value('advisor')} onChange={(event) => change('advisor', event.target.value)}>
             <option value="">All Advisors</option><option value="unassigned">Unassigned</option>{advisors.map((advisor) => <option key={advisor._id} value={advisor._id}>{advisor.fullName}</option>)}</Field>
         </div>
+        </FilterPanel>
       </section>
       <div id="pending-work-results">
       {view === 'tasks' && <div className="pending-work-task-heading">

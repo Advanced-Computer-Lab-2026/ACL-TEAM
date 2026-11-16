@@ -14,7 +14,7 @@ const { buildGraduationPlan, futureTerms, GraduationPlanError } = require('../se
 const { calculateCreditHourAllowances } = require('../utils/advisingStudentSummary');
 const recordWorkflowAction = require('../utils/recordWorkflowAction');
 const approveBachelorProject = require('../utils/approveBachelorProject');
-const { notifyExtraHoursDecision, notifyCoordinators } = require('../services/notificationService');
+const { notifyExtraHoursDecision, notifyExtraHoursWithdrawn, notifyCoordinators } = require('../services/notificationService');
 const { isSettleable, nextInstallmentLabel } = require('./extraHoursSettlementController');
 const {
   checkEligibility, storedEligibility, committedExtraHours, requestableCourses, validateItems,
@@ -511,6 +511,54 @@ exports.decide = async (req, res) => {
     });
   } catch (err) {
     return fail(res, err, 'Could not save the decision');
+  }
+};
+
+// POST /api/extra-hours-requests/:id/withdraw  body: { note? }
+// Req 96 - the Advisor who made a request withdraws it while it is still Pending. Approved,
+// rejected, paid or deferred requests cannot be withdrawn; approved ones use the cancellation
+// or refund flow. Settlement only starts after approval, so a Pending request has none.
+exports.withdraw = async (req, res) => {
+  try {
+    const note = typeof req.body?.note === 'string' ? req.body.note.trim() : '';
+    if (note.length > MAX_NOTE) {
+      throw new HttpError(400, 'Please fix the highlighted fields', { errors: { note: `Keep the note under ${MAX_NOTE} characters` } });
+    }
+    const id = String(req.params.id || '');
+    const request = OBJECT_ID.test(id) ? await ExtraHoursRequest.findById(id).lean() : null;
+    // Another Advisor's request is reported as missing, as when opening it
+    if (!request || String(request.advisor) !== String(req.user._id)) throw new HttpError(404, 'Extra-hours request not found');
+    const current = request.decision?.status || 'Pending';
+    if (current !== 'Pending') {
+      throw new HttpError(409, current === 'Approved'
+        ? 'This request was already approved, so it cannot be withdrawn. Use the cancellation or refund flow instead.'
+        : `This request was already ${current.toLowerCase()} and cannot be withdrawn`);
+    }
+
+    const at = new Date();
+    const by = req.user._id;
+    // Only a request that is still Pending changes, so a Coordinator decision made at the same moment wins
+    const saved = await withPeople(ExtraHoursRequest.findOneAndUpdate(
+      { _id: request._id, advisor: req.user._id, 'decision.status': 'Pending' },
+      {
+        $set: { decision: { status: 'Withdrawn', note, by, at } },
+        $push: { history: { action: 'Withdrawn', by, note, at } },
+      },
+      { new: true, runValidators: true }
+    )).lean();
+    if (!saved) throw new HttpError(409, 'The Coordinator decided this request just now. Refresh the page to see the decision.');
+
+    // The withdrawal is saved; a failed notification must not undo it
+    try {
+      const student = await User.findById(request.student).select(STUDENT_FIELDS).lean();
+      await notifyExtraHoursWithdrawn(student, { requestedHours: saved.requestedHours, note });
+    } catch (err) {
+      console.error('Could not notify the student of the withdrawal:', err.message);
+    }
+
+    return res.json({ message: `${saved.code} withdrawn. The Coordinator can no longer decide it.`, request: toRow(saved) });
+  } catch (err) {
+    return fail(res, err, 'Could not withdraw the extra-hours request');
   }
 };
 
