@@ -1,9 +1,14 @@
 import { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { PageHeader, Card, Alert, Field, Button, Table, Badge, ExpandableSearch, FilterPanel } from '../../../ui';
 import api, { getErrorMessage } from '../../../api';
+import { useAuth } from '../../../context/AuthContext';
+import { useToast } from '../../../feedback/ToastContext';
+import { ROLE_PATHS } from '../../roleConfig';
 
-// Reqs 98, 99, 100 - Coordinator, Administrator (Member 6): list, search and filter
-// extra-hours financial records (payments and deferred charges).
+// Reqs 98-100, 127 - Coordinator, Administrator (Member 6): list, search, filter and export
+// extra-hours financial records. Selecting a record opens its details (req 101), where it can
+// be refunded or cancelled (req 102).
 
 const EMPTY = { search: '', option: '', status: '', dateFrom: '', dateTo: '' };
 
@@ -26,10 +31,22 @@ const columns = [
   },
   { key: 'reference', header: 'Reference', render: (r) => <span className="text-small">{r.reference}</span> },
   { key: 'date', header: 'Date', render: (r) => day(r.relevantDate) },
-  { key: 'status', header: 'Status', render: (r) => <Badge tone={STATUS_TONE[r.status] || 'neutral'}>{r.status}</Badge> },
+  {
+    key: 'status', header: 'Status',
+    render: (r) => (
+      <div className="badge-row">
+        <Badge tone={STATUS_TONE[r.status] || 'neutral'}>{r.status}</Badge>
+        {r.reversalRequested && <Badge tone="warning">{r.reversalRequested} requested</Badge>}
+      </div>
+    ),
+  },
 ];
 
 export default function FinancialRecords() {
+  const navigate = useNavigate();
+  const { user } = useAuth();
+  const toast = useToast();
+  const [exporting, setExporting] = useState(false);
   const [filters, setFilters] = useState(EMPTY);
   const [records, setRecords] = useState([]);
   const [options, setOptions] = useState({ options: [], statuses: [] });
@@ -62,6 +79,29 @@ export default function FinancialRecords() {
   const apply = (e) => { e.preventDefault(); load(filters); };
   const clear = () => { setFilters(EMPTY); load(EMPTY); };
   const active = Object.values(applied).some(Boolean);
+  const open = (record) => navigate(`${ROLE_PATHS[user.role]}/financial-records/${record._id}`);
+
+  // Req 127: downloads exactly the records on screen (the search and filters last applied)
+  const exportCsv = async () => {
+    setExporting(true);
+    try {
+      const params = Object.fromEntries(Object.entries(applied).filter(([, v]) => v));
+      const { data, headers } = await api.get('/financial-records/export', { params, responseType: 'blob' });
+      const name = /filename="([^"]+)"/.exec(headers['content-disposition'] || '')?.[1] || 'financial-records.csv';
+      const url = URL.createObjectURL(data);
+      const link = Object.assign(document.createElement('a'), { href: url, download: name });
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+      toast.success(`Exported ${records.length} record${records.length === 1 ? '' : 's'} to ${name}`);
+    } catch (err) {
+      toast.error(getErrorMessage(err, 'Could not export the financial records'));
+    } finally {
+      setExporting(false);
+    }
+  };
+
   const activeFilters = Object.entries(applied).filter(([key, value]) => key !== 'search' && value).length;
   // The search runs with the filters already applied, and closing it clears only the search.
   const runSearch = () => load({ ...applied, search: filters.search });
@@ -105,11 +145,17 @@ export default function FinancialRecords() {
           <Alert>Loading financial records…</Alert>
         ) : error && !records.length ? null : (
           <>
-            <p className="result-count text-muted">
-              {records.length} record{records.length === 1 ? '' : 's'}
-              {active && (records.length === 1 ? ' matches' : ' match')}{active && ' the current search and filters'}
-            </p>
-            <Table columns={columns} rows={records}
+            <div className="toolbar align-center">
+              <p className="result-count text-muted mb-0">
+                {records.length} record{records.length === 1 ? '' : 's'}
+                {active && (records.length === 1 ? ' matches' : ' match')}{active && ' the current search and filters'}
+                {records.length > 0 && '. Select a record to open it.'}
+              </p>
+              <Button variant="secondary" onClick={exportCsv} disabled={exporting || !records.length}>
+                {exporting ? 'Exporting…' : 'Export CSV'}
+              </Button>
+            </div>
+            <Table columns={columns} rows={records} onRowClick={open}
                    empty={active ? 'No financial records match the current search and filters.' : 'No extra-hours financial records yet.'} />
           </>
         )}

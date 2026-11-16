@@ -2,6 +2,7 @@ const request = require('supertest');
 const jwt = require('jsonwebtoken');
 const User = require('../src/models/User');
 const FinancialRecord = require('../src/models/FinancialRecord');
+const FinancialReversalRequest = require('../src/models/FinancialReversalRequest');
 const app = require('../src/app');
 
 jest.mock('../src/models/User', () => ({ findById: jest.fn(), find: jest.fn() }));
@@ -30,6 +31,8 @@ beforeEach(() => {
     const q = { populate: () => q, sort: () => q, limit: () => Promise.resolve([record(), record({ _id: 'r2', option: 'Next installment', method: null, reference: 'DEF-9', status: 'Outstanding' })]) };
     return q;
   });
+  // A student has asked to refund r1 (req 102)
+  jest.spyOn(FinancialReversalRequest, 'find').mockReturnValue({ select: jest.fn().mockResolvedValue([{ record: 'r1', kind: 'Refund' }]) });
 });
 
 const get = (query = '', role = 'Coordinator') =>
@@ -46,6 +49,7 @@ describe('GET /api/financial-records (req 98)', () => {
     });
     expect(res.body.filterOptions.statuses).toContain('Refunded');
     expect(lastFilter).toEqual({});
+    expect(res.body.records.map((r) => r.reversalRequested)).toEqual(['Refund', null]);
   });
 
   it('is open to Administrators too, but not to Advisors or students', async () => {

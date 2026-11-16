@@ -12,6 +12,7 @@ import Schedule from '../shared/pages/Schedule';
 import Notifications from '../shared/pages/Notifications';
 import Profile from '../shared/pages/Profile';
 import FinancialRecords from '../shared/pages/FinancialRecords';
+import FinancialRecordDetails from '../shared/pages/FinancialRecordDetails';
 import ScheduleHistory from '../shared/pages/ScheduleHistory';
 
 export default function AdministratorRoutes() {
@@ -31,6 +32,7 @@ export default function AdministratorRoutes() {
         <Route path="courses/import" element={<Navigate to="/administrator/courses" state={{ openImport: true }} replace />} />
         <Route path="offerings" element={<Offerings />} />
         <Route path="financial-records" element={<FinancialRecords />} />
+        <Route path="financial-records/:id" element={<FinancialRecordDetails />} />
         <Route path="notifications" element={<Notifications />} />
         <Route path="profile" element={<Profile />} />
         <Route path="*" element={<Navigate to="/administrator" replace />} />
