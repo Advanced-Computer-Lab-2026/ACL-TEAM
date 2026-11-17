@@ -55,6 +55,74 @@ const student = (id, fullName, studentId) => ({
   role: 'Advising Student',
 });
 
+test('shows an Advising Student their graduation plan only after Coordinator acceptance', async ({ page }) => {
+  const studentId = 'student-one';
+  const plan = {
+    ...structuredClone(draft),
+    status: 'Accepted',
+    coordinatorDecision: { decision: 'Accepted' },
+  };
+  await page.addInitScript(() => {
+    localStorage.setItem('user', JSON.stringify({
+      id: 'student-one',
+      role: 'Advising Student',
+      fullName: 'Ada Student',
+    }));
+    localStorage.setItem('token', 'fixture');
+  });
+  await page.route('**/api/**', async (route) => {
+    const url = new URL(route.request().url());
+    if (url.pathname.endsWith(`/graduation-plans/${studentId}/view`)) {
+      return route.fulfill({
+        json: {
+          student: { id: studentId, fullName: 'Ada Student', studentId: '70-00001' },
+          plan,
+        },
+      });
+    }
+    return route.fulfill({
+      json: url.pathname.endsWith('/unread-count') ? { count: 0 } : null,
+    });
+  });
+
+  await page.goto('/advising-student/graduation-plan', { waitUntil: 'domcontentloaded' });
+  await expect(page.getByRole('heading', { name: 'Graduation plan' })).toBeVisible();
+  await expect(page.getByText('The Coordinator accepted this plan', { exact: false })).toBeVisible();
+  await expect(page.getByText('CSEN 101')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Graduation plan' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Back to student details' })).toHaveCount(0);
+
+  for (const width of [375, 768, 1024, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth))
+      .toBeLessThanOrEqual(width);
+  }
+});
+
+test('shows an Advising Student that their graduation plan is not yet available', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('user', JSON.stringify({
+      id: 'student-one',
+      role: 'Advising Student',
+      fullName: 'Ada Student',
+    }));
+    localStorage.setItem('token', 'fixture');
+  });
+  await page.route('**/api/**', async (route) => {
+    const url = new URL(route.request().url());
+    if (url.pathname.endsWith('/graduation-plans/student-one/view')) {
+      return route.fulfill({ status: 404, json: { message: 'Graduation plan not found' } });
+    }
+    return route.fulfill({
+      json: url.pathname.endsWith('/unread-count') ? { count: 0 } : null,
+    });
+  });
+
+  await page.goto('/advising-student/graduation-plan', { waitUntil: 'domcontentloaded' });
+  await expect(page.getByText('Your graduation plan will be visible here after the Coordinator accepts it.')).toBeVisible();
+  await expect(page.getByText('CSEN 101')).toHaveCount(0);
+});
+
 test('generates plans per student and edits drafts without violating prerequisite order', async ({ page }) => {
   const entries = [
     { student: student('student-one', 'Ada Student', '70-00001'), plan: structuredClone(draft), failedCourses: [] },

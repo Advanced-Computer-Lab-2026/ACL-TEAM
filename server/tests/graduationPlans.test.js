@@ -221,6 +221,67 @@ describe('advisor graduation-plan permissions', () => {
     });
   });
 
+  it('lets an Advising Student view their own graduation plan after Coordinator acceptance', async () => {
+    role = 'Advising Student';
+    User.findById.mockImplementation((id) => query({
+      _id: id,
+      role: 'Advising Student',
+      fullName: 'Ada Student',
+      studentId: '20-1111',
+      isActive: true,
+      tokenVersion: 0,
+    }));
+    const plan = {
+      student: STUDENT_ID,
+      advisor: ADVISOR_ID,
+      status: 'Accepted',
+      coordinatorDecision: { decision: 'Accepted' },
+      terms: [],
+    };
+    GraduationPlan.findOne.mockImplementation(() => query(plan));
+
+    const response = await request(app)
+      .get(`/api/graduation-plans/${STUDENT_ID}/view`)
+      .set('Authorization', authHeader());
+
+    expect(response.status).toBe(200);
+    expect(response.body.plan).toEqual(plan);
+    expect(GraduationPlan.findOne).toHaveBeenCalledWith({
+      student: STUDENT_ID,
+      status: 'Accepted',
+      'coordinatorDecision.decision': 'Accepted',
+    });
+  });
+
+  it('does not expose a plan before Coordinator acceptance or another student’s plan', async () => {
+    role = 'Advising Student';
+    User.findById.mockImplementation((id) => query({
+      _id: id,
+      role: 'Advising Student',
+      fullName: 'Ada Student',
+      studentId: '20-1111',
+      isActive: true,
+      tokenVersion: 0,
+    }));
+    GraduationPlan.findOne.mockImplementation(() => query(null));
+
+    const pending = await request(app)
+      .get(`/api/graduation-plans/${STUDENT_ID}/view`)
+      .set('Authorization', authHeader());
+    const otherStudent = await request(app)
+      .get(`/api/graduation-plans/${ADVISOR_ID}/view`)
+      .set('Authorization', authHeader());
+
+    expect(pending.status).toBe(404);
+    expect(GraduationPlan.findOne).toHaveBeenCalledWith({
+      student: STUDENT_ID,
+      status: 'Accepted',
+      'coordinatorDecision.decision': 'Accepted',
+    });
+    expect(otherStudent.status).toBe(404);
+    expect(GraduationPlan.findOne).toHaveBeenCalledTimes(1);
+  });
+
   it('does not allow an advisor to record an exit-exam result for another advisor’s student', async () => {
     const response = await request(app)
       .post(`/api/graduation-plans/${STUDENT_ID}/exit-exam`)

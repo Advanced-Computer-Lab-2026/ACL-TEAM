@@ -14,6 +14,7 @@ import AcademicHistory from '../shared/pages/AcademicHistory';
 import Transcript from '../shared/pages/Transcript';
 import Notifications from '../shared/pages/Notifications';
 import Profile from '../shared/pages/Profile';
+import GraduationPlanView from '../shared/pages/GraduationPlanView';
 
 export default function AdvisingStudentRoutes() {
   return (
@@ -25,6 +26,7 @@ export default function AdvisingStudentRoutes() {
         <Route path="courses" element={<RegisteredCourses />} />
         <Route path="history" element={<AcademicHistory />} />
         <Route path="transcript" element={<Transcript />} />
+        <Route path="graduation-plan" element={<GraduationPlanView />} />
         <Route path="preferences" element={<SchedulePreferences />} />
         <Route path="advisor" element={<MyAdvisor />} />
         <Route path="wallet" element={<Wallet />} />

@@ -10,32 +10,42 @@ function termTitle(term) {
 }
 
 export default function GraduationPlanView() {
-  const { studentId } = useParams();
+  const { studentId: routeStudentId } = useParams();
   const { user } = useAuth();
+  const studentId = user.role === 'Advising Student'
+    ? user.id || user._id
+    : routeStudentId;
   const base = ROLE_PATHS[user.role];
   const [result, setResult] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [notAvailable, setNotAvailable] = useState(false);
 
   useEffect(() => {
     let active = true;
     setLoading(true);
     setError('');
+    setNotAvailable(false);
     setResult(null);
     api.get(`/graduation-plans/${encodeURIComponent(studentId)}/view`)
       .then(({ data }) => {
         if (active) setResult(data);
       })
       .catch((requestError) => {
-        if (active) setError(requestError.response?.data?.message || 'Could not load this graduation plan.');
+        if (!active) return;
+        if (user.role === 'Advising Student' && requestError.response?.status === 404) {
+          setNotAvailable(true);
+          return;
+        }
+        setError(requestError.response?.data?.message || 'Could not load this graduation plan.');
       })
       .finally(() => {
         if (active) setLoading(false);
       });
     return () => { active = false; };
-  }, [studentId]);
+  }, [studentId, user.role]);
 
-  const back = (
+  const back = user.role === 'Advising Student' ? null : (
     <Link className="btn btn-secondary" to={`${base}/students/${encodeURIComponent(studentId)}`}>
       Back to student details
     </Link>
@@ -52,6 +62,9 @@ export default function GraduationPlanView() {
       />
       {loading && <Alert>Loading graduation plan…</Alert>}
       {error && <Alert kind="error">{error}</Alert>}
+      {notAvailable && (
+        <Alert kind="warning">Your graduation plan will be visible here after the Coordinator accepts it.</Alert>
+      )}
       {plan?.status === 'Draft' && (
         <Alert>This private draft is visible only to its creating Advisor.</Alert>
       )}
