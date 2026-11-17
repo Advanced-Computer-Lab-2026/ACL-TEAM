@@ -129,6 +129,10 @@ exports.getOne = async (req, res) => {
     if (!mongoose.Types.ObjectId.isValid(req.params.studentId)) {
       return res.status(404).json({ message: 'Graduation plan not found' });
     }
+    if (req.user.role === ROLES.ADVISING_STUDENT
+      && String(req.user._id) !== req.params.studentId) {
+      return res.status(404).json({ message: 'Graduation plan not found' });
+    }
 
     const student = await User.findById(req.params.studentId)
       .select('_id studentId fullName role advisor')
@@ -143,6 +147,9 @@ exports.getOne = async (req, res) => {
         return res.status(404).json({ message: 'Graduation plan not found' });
       }
       planQuery.advisor = req.user._id;
+    } else if (req.user.role === ROLES.ADVISING_STUDENT) {
+      planQuery.status = 'Accepted';
+      planQuery['coordinatorDecision.decision'] = 'Accepted';
     } else {
       planQuery.status = { $in: ['Submitted', 'Accepted'] };
     }

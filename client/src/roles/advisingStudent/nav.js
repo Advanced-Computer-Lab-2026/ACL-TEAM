@@ -5,6 +5,7 @@ export default [
   { to: `${base}/courses`, label: 'Registered courses' },
   { to: `${base}/history`, label: 'Academic history' },
   { to: `${base}/transcript`, label: 'Transcript' },
+  { to: `${base}/graduation-plan`, label: 'Graduation plan' },
   { to: `${base}/preferences`, label: 'Preferences' },
   { to: `${base}/wallet`, label: 'Wallet' },
   { to: `${base}/extra-hours`, label: 'Extra hours', icon: 'add' },
