@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { PageHeader, DetailCard, Alert, Badge, Button, WorkflowBadge } from '../../../ui';
+import { PageHeader, DetailCard, Alert, Badge, Button, WorkflowBadge, formatDate } from '../../../ui';
 import api from '../../../api';
 
 // Req 4 - all roles
@@ -73,7 +73,7 @@ export default function Profile() {
                 {profile.isActive ? 'Active' : 'Inactive'}
               </Badge>
             </Row>
-            <Row label="Member since">{new Date(profile.createdAt).toLocaleDateString()}</Row>
+            <Row label="Member since">{formatDate(profile.createdAt)}</Row>
           </dl>
         </DetailCard>
 

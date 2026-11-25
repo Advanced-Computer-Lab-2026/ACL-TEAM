@@ -1,7 +1,6 @@
 const mongoose = require('mongoose');
 const User = require('../models/User');
-const AdvisingScheduleDraft = require('../models/AdvisingScheduleDraft');
-const { deriveWorkflow } = require('../utils/advisingStudentSummary');
+const { workflowFor } = require('../services/pendingWorkService');
 const ROLES = require('../constants/roles');
 
 const studentRoles = [ROLES.NORMAL_STUDENT, ROLES.ADVISING_STUDENT];
@@ -11,7 +10,7 @@ const filterFields = {
 	major: 'major',
 	academicStanding: 'academicStanding',
 };
-// Matched after the workflow is derived from the advising draft, like the details page shows it.
+// Matched after the workflow is derived (pendingWorkService), exactly as every other page shows it.
 const derivedFilters = ['workflowStatus', 'blockingStep'];
 
 function escapeRegExp(value) {
@@ -80,7 +79,7 @@ exports.list = async (req, res) => {
 
 	try {
 		const studentsQuery = User.find(query)
-			.select('studentId fullName email role major currentSemester academicStanding advisor workflowStatus blockingStep isActive updatedAt')
+			.select('studentId fullName email role major currentSemester academicStanding advisor isActive updatedAt')
 			.populate('advisor', 'fullName email')
 			.sort({ fullName: 1 })
 			.lean();
@@ -91,12 +90,11 @@ exports.list = async (req, res) => {
 		const optionFields = ['major', 'currentSemester', 'academicStanding'];
 		const optionQueries = optionFields.map((field) => User.distinct(field, { role: { $in: studentRoles } }));
 		// Every student's workflow, so the status and blocking-step choices match what is shown.
-		const allStudentsQuery = User.find({ role: { $in: studentRoles } }).select('role workflowStatus blockingStep').lean();
-		const draftsQuery = AdvisingScheduleDraft.find().select('student status blockingStep settlementDecision bachelorProject').lean();
+		const allStudentsQuery = User.find({ role: { $in: studentRoles } }).select('_id').lean();
 
-		const [found, advisors, allStudents, drafts, ...options] = await Promise.all([studentsQuery, advisorsQuery, allStudentsQuery, draftsQuery, ...optionQueries]);
-		const draftOf = new Map(drafts.map((draft) => [String(draft.student), draft]));
-		const withWorkflow = (student) => ({ ...student, ...deriveWorkflow(student, draftOf.get(String(student._id))) });
+		const [found, advisors, allStudents, ...options] = await Promise.all([studentsQuery, advisorsQuery, allStudentsQuery, ...optionQueries]);
+		const workOf = await workflowFor(allStudents.map((student) => student._id));
+		const withWorkflow = (student) => ({ ...student, ...workOf.get(String(student._id)) });
 		const students = found.map(withWorkflow)
 			.filter((student) => derivedMatchers.every(([key, pattern]) => pattern.test(student[key] || '')));
 		const workflows = allStudents.map(withWorkflow);

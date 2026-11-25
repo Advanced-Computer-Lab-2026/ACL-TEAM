@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { PageHeader, Card, Alert, Button, Field } from '../../../ui';
+import { PageHeader, Card, Alert, Button, Field, formatDateTime } from '../../../ui';
 import api from '../../../api';
 
 export default function MandatoryCourseRemovalRequestDetails() {
@@ -67,7 +67,7 @@ export default function MandatoryCourseRemovalRequestDetails() {
               {request.relatedCourseCode && <><dt>Related course</dt><dd>{request.relatedCourseCode}</dd></>}
               <dt>Reason</dt><dd>{request.reason}</dd>
               <dt>Status</dt><dd>{request.status}</dd>
-              <dt>Submitted</dt><dd>{new Date(request.submittedAt).toLocaleString()}</dd>
+              <dt>Submitted</dt><dd>{formatDateTime(request.submittedAt)}</dd>
             </dl>
           </Card>
           {request.status !== 'Pending' ? (
@@ -75,7 +75,7 @@ export default function MandatoryCourseRemovalRequestDetails() {
               <dl className="details-list">
                 <dt>Decision</dt><dd>{request.status}</dd>
                 <dt>Response note</dt><dd>{request.responseNote || '—'}</dd>
-                {request.reviewedAt && <><dt>Decided</dt><dd>{new Date(request.reviewedAt).toLocaleString()}</dd></>}
+                {request.reviewedAt && <><dt>Decided</dt><dd>{formatDateTime(request.reviewedAt)}</dd></>}
               </dl>
             </Card>
           ) : (

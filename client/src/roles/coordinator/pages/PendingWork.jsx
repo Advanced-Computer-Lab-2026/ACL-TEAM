@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import api, { getErrorMessage } from '../../../api';
-import { Alert, Badge, Button, EmptyState, Field, MenuIcon, PageHeader, StudentTypeBadge, ExpandableSearch, FilterPanel } from '../../../ui';
+import { Alert, Badge, Button, EmptyState, Field, MenuIcon, PageHeader, StudentTypeBadge, WorkflowBadge, ExpandableSearch, FilterPanel } from '../../../ui';
 import { useToast, withToast } from '../../../feedback/ToastContext';
 
 const base = '/coordinator';
@@ -164,7 +164,7 @@ function StudentRows({ students, reviewActions, exitExamRequestsById, graduation
           <tbody>{students.slice(0, limit).map((student) => (
             <tr key={student._id}>
               <td><StudentIdentity student={student} /></td>
-              <td><Badge tone={student.complete && !student.needsAction ? 'success' : student.needsAction ? 'warning' : 'info'}>{student.workflowStatus}</Badge></td>
+              <td><WorkflowBadge status={student.workflowStatus} /></td>
               <td>{student.blockingStep || <span className="text-muted">No blocking step</span>}</td>
               <td>{!student.requests.length ? <span className="text-muted">No requests</span> : (
                 <details className="pending-work-requests">
@@ -355,7 +355,7 @@ export default function PendingWork() {
       </div>
       <section className="card pending-work-filters" aria-label="Filter pending work">
         <div className="pending-work-filter-heading"><h2>Find the work that needs you</h2>
-          <Button variant="secondary" onClick={() => setParams({}, { replace: true })}>Reset filters</Button></div>
+          <Button variant="secondary" onClick={() => setParams({}, { replace: true })}>Clear filters</Button></div>
         <ExpandableSearch label="Search students" name="work-search" placeholder="Student name, ID or GUC email" value={value('search')}
           onChange={(event) => change('search', event.target.value)} onClear={() => change('search', '')} />
         <FilterPanel activeCount={['type', 'request', 'advisor'].filter((key) => value(key)).length}>

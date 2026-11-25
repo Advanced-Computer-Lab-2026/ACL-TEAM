@@ -23,6 +23,8 @@ jest.mock('../src/models/User', () => ({
 jest.mock('../src/models/Course', () => ({ find: jest.fn() }));
 jest.mock('../src/models/CourseRegistration', () => ({ find: jest.fn() }));
 jest.mock('../src/models/AdvisingScheduleDraft', () => ({ find: jest.fn(), findOne: jest.fn() }));
+jest.mock('../src/services/pendingWorkService', () => ({ workflowFor: jest.fn() }));
+const { workflowFor } = require('../src/services/pendingWorkService');
 
 const advisorId = '507f1f77bcf86cd799439011';
 const otherAdvisorId = '507f191e810c19729de860ea';
@@ -76,6 +78,8 @@ describe('GET /api/advisor-students', () => {
     User.findOne.mockReset();
     User.findById.mockReset();
     User.distinct.mockReset();
+    // No drafts in these fixtures, so the shared derivation reports Not Started.
+    workflowFor.mockImplementation(async (ids) => new Map(ids.map((id) => [String(id), { workflowStatus: 'Not Started', blockingStep: 'Advisor must open the draft schedule' }])));
    User.findById.mockImplementation(() => query(advisor));
     User.find.mockImplementation(({ role }) =>
       queryResult(role === ROLES.ADVISOR ? [advisor] : [student])
@@ -115,7 +119,7 @@ describe('GET /api/advisor-students', () => {
     })]);
     expect(response.body.filterOptions.advisors).toEqual([expect.objectContaining({ _id: advisorId })]);
     expect(response.body.filterOptions.advisingReasons).toEqual(ADVISING_REASONS);
-    expect(User.find).toHaveBeenCalledWith({ role: { $in: [ROLES.ADVISING_STUDENT, ROLES.NORMAL_STUDENT] } });
+    expect(User.find).toHaveBeenCalledWith({ role: { $in: [ROLES.ADVISING_STUDENT] } });
   });
 
   it('combines search and filters across students assigned to any advisor', async () => {
@@ -168,20 +172,15 @@ describe('GET /api/advisor-students', () => {
     ]);
   });
 
-  it('includes normal and advising students in the same database-wide list', async () => {
-    User.find.mockImplementation(({ role }) => queryResult(
-      role === ROLES.ADVISOR ? [advisor] : [student, normalStudent]
-    ));
-
+  it('lists advising students only (req 50)', async () => {
     const response = await request(app)
       .get('/api/advisor-students')
       .set(authHeader());
 
     expect(response.status).toBe(200);
-    expect(response.body.students.map((item) => item.studentType)).toEqual([
-      ROLES.ADVISING_STUDENT,
-      ROLES.NORMAL_STUDENT,
-    ]);
+    const studentQuery = User.find.mock.calls.find(([query]) => query.role?.$in)[0];
+    expect(studentQuery.role).toEqual({ $in: [ROLES.ADVISING_STUDENT] });
+    expect(User.distinct).toHaveBeenCalledWith('major', { role: { $in: [ROLES.ADVISING_STUDENT] } });
   });
 
   it('lets an advisor open a normal student record from the database-wide list', async () => {

@@ -24,6 +24,7 @@ import ExtraHoursRequests from './pages/ExtraHoursRequests';
 import ExtraHoursRequestDetails from './pages/ExtraHoursRequestDetails';
 import ScheduleHistory from '../shared/pages/ScheduleHistory';
 import GraduationPlanView from '../shared/pages/GraduationPlanView';
+import GraduationPlans from './pages/GraduationPlans';
 
 
 export default function CoordinatorRoutes() {
@@ -50,6 +51,7 @@ export default function CoordinatorRoutes() {
         <Route path="templates" element={<ScheduleTemplates />} />
         <Route path="financial-records" element={<FinancialRecords />} />
         <Route path="financial-records/:id" element={<FinancialRecordDetails />} />
+        <Route path="graduation-plans" element={<GraduationPlans />} />
         <Route path="extra-hours-requests" element={<ExtraHoursRequests />} />
         <Route path="extra-hours-requests/:id" element={<ExtraHoursRequestDetails />} />
         <Route path="notifications" element={<Notifications />} />

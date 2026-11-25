@@ -130,8 +130,8 @@ export default function ExtraHoursRequestList({ basePath, showAdvisor = true }) 
             </Field>
           </div>
           <div className="toolbar">
-            <Button type="submit" disabled={loading}>Apply</Button>
-            <Button variant="secondary" onClick={clear} disabled={loading || (!active && filters === EMPTY)}>Clear</Button>
+            <Button type="submit" disabled={loading}>Apply filters</Button>
+            <Button variant="secondary" onClick={clear} disabled={loading || (!active && filters === EMPTY)}>Clear filters</Button>
           </div>
         </form>
       </FilterPanel>

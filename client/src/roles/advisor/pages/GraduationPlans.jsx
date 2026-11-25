@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Alert, Badge, Button, Card, ConfirmDialog, Field, PageHeader } from '../../../ui';
+import { Alert, Badge, Button, Card, ConfirmDialog, Field, PageHeader, formatDateTime } from '../../../ui';
 import api from '../../../api';
 import { useToast, withToast } from '../../../feedback/ToastContext';
 
@@ -466,7 +466,7 @@ export default function GraduationPlans() {
                 <div className="toolbar align-center">
                   <Badge>{plan.remainingCourseCount} required courses</Badge>
                   <Badge>{plan.totalCreditHours} planned credit hours</Badge>
-                  <span className="text-muted">Generated {new Date(plan.generatedAt).toLocaleString()}</span>
+                  <span className="text-muted">Generated {formatDateTime(plan.generatedAt)}</span>
                 </div>
                 {plan.exitExamSubstitution?.decision === 'Passed' && (
                   <Alert kind="success">

@@ -6,6 +6,8 @@ jest.mock('../src/models/MandatoryCourseRemovalRequest', () => ({ find: jest.fn(
 jest.mock('../src/models/ExitExamRequest', () => ({ find: jest.fn() }));
 jest.mock('../src/models/GraduationPlan', () => ({ find: jest.fn() }));
 jest.mock('../src/models/CourseRegistration', () => ({ find: jest.fn() }));
+jest.mock('../src/models/ScheduleSwapRequest', () => ({ find: jest.fn() }));
+jest.mock('../src/models/ExtraHoursRequest', () => ({ find: jest.fn() }));
 
 const User = require('../src/models/User');
 const Draft = require('../src/models/AdvisingScheduleDraft');
@@ -15,6 +17,8 @@ const Removal = require('../src/models/MandatoryCourseRemovalRequest');
 const ExitExamRequest = require('../src/models/ExitExamRequest');
 const GraduationPlan = require('../src/models/GraduationPlan');
 const Registration = require('../src/models/CourseRegistration');
+const Swap = require('../src/models/ScheduleSwapRequest');
+const ExtraHours = require('../src/models/ExtraHoursRequest');
 const { getPendingWork } = require('../src/services/pendingWorkService');
 
 function query(value) {
@@ -62,6 +66,8 @@ test('exposes exit-exam requests in Coordinator pending work and counts pending 
     submittedAt: new Date('2026-11-14T12:00:00.000Z'),
   }]));
   Registration.find.mockReturnValue(query([]));
+  Swap.find.mockReturnValue(query([]));
+  ExtraHours.find.mockReturnValue(query([]));
 
   const data = await getPendingWork();
 

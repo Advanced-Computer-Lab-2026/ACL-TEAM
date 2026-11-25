@@ -5,8 +5,11 @@ const CourseRegistration = require('../models/CourseRegistration');
 const AdvisingScheduleDraft = require('../models/AdvisingScheduleDraft');
 const ROLES = require('../constants/roles');
 const { buildAdvisingStudentSummary } = require('../utils/advisingStudentSummary');
+const { workflowFor } = require('../services/pendingWorkService');
 const { ADVISING_REASONS } = require('../constants/advising');
 
+// Req 50: the list shows advising students only. An advisor can still open any student's record.
+const listRoles = [ROLES.ADVISING_STUDENT];
 const studentRoles = [ROLES.ADVISING_STUDENT, ROLES.NORMAL_STUDENT];
 const searchFields = ['studentId', 'fullName', 'email'];
 const filterFields = {
@@ -25,7 +28,7 @@ function distinctStrings(values) {
 }
 
 exports.list = async (req, res) => {
-	const query = { role: { $in: studentRoles } };
+	const query = { role: { $in: listRoles } };
 	const advisingReasonFilter = typeof req.query.advisingReason === 'string' ? req.query.advisingReason.trim() : '';
 	const search = typeof req.query.search === 'string' ? req.query.search.trim() : '';
 	const searchTerms = search.split(',').map((term) => term.trim()).filter(Boolean);
@@ -67,7 +70,7 @@ exports.list = async (req, res) => {
 			.lean();
 		const metadataFields = Object.keys(filterFields);
 		const metadataQuery = metadataFields.map((field) =>
-			User.distinct(field, { role: { $in: studentRoles } })
+			User.distinct(field, { role: { $in: listRoles } })
 		);
 
 		const [rawStudents, advisors, ...metadata] = await Promise.all([
@@ -82,7 +85,7 @@ exports.list = async (req, res) => {
 				.filter((student) => student.faculty && student.major)
 				.map((student) => [`${student.faculty}:${student.major}`, { faculty: student.faculty, majors: student.major }])
 			).values()];
-			const [registrations, courses, drafts] = await Promise.all([
+			const [registrations, courses, drafts, workOf] = await Promise.all([
 				CourseRegistration.find({ student: { $in: studentIds } })
 					.populate({ path: 'offering', populate: { path: 'course', select: 'code name' } })
 					.populate('term', 'termStart')
@@ -91,6 +94,7 @@ exports.list = async (req, res) => {
 					? Course.find({ $or: courseQueries }).select('code name type recommendedSemester recommendedSemesterByMajor faculty majors').lean()
 					: Promise.resolve([]),
 				AdvisingScheduleDraft.find({ student: { $in: studentIds } }).lean(),
+				workflowFor(studentIds),
 			]);
 			const registrationsByStudent = new Map();
 			for (const registration of registrations) {
@@ -110,8 +114,7 @@ exports.list = async (req, res) => {
 					studentType: student.role,
 					advisingReason: summary.advisingReason,
 					scheduleStatus: summary.scheduleStatus,
-					workflowStatus: summary.workflowStatus,
-					blockingStep: summary.blockingStep,
+					...workOf.get(String(student._id)),
 					standardCreditHourAllowance: summary.standardCreditHourAllowance,
 					creditHourAllowance: summary.creditHourAllowance,
 					bachelorProjectEligible: summary.bachelorProjectEligible,
@@ -163,7 +166,7 @@ exports.get = async (req, res) => {
 
 		if (!student) return res.status(404).json({ message: 'Student not found' });
 
-		const [registrations, courses, advisingScheduleDraft] = await Promise.all([
+		const [registrations, courses, advisingScheduleDraft, workOf] = await Promise.all([
 			CourseRegistration.find({ student: student._id })
 			.populate({ path: 'offering', populate: { path: 'course', select: 'code name' } })
 			.populate('term', 'termStart')
@@ -172,14 +175,14 @@ exports.get = async (req, res) => {
 			.select('code name type recommendedSemester recommendedSemesterByMajor')
 			.lean(),
 			AdvisingScheduleDraft.findOne({ student: student._id }).lean(),
+			workflowFor([student._id]),
 		]);
 		const summary = buildAdvisingStudentSummary({ ...student, advisingScheduleDraft }, courses, registrations);
 		student.advisorHistory = (student.advisorHistory || []).slice().reverse(); // newest first
 		student.studentType = student.role;
 		student.advisingReason = summary.advisingReason;
 		student.scheduleStatus = summary.scheduleStatus;
-		student.workflowStatus = summary.workflowStatus;
-		student.blockingStep = summary.blockingStep;
+		Object.assign(student, workOf.get(String(student._id)));
 		student.standardCreditHourAllowance = summary.standardCreditHourAllowance;
 		student.creditHourAllowance = summary.creditHourAllowance;
 		student.bachelorProjectEligible = summary.bachelorProjectEligible;

@@ -10,6 +10,8 @@ jest.mock('../src/models/User', () => ({ findById: jest.fn(), findOne: jest.fn()
 jest.mock('../src/models/Course', () => ({ find: jest.fn() }));
 jest.mock('../src/models/CourseRegistration', () => ({ find: jest.fn() }));
 jest.mock('../src/models/AdvisingScheduleDraft', () => ({ findOne: jest.fn() }));
+jest.mock('../src/services/pendingWorkService', () => ({ workflowFor: jest.fn() }));
+const { workflowFor } = require('../src/services/pendingWorkService');
 
 const USER_ID = '64b0000000000000000000aa';
 const STUDENT_ID = '64b0000000000000000000bb';
@@ -47,6 +49,8 @@ beforeEach(() => {
   Course.find.mockReturnValue(query([]));
   CourseRegistration.find.mockReturnValue(query([]));
   AdvisingScheduleDraft.findOne.mockReturnValue(query(null));
+  // No draft yet, so the shared derivation reports Not Started.
+  workflowFor.mockImplementation(async (ids) => new Map(ids.map((id) => [String(id), { workflowStatus: 'Not Started', blockingStep: 'Advisor must open the draft schedule' }])));
 });
 
 describe('GET /api/students/:studentId', () => {

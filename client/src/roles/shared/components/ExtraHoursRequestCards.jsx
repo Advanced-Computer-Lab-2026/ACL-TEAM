@@ -1,6 +1,6 @@
 import { Card, Badge, Table } from '../../../ui';
 import {
-  DECISION_TONE, SETTLEMENT_TONE, RECORD_TONE, egp, day, dateTime, hoursText, historyTone, settlementText,
+  DECISION_TONE, SETTLEMENT_TONE, RECORD_TONE, egp, dateTime, hoursText, historyTone, settlementText,
 } from '../extraHoursFormat';
 
 // The parts of one extra-hours request that every role sees: the Coordinator (req 84) and,
@@ -9,6 +9,15 @@ import {
 
 const yesNo = (value) => (value ? 'Yes' : 'No');
 const show = (value) => (value === null || value === undefined || value === '' ? '—' : value);
+const paymentClock = new Intl.DateTimeFormat('en-GB', {
+  day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit',
+  hourCycle: 'h23', timeZone: 'Africa/Cairo',
+});
+export const formatPaymentDateTime = (value) => {
+  if (!value) return '—';
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? '—' : `${paymentClock.format(date)} (Cairo)`;
+};
 
 export function RequestStatusBadges({ request }) {
   return (
@@ -104,7 +113,7 @@ export function RequestEligibilityCard({ request: r }) {
 }
 
 const historyColumns = [
-  { key: 'at', header: 'Date', render: (entry) => <span className="text-nowrap">{dateTime(entry.at)}</span> },
+  { key: 'at', header: 'Date', render: (entry) => <span className="text-nowrap">{formatPaymentDateTime(entry.at)}</span> },
   { key: 'action', header: 'Status or decision', render: (entry) => <Badge tone={historyTone(entry.action)}>{entry.action}</Badge> },
   { key: 'by', header: 'By', render: (entry) => entry.by?.fullName || '—' },
   { key: 'note', header: 'Note', render: (entry) => (entry.note ? <span className="pre-wrap">{entry.note}</span> : '—') },
@@ -144,7 +153,7 @@ export function RequestHistoryCard({ request: r }) {
 }
 
 const recordColumns = [
-  { key: 'date', header: 'Date', render: (record) => <span className="text-nowrap">{day(record.relevantDate)}</span> },
+  { key: 'date', header: 'Date', render: (record) => <span className="text-nowrap">{formatPaymentDateTime(record.relevantDate)}</span> },
   {
     key: 'option', header: 'Settlement',
     render: (record) => <>{settlementText(record)}{record.installment && <><br /><span className="text-muted text-small">{record.installment}</span></>}</>,

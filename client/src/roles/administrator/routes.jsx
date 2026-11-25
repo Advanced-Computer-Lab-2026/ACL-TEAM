@@ -26,6 +26,7 @@ export default function AdministratorRoutes() {
         <Route path="students/:studentId" element={<StudentDetails />} />
         <Route path="students/:studentId/schedule" element={<Schedule />} />
         <Route path="students/:studentId/account" element={<AccountStatus />} />
+        <Route path="accounts" element={<AccountStatus />} />
         <Route path="terms" element={<Terms />} />
         <Route path="courses" element={<Courses />} />
         {/* The CSV import is a panel inside the course catalogue page. */}

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Alert, Badge, Button, Card, ConfirmDialog, EmptyState, PageHeader } from '../../../ui';
+import { Alert, Badge, Button, Card, ConfirmDialog, EmptyState, PageHeader, formatDeadline, formatDateTime } from '../../../ui';
 import api, { getErrorMessage } from '../../../api';
 import WeeklySchedule from '../../shared/components/WeeklySchedule';
 import { useToast } from '../../../feedback/ToastContext';
@@ -43,7 +43,7 @@ export default function SwapSchedule() {
       <WeeklySchedule courses={data.current.courses} />
     </Card>}
     {data?.term && <Card title="Open a swap request">
-      <p>Deadline: {new Date(data.term.swapDeadline).toLocaleString()}. You may have one open request.</p>
+      <p>Deadline: {formatDeadline(data.term.swapDeadline)}. You may have one open request.</p>
       {!data.canSubmit ? <Alert>The swap deadline has passed.</Alert> : open ? <Alert>You already have an open request. Withdraw it before submitting another.</Alert> : <>
         <fieldset disabled={busy}><legend>Select one or more desired groups</legend>
           {data.groups.map((g) => <div key={g.id}><label><input type="checkbox" checked={desired.includes(g.id)} onChange={(e) => setDesired(e.target.checked ? [...desired, g.id] : desired.filter((x) => x !== g.id))} /> {g.name}</label>
@@ -68,7 +68,7 @@ export default function SwapSchedule() {
       {history.map((r) => <section key={r.id} className="card-section">
         <h3>{r.sourceGroupName} <Badge tone={STATUS_TONE[r.status]}>{r.status}</Badge></h3>
         <p>Desired groups: {r.desiredGroups.join(', ')}{r.destinationGroupName && ` · Exchanged with: ${r.destinationGroupName}`}</p>
-        <p>{r.term?.name} {r.term?.academicYear} · Submitted {new Date(r.createdAt).toLocaleString()}</p>
+        <p>{r.term?.name} {r.term?.academicYear} · Submitted {formatDateTime(r.createdAt)}</p>
         {r.canWithdraw && <Button variant="danger" disabled={busy} onClick={() => setWithdrawing(r)}>Withdraw request</Button>}
       </section>)}
     </Card>

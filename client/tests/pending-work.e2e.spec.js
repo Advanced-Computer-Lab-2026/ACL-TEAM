@@ -191,10 +191,10 @@ test('task card is keyboard accessible on mobile and has clear filtered/empty st
 test('Coordinator sees every student and all system-derived stages, with completed swap history', async ({ page }) => {
   await login(page);
   await expect(page.getByRole('status')).toContainText('14 of 14 students');
-  for (const [name, status] of [['Ali Open Swap', 'Swap request open'], ['Basma Completed Swap', 'Swap completed'],
-    ['Eman Draft', 'Draft in progress'], ['Farah Review', 'Awaiting student review'], ['Gamal Changes', 'Change request pending'],
-    ['Hana Approval', 'Pending approval'], ['Ibrahim Settlement', 'Awaiting settlement'], ['Jana Processing', 'Ready for processing'],
-    ['Karim Processed', 'Processed'], ['Nader Deferred', 'Settlement deferred']]) {
+  for (const [name, status] of [['Ali Open Swap', 'Swap Request Open'], ['Basma Completed Swap', 'Swap Completed'],
+    ['Eman Draft', 'Draft'], ['Farah Review', 'Ready for Student Review'], ['Gamal Changes', 'Change Request Pending'],
+    ['Hana Approval', 'Pending Approval'], ['Ibrahim Settlement', 'Awaiting Payment Choice'], ['Jana Processing', 'Ready to Process'],
+    ['Karim Processed', 'Processed'], ['Nader Deferred', 'Deferred to Next Installment']]) {
     await expect(row(page, name)).toContainText(status);
   }
   await expect(page.locator('main')).not.toContainText('FORGED');
@@ -216,7 +216,7 @@ test('search, filters and all three groupings work and survive a reload', async 
   await expect(page.getByRole('region', { name: 'Unassigned workflows' })).toBeVisible();
   await page.getByLabel('Advisor', { exact: true }).selectOption(fixture.otherAdvisor);
   await expect(page.getByRole('link', { name: 'Eman Draft', exact: true })).toHaveCount(0);
-  await page.getByRole('button', { name: 'Reset filters' }).click();
+  await page.getByRole('button', { name: 'Clear filters' }).click();
   await page.getByLabel('Student type', { exact: true }).selectOption('Advising Student');
   await expect(page.getByRole('link', { name: 'Ali Open Swap', exact: true })).toHaveCount(0);
   await page.getByLabel('Request type', { exact: true }).selectOption('slot_change');
@@ -226,7 +226,7 @@ test('search, filters and all three groupings work and survive a reload', async 
   await page.reload();
   await expect(page.getByLabel('Group by', { exact: true })).toHaveValue('requestType');
   await expect(row(page, 'Gamal Changes')).toBeVisible();
-  await page.getByRole('button', { name: 'Reset filters' }).click();
+  await page.getByRole('button', { name: 'Clear filters' }).click();
   await (await searchBox(page, 'Search students')).fill('70-00005');
   await expect(page.getByRole('status')).toContainText('1 of 14 students');
   await row(page, 'Eman Draft').getByRole('link', { name: 'Eman Draft' }).click();
@@ -242,7 +242,7 @@ test('real Advisor actions update the Coordinator dashboard without allowing dir
   expect((await request.get(`${api}/api/pending-work`, { headers })).status()).toBe(403);
   expect((await request.post(`${api}/api/students/${fixture.draft}/schedule-review`, { headers, data: { status: 'Ready for Student Review' } })).ok()).toBeTruthy();
   await page.getByRole('button', { name: 'Refresh dashboard' }).click();
-  await expect(row(page, 'Eman Draft')).toContainText('Awaiting student review');
+  await expect(row(page, 'Eman Draft')).toContainText('Ready for Student Review');
   expect((await request.post(`${api}/api/students/${fixture.draft}/schedule-lifecycle`, { headers, data: { action: 'processed' } })).ok()).toBeTruthy();
   await page.getByRole('button', { name: 'Refresh dashboard' }).click();
   await expect(row(page, 'Eman Draft')).toContainText('Processed');
@@ -258,7 +258,7 @@ test('empty results, no students and failed requests have clear recovery paths',
   await login(page);
   await (await searchBox(page, 'Search students')).fill('no-match-exists');
   await expect(page.getByText('No students match these filters. Reset filters to see every student.')).toBeVisible();
-  await page.getByRole('button', { name: 'Reset filters' }).click();
+  await page.getByRole('button', { name: 'Clear filters' }).click();
   await page.route('**/api/pending-work', (route) => route.abort());
   await page.getByRole('button', { name: 'Refresh dashboard' }).click();
   await expect(page.getByRole('alert')).toContainText('Showing the last successful snapshot');

@@ -7,6 +7,9 @@ const ROLES = require('../src/constants/roles');
 
 jest.mock('../src/models/User', () => ({ find: jest.fn(), findById: jest.fn(), distinct: jest.fn() }));
 jest.mock('../src/models/AdvisingScheduleDraft', () => ({ find: jest.fn() }));
+// Statuses come from the shared derivation (pendingWorkService), mocked here as the draft's state.
+jest.mock('../src/services/pendingWorkService', () => ({ workflowFor: jest.fn() }));
+const { workflowFor } = require('../src/services/pendingWorkService');
 
 const coordinatorId = '507f1f77bcf86cd799439011';
 const advisorId = '507f191e810c19729de860ea';
@@ -34,6 +37,7 @@ beforeEach(() => {
   User.find.mockImplementation((query) => query.role === ROLES.ADVISOR ? queryResult([advisor]) : queryResult([student]));
   User.distinct.mockImplementation((field) => ({ major: ['CS'], currentSemester: [5], academicStanding: ['Good Academic Standing'] }[field] || []));
   AdvisingScheduleDraft.find.mockImplementation(() => queryResult([draft]));
+  workflowFor.mockImplementation(async (ids) => new Map(ids.map((id) => [String(id), { workflowStatus: draft.status, blockingStep: draft.blockingStep }])));
 });
 
 describe('GET /api/students', () => {

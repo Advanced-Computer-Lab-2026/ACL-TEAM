@@ -1,3 +1,5 @@
+const { DateTime } = require('luxon');
+const { UNIVERSITY_TIME_ZONE } = require('../config/googleCalendar');
 const Term = require('../models/Term');
 const User = require('../models/User');
 const Draft = require('../models/AdvisingScheduleDraft');
@@ -84,7 +86,7 @@ async function sendAdvisingReminders(now = new Date()) {
       const result = await Notification.updateOne({ reminderKey }, { $setOnInsert: {
         user: user._id, reminderKey, category: NOTIFICATION_CATEGORIES.ADVISING_DEADLINE,
         type: 'warning', read: false, createdAt: now, updatedAt: now,
-        message: `Advising deadline reminder: ${openCount} assigned schedule${openCount === 1 ? ' remains' : 's remain'} open for ${snapshot.term.name} ${snapshot.term.academicYear}. Deadline: ${deadline.slice(0, 10)} at ${deadline.slice(11, 16)} UTC. Follow up with the assigned students before the deadline.`,
+        message: `Advising deadline reminder: ${openCount} assigned schedule${openCount === 1 ? ' remains' : 's remain'} open for ${snapshot.term.name} ${snapshot.term.academicYear}. Deadline: ${DateTime.fromJSDate(snapshot.term.advisingDeadline, { zone: UNIVERSITY_TIME_ZONE }).toFormat('d LLL yyyy, HH:mm')} (Cairo time). Follow up with the assigned students before the deadline.`,
       } }, { upsert: true, runValidators: true, timestamps: false });
       sent += result.upsertedCount || 0;
     } catch (error) {

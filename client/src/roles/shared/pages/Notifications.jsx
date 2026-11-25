@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { PageHeader, Card, Button, Alert, Badge, EmptyState, Field } from '../../../ui';
+import { PageHeader, Card, Button, Alert, Badge, EmptyState, Field, formatDateTime } from '../../../ui';
 import { useNotifications } from '../../../notifications/NotificationsContext';
 import { useAuth } from '../../../context/AuthContext';
 import {
@@ -88,7 +88,7 @@ export default function Notifications() {
                       {!n.read && <span className="unread-dot" title="Unread" />}
                       <Badge tone={typeTone[n.type] || 'neutral'}>{n.type || 'info'}</Badge>
                       {catLabel && <Badge tone="info">{catLabel}</Badge>}
-                      <span className="text-muted text-small">{new Date(n.createdAt).toLocaleString()}</span>
+                      <span className="text-muted text-small">{formatDateTime(n.createdAt)}</span>
                     </div>
                     <p className={n.read ? 'm-0' : 'm-0 notification-unread'}>{n.message}</p>
                     {n.meta?.studentName && (

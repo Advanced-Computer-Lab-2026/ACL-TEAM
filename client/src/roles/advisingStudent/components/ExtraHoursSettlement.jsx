@@ -2,8 +2,9 @@ import { useState } from 'react';
 import { Card, Button, Alert, Badge, Table, Field, ConfirmDialog } from '../../../ui';
 import api, { getErrorMessage } from '../../../api';
 import { useToast, withToast } from '../../../feedback/ToastContext';
+import { formatPaymentDateTime } from '../../shared/components/ExtraHoursRequestCards';
 import {
-  RECORD_TONE, egp, day, dateTime, hoursText, settlementText, recordStatusText,
+  RECORD_TONE, egp, hoursText, settlementText, recordStatusText,
 } from '../../shared/extraHoursFormat';
 
 // Reqs 90-94, 97, 102 - Advising Student: settle an approved extra-hours request, then view
@@ -178,7 +179,7 @@ export function ReceiptCard({ requestId, receipt, onClose }) {
         {paid ? (
           <>
             <dt>Amount paid</dt><dd>{egp(receipt.amountPaid)}</dd>
-            <dt>Payment date</dt><dd>{dateTime(receipt.paidAt)}</dd>
+            <dt>Payment date</dt><dd>{formatPaymentDateTime(receipt.paidAt)}</dd>
             <dt>Payment method</dt><dd>{receipt.paymentMethod}</dd>
             <dt>Transaction reference</dt><dd>{receipt.transactionReference}</dd>
           </>
@@ -186,7 +187,7 @@ export function ReceiptCard({ requestId, receipt, onClose }) {
           <>
             <dt>Related installment</dt><dd>{receipt.relatedInstallment}</dd>
             <dt>Amount due</dt><dd>{egp(receipt.amountDue)}</dd>
-            <dt>Confirmation date</dt><dd>{dateTime(receipt.confirmedAt)}</dd>
+            <dt>Confirmation date</dt><dd>{formatPaymentDateTime(receipt.confirmedAt)}</dd>
             <dt>Deferred-charge reference</dt><dd>{receipt.reference}</dd>
           </>
         )}
@@ -245,7 +246,7 @@ export function StudentRecordsCard({ requestId, records, settlement, onChanged }
   };
 
   const columns = [
-    { key: 'date', header: 'Date', render: (r) => <span className="text-nowrap">{day(r.relevantDate)}</span> },
+    { key: 'date', header: 'Date', render: (r) => <span className="text-nowrap">{formatPaymentDateTime(r.relevantDate)}</span> },
     {
       key: 'option', header: 'Settlement',
       render: (r) => <>{settlementText(r)}{r.installment && <><br /><span className="text-muted text-small">{r.installment}</span></>}</>,

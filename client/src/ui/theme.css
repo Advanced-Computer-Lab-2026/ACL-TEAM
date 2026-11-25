@@ -351,6 +351,11 @@ a.btn { display: inline-flex; align-items: center; justify-content: center; text
 .toast-close:hover { background: var(--color-bg); color: var(--color-ink); }
 .toast-close .menu-icon { width: 1rem; height: 1rem; }
 @keyframes toast-in { from { opacity: 0; transform: translateY(0.5rem); } to { opacity: 1; transform: none; } }
+.payment-retry-notice { position: fixed; top: var(--space-3); left: var(--space-3); right: var(--space-3); z-index: 1100; width: min(40rem, calc(100% - 2 * var(--space-3))); margin-inline: auto; animation: payment-retry-in 200ms ease-out; }
+.payment-retry-notice .alert { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); margin: 0; background: var(--color-danger); color: var(--color-on-dark); border-color: var(--color-danger); box-shadow: var(--shadow-md); }
+.payment-retry-notice .alert > span { overflow-wrap: anywhere; }
+.payment-retry-notice .btn { flex-shrink: 0; }
+@keyframes payment-retry-in { from { opacity: 0; transform: translateY(calc(-100% - var(--space-3))); } to { opacity: 1; transform: translateY(0); } }
 
 /* ---------- Alerts and badges ---------- */
 .alert { padding: 0.75rem var(--space-3); border-radius: var(--radius); margin-bottom: var(--space-3); border: 1px solid transparent; border-left-width: 4px; }

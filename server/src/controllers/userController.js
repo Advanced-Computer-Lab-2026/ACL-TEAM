@@ -1,5 +1,6 @@
 const User = require('../models/User');
 const ROLES = require('../constants/roles');
+const { workflowFor } = require('../services/pendingWorkService');
 
 const isStudent = (role) =>
   role === ROLES.NORMAL_STUDENT || role === ROLES.ADVISING_STUDENT;
@@ -33,6 +34,8 @@ exports.getProfile = async (req, res) => {
 
     // Append student-specific fields
     if (isStudent(user.role)) {
+      // The derived status, the same one staff see, never the stored User fields.
+      const work = (await workflowFor([user._id])).get(String(user._id)) || {};
       Object.assign(profile, {
         studentId: user.studentId,
         faculty: user.faculty,
@@ -43,8 +46,8 @@ exports.getProfile = async (req, res) => {
         academicStanding: user.academicStanding,
         enrollmentStatus: user.enrollmentStatus,
         advisor: user.advisor, // populated { _id, fullName, email } or null
-        workflowStatus: user.workflowStatus,
-        blockingStep: user.blockingStep,
+        workflowStatus: work.workflowStatus,
+        blockingStep: work.blockingStep,
       });
     }
 

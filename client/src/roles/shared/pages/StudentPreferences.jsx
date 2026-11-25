@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { PageHeader, Card, Alert, Table, Badge } from '../../../ui';
+import { PageHeader, Card, Alert, Table, Badge, formatDateTime } from '../../../ui';
 import api from '../../../api';
 import { useAuth } from '../../../context/AuthContext';
 import { ROLE_PATHS } from '../../roleConfig';
@@ -63,7 +63,7 @@ export default function StudentPreferences() {
           ) : (
             <Card title="Submitted preferences">
               <p>
-                <Badge>Last updated {new Date(prefs.updatedAt).toLocaleString()}</Badge>
+                <Badge>Last updated {formatDateTime(prefs.updatedAt)}</Badge>
               </p>
               <Table columns={columns} rows={rows} empty="The student submitted an empty list of preferences." />
               {prefs.note && (
