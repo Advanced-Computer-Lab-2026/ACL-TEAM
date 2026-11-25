@@ -31,7 +31,7 @@ export default function Home() {
 
   return (
     <RoleHome subtitle="Normal Student" shortcuts={shortcuts}>
-      <DetailCard title="My status" loading={profile.loading} error={profile.error}>
+      <DetailCard title="My status" loading={profile.loading} error={profile.error} onRetry={profile.reload}>
         {p && (
           <dl className="details-list">
             <dt>Student ID</dt><dd>{show(p.studentId)}</dd>
@@ -47,7 +47,7 @@ export default function Home() {
 
       <DetailCard
         title={courses.data?.term ? `${courses.data.term.name} ${courses.data.term.academicYear}` : 'This term'}
-        loading={courses.loading} error={courses.error}
+        loading={courses.loading} error={courses.error} onRetry={courses.reload}
         isEmpty={!courses.data?.term} emptyText="There is no current academic term."
       >
         {courses.data && (
@@ -60,7 +60,7 @@ export default function Home() {
 
       <DetailCard
         title="Schedule swap"
-        loading={swap.loading} error={swap.error}
+        loading={swap.loading} error={swap.error} onRetry={swap.reload}
         isEmpty={Boolean(swap.data?.closed) || !swap.data?.term}
         emptyText={swap.data?.closed || 'There is no current academic term.'}
       >

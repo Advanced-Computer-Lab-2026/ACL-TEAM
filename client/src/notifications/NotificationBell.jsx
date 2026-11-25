@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Alert, Badge, Button, MenuIcon } from '../ui';
+import { Alert, Badge, Button, MenuIcon, formatDateTime } from '../ui';
 import { useNotifications } from './NotificationsContext';
 import { categoryLabel } from './notificationCategories';
 
@@ -70,7 +70,7 @@ export default function NotificationBell({ allNotificationsPath }) {
                         </div>
                       )}
                       <p className="m-0">{n.message}</p>
-                      <span className="text-muted text-small">{new Date(n.createdAt).toLocaleString()}</span>
+                      <span className="text-muted text-small">{formatDateTime(n.createdAt)}</span>
                     </div>
                     {!n.read && (
                       <button type="button" className="notification-mark-read" onClick={() => markRead(n._id)}

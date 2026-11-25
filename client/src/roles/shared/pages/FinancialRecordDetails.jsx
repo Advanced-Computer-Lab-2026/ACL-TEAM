@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { PageHeader, Card, Alert, Field, Button, Table, Badge, ConfirmDialog } from '../../../ui';
+import { PageHeader, Card, Alert, Field, Button, Table, Badge, ConfirmDialog, formatDateTime } from '../../../ui';
 import api, { getErrorMessage } from '../../../api';
 import { useAuth } from '../../../context/AuthContext';
 import { useToast } from '../../../feedback/ToastContext';
@@ -15,7 +15,7 @@ const STATUS_TONE = {
   Paid: 'success', Outstanding: 'warning', Pending: 'warning', Failed: 'danger', Refunded: 'neutral', Cancelled: 'neutral',
 };
 const egp = (n) => (n == null ? '—' : `${Number(n).toLocaleString('en-US')} EGP`);
-const when = (d) => (d ? new Date(d).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : null);
+const when = (d) => (d ? formatDateTime(d) : null);
 
 function Detail({ label, children }) {
   if (children == null || children === '' || children === false) return null;

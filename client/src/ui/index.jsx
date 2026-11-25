@@ -150,8 +150,36 @@ export function Badge({ tone = 'neutral', children }) {
   return <span className={tone === 'neutral' ? 'badge' : `badge badge-${tone}`}>{children}</span>;
 }
 
-// workflowStatus is free text on the server, so the color is picked from keywords in it.
+// Dates. The university runs on Cairo time, so every date and time is shown in it,
+// whatever the viewer's own time zone. Empty values show as an em dash.
+const CAIRO = 'Africa/Cairo';
+export function formatDate(value) {
+  if (!value) return '—';
+  return new Date(value).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: CAIRO });
+}
+export function formatDateTime(value) {
+  if (!value) return '—';
+  return new Date(value).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false, timeZone: CAIRO });
+}
+// Deadlines say which clock they use, so nobody misreads them by a few hours.
+export function formatDeadline(value) {
+  return value ? `${formatDateTime(value)} (Cairo time)` : '—';
+}
+
+// The derived workflow statuses (requirement 6). Done is success, ended without a change is
+// neutral, and every other status waits on someone, so it is warning.
+const WORKFLOW_TONES = {
+  Processed: 'success', 'Schedule Assigned': 'success', 'Swap Completed': 'success',
+  'Swap Withdrawn': 'neutral', 'Swap Expired': 'neutral',
+};
+const WAITING_STATUSES = ['Not Started', 'Draft', 'Reopened', 'Ready for Student Review', 'Change Request Pending',
+  'Pending Approval', 'Awaiting Payment Choice', 'Deferred to Next Installment', 'Ready to Process',
+  'Swap Request Open', 'Awaiting Advisor Assignment', 'Awaiting Schedule Assignment'];
+
+// Known statuses use the table above; other free text falls back to keywords.
 export function workflowTone(status) {
+  if (WORKFLOW_TONES[status]) return WORKFLOW_TONES[status];
+  if (WAITING_STATUSES.includes(status)) return 'warning';
   const text = String(status || '').toLowerCase();
   if (/reject|block|denied|cancel/.test(text)) return 'danger';
   if (/approv|complete|finali[sz]|confirm|done/.test(text)) return 'success';
@@ -306,10 +334,16 @@ export function Table({ columns, rows, onRowClick, empty = 'Nothing to show yet.
 
 // Homepage "Details" panel. Shows a loading line, the error, or the empty text
 // instead of its children, so every homepage handles those states the same way.
-export function DetailCard({ title, loading, error, isEmpty, emptyText = 'Nothing to show yet.', footer, children }) {
+// onRetry (optional) adds a "Try again" button under the error.
+export function DetailCard({ title, loading, error, isEmpty, emptyText = 'Nothing to show yet.', footer, onRetry, children }) {
   let body = children;
   if (loading) body = <p className="text-muted m-0" role="status">Loading…</p>;
-  else if (error) body = <Alert kind="error">{error}</Alert>;
+  else if (error) body = (
+    <>
+      <Alert kind="error">{error}</Alert>
+      {onRetry && <div className="detail-card-footer"><Button variant="secondary" onClick={onRetry}>Try again</Button></div>}
+    </>
+  );
   else if (isEmpty) body = <EmptyState>{emptyText}</EmptyState>;
   return (
     <section className="card detail-card" aria-busy={loading || undefined}>

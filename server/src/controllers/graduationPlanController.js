@@ -1,4 +1,5 @@
 const mongoose = require('mongoose');
+const { DateTime } = require('luxon');
 const User = require('../models/User');
 const Course = require('../models/Course');
 const Term = require('../models/Term');
@@ -7,6 +8,7 @@ const ExitExamDecision = require('../models/ExitExamDecision');
 const ExitExamRequest = require('../models/ExitExamRequest');
 const GraduationPlan = require('../models/GraduationPlan');
 const ROLES = require('../constants/roles');
+const { UNIVERSITY_TIME_ZONE } = require('../config/googleCalendar');
 const { calculateCreditHourAllowances } = require('../utils/advisingStudentSummary');
 const { loadHistory } = require('./historyController');
 const {
@@ -121,6 +123,62 @@ exports.listMine = async (req, res) => {
   } catch (err) {
     console.error('Could not load assigned graduation plans:', err.message);
     return res.status(500).json({ message: 'Could not load graduation plans' });
+  }
+};
+
+// Reqs 110-112: the Coordinator's list of submitted and accepted plans. Private drafts
+// (including rejected plans, which return to their Advisor as drafts) are never listed.
+const VISIBLE_STATUSES = ['Submitted', 'Accepted'];
+const cairoDay = (value, edge) => {
+  const day = DateTime.fromISO(String(value || ''), { zone: UNIVERSITY_TIME_ZONE });
+  return day.isValid ? (edge === 'end' ? day.endOf('day') : day.startOf('day')).toJSDate() : null;
+};
+
+exports.listSubmitted = async (req, res) => {
+  const status = typeof req.query.status === 'string' ? req.query.status : '';
+  const advisor = typeof req.query.advisor === 'string' ? req.query.advisor : '';
+  const search = typeof req.query.search === 'string' ? req.query.search.trim().toLowerCase() : '';
+  if (status && !VISIBLE_STATUSES.includes(status)) return res.status(400).json({ message: 'Choose Submitted or Accepted.' });
+  if (advisor && !mongoose.Types.ObjectId.isValid(advisor)) return res.status(400).json({ message: 'Invalid advisor filter' });
+  const from = req.query.from ? cairoDay(req.query.from) : null;
+  const to = req.query.to ? cairoDay(req.query.to, 'end') : null;
+  if ((req.query.from && !from) || (req.query.to && !to)) return res.status(400).json({ message: 'Use dates in the form YYYY-MM-DD.' });
+  if (from && to && from > to) return res.status(400).json({ message: 'The start date must be on or before the end date.' });
+
+  const query = { status: status || { $in: VISIBLE_STATUSES } };
+  if (advisor) query.advisor = advisor;
+  if (from || to) query.submittedAt = { ...(from && { $gte: from }), ...(to && { $lte: to }) };
+  try {
+    const [plans, advisors] = await Promise.all([
+      GraduationPlan.find(query)
+        .select('student advisor status submittedAt coordinatorDecision remainingCourseCount totalCreditHours')
+        .populate('student', 'studentId fullName')
+        .populate('advisor', 'fullName email')
+        .sort({ submittedAt: -1 })
+        .lean(),
+      User.find({ role: ROLES.ADVISOR }).select('fullName email').sort({ fullName: 1 }).lean(),
+    ]);
+    const matches = (plan) => !search || [plan.student?.studentId, plan.advisor?.fullName, plan.advisor?.email]
+      .some((value) => String(value || '').toLowerCase().includes(search));
+    return res.json({ plans: plans.filter((plan) => plan.student && matches(plan)), advisors });
+  } catch (err) {
+    console.error('Could not list graduation plans:', err.message);
+    return res.status(500).json({ message: 'Could not load graduation plans' });
+  }
+};
+
+// Req 115: the advising student sees the status and Coordinator response of the newest
+// exit-exam request their Advisor submitted for them. The Advisor's reason is included too.
+exports.myExitExamRequest = async (req, res) => {
+  try {
+    const request = await ExitExamRequest.findOne({ student: req.user._id })
+      .sort({ createdAt: -1 })
+      .select('courseCode reason status responseNote createdAt reviewedAt')
+      .lean();
+    return res.json({ request: request || null });
+  } catch (err) {
+    console.error('Could not load the exit-exam request:', err.message);
+    return res.status(500).json({ message: 'Could not load your exit-exam request' });
   }
 };
 

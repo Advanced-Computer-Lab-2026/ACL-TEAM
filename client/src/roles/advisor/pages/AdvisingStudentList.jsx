@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { Alert, Badge, Button, Card, Field, PageHeader, Table, ExpandableSearch, FilterPanel } from '../../../ui';
+import { Alert, Button, Card, Field, PageHeader, Table, ExpandableSearch, FilterPanel, formatDateTime, WorkflowBadge } from '../../../ui';
 import api from '../../../api';
 
 const emptyFilters = {
@@ -21,15 +21,15 @@ const emptyFilterOptions = {
 
 const DETAILS_PATH = '/advisor/students';
 
-function displayValue(value, fallback = 'Not provided') {
+function displayValue(value, fallback = '—') {
   return value || fallback;
 }
 
 function formatDate(value) {
-  if (!value) return 'Not available';
+  if (!value) return '—';
   const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return 'Not available';
-  return new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(date);
+  if (Number.isNaN(date.getTime())) return '—';
+  return formatDateTime(date);
 }
 
 // The student's name opens their advising details page. The whole row is clickable too (see onRowClick below).
@@ -61,13 +61,13 @@ const columns = [
   { key: 'major', header: 'Major', render: (student) => displayValue(student.major) },
   { key: 'advisingReason', header: 'Advising reason', render: (student) => displayValue(student.advisingReason) },
   { key: 'scheduleStatus', header: 'Schedule status', render: (student) => displayValue(student.scheduleStatus) },
-  { key: 'pendingRequestType', header: 'Pending request type', render: (student) => displayValue(student.pendingRequestType, 'None') },
+  { key: 'pendingRequestType', header: 'Pending request type', render: (student) => displayValue(student.pendingRequestType) },
   {
     key: 'workflowStatus',
     header: 'Workflow status',
-    render: (student) => <Badge>{displayValue(student.workflowStatus)}</Badge>,
+    render: (student) => <WorkflowBadge status={student.workflowStatus} />,
   },
-  { key: 'blockingStep', header: 'Blocking step', render: (student) => displayValue(student.blockingStep, 'None') },
+  { key: 'blockingStep', header: 'Blocking step', render: (student) => displayValue(student.blockingStep) },
   { key: 'updatedAt', header: 'Last updated', render: (student) => <span className="nowrap">{formatDate(student.updatedAt)}</span> },
 ];
 
@@ -134,7 +134,7 @@ export default function AdvisingStudentList() {
 
   return (
     <>
-      <PageHeader title="All students" subtitle="Search and review every student account in the database." />
+      <PageHeader title="Advising students" subtitle="Every advising student, including those assigned to other Advisors." />
       <ExpandableSearch
         label="Search by student details"
         name="searchStudents"

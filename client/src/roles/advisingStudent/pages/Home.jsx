@@ -36,7 +36,7 @@ export default function Home() {
 
   return (
     <RoleHome subtitle="Advising Student" shortcuts={shortcuts}>
-      <DetailCard title="My status" loading={profile.loading} error={profile.error}>
+      <DetailCard title="My status" loading={profile.loading} error={profile.error} onRetry={profile.reload}>
         {p && (
           <dl className="details-list">
             <dt>Student ID</dt><dd>{show(p.studentId)}</dd>
@@ -51,7 +51,7 @@ export default function Home() {
       </DetailCard>
 
       <DetailCard
-        title="My advisor" loading={advisor.loading} error={advisor.error}
+        title="My advisor" loading={advisor.loading} error={advisor.error} onRetry={advisor.reload}
         isEmpty={!advisor.data?.advisor} emptyText="No advisor has been assigned to you yet."
       >
         {advisor.data?.advisor && (
@@ -64,7 +64,7 @@ export default function Home() {
 
       <DetailCard
         title={courses.data?.term ? `${courses.data.term.name} ${courses.data.term.academicYear}` : 'This term'}
-        loading={courses.loading} error={courses.error}
+        loading={courses.loading} error={courses.error} onRetry={courses.reload}
         isEmpty={!courses.data?.term} emptyText="There is no current academic term."
       >
         {courses.data && (
@@ -76,7 +76,7 @@ export default function Home() {
       </DetailCard>
 
       <DetailCard
-        title="Scheduling preferences" loading={prefs.loading} error={prefs.error}
+        title="Scheduling preferences" loading={prefs.loading} error={prefs.error} onRetry={prefs.reload}
         footer={<Link to={`${base}/preferences`}>{prefs.data?.preferences ? 'Review or update preferences' : 'Submit preferences'}</Link>}
       >
         {prefs.data && (
@@ -97,7 +97,7 @@ export default function Home() {
       </DetailCard>
 
       <DetailCard
-        title="Wallet" loading={wallet.loading} error={wallet.error}
+        title="Wallet" loading={wallet.loading} error={wallet.error} onRetry={wallet.reload}
         footer={<Link to={`${base}/wallet`}>View all transactions</Link>}
       >
         {wallet.data && (

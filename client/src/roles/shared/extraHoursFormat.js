@@ -12,10 +12,7 @@ export const SETTLEMENT_TONE = {
 };
 
 export const egp = (n) => `${Number(n || 0).toLocaleString('en-US')} EGP`;
-export const day = (d) => (d ? new Date(d).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '—');
-export const dateTime = (d) => (d
-  ? new Date(d).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
-  : '—');
+export { formatDate as day, formatDateTime as dateTime } from '../../ui';
 export const hoursText = (n) => `${n} hour${n === 1 ? '' : 's'}`;
 export const CATEGORY_LABEL = { core: 'Core', elective: 'Elective', huma: 'Humanities' };
 

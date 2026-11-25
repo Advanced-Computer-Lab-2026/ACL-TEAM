@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { PageHeader, Card, Table, Badge, Alert, Button, Field, StatGrid, ReopenScheduleDialog } from '../../../ui';
+import { PageHeader, Card, Table, Badge, Alert, Button, Field, StatGrid, ReopenScheduleDialog, formatDateTime } from '../../../ui';
 import api, { getErrorMessage } from '../../../api';
 import { useToast } from '../../../feedback/ToastContext';
 import { useAuth } from '../../../context/AuthContext';
@@ -309,7 +309,7 @@ export default function DraftSchedule() {
             {(mandatoryChanged || noteEdited.current || slotsDirty) && <p>Save your course, note and slot changes before sending the schedule for review.</p>}
           </Card>}
           {draft && ['Ready for Student Review', 'Processed'].includes(draft.status) && <Card title="Process schedule">
-            {draft.status === 'Ready for Student Review' && <Alert>{draft.studentReviewedAt ? `Student review confirmed on ${new Date(draft.studentReviewedAt).toLocaleString()}.` : 'Waiting for the student to review My schedule and confirm their review.'}</Alert>}
+            {draft.status === 'Ready for Student Review' && <Alert>{draft.studentReviewedAt ? `Student review confirmed on ${formatDateTime(draft.studentReviewedAt)}.` : 'Waiting for the student to review My schedule and confirm their review.'}</Alert>}
             {draft.status === 'Processed' ? <Alert kind="success">This schedule is finalized. The student can view and download it.</Alert> : <>
               <p>Processing finalizes the assigned timetable. Resolve all validation issues, pending slot-change requests and required approvals or payment choices first.</p>
               <ul>{(data.processing?.issues || []).map((issue, index) => <li key={`${issue.code}-${index}`}>{issue.message}</li>)}</ul>
@@ -409,7 +409,7 @@ export default function DraftSchedule() {
                 <Button onClick={saveDraft} disabled={!editable || saving}>{saving ? 'Saving…' : 'Save draft'}</Button>
                 <span className="text-muted text-small">
                   {draft.savedAt
-                    ? `Last saved ${new Date(draft.savedAt).toLocaleString()}${draft.savedBy ? ` by ${draft.savedBy}` : ''}`
+                    ? `Last saved ${formatDateTime(draft.savedAt)}${draft.savedBy ? ` by ${draft.savedBy}` : ''}`
                     : 'Not saved as a draft yet'}
                 </span>
               </div>

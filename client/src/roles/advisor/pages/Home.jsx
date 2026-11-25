@@ -9,7 +9,7 @@ import { countBy, formatDate, newestFirst } from '../../shared/homeFormat';
 const base = '/advisor';
 const shortcuts = [
   { to: `${base}/students?advisor=mine`, label: 'My assigned students', description: 'Students you advise, with their workflow status', icon: 'students' },
-  { to: `${base}/students`, label: 'All students', description: 'Search and filter every student in the database', icon: 'students' },
+  { to: `${base}/students`, label: 'All students', description: 'Search and filter every advising student', icon: 'students' },
   { to: `${base}/notifications`, label: 'Notifications', icon: 'notifications' },
   { to: `${base}/profile`, label: 'Profile', icon: 'profile' },
 ];
@@ -22,7 +22,8 @@ const loadStudents = () => Promise.all([
   all: all.data.students,
 }));
 
-const needsAttention = (s) => Boolean(s.pendingRequestType || s.blockingStep);
+// The blocking step is derived from the student's records, like every other page shows it.
+const needsAttention = (s) => Boolean(s.blockingStep);
 
 function StudentList({ students, detail }) {
   return (
@@ -39,26 +40,26 @@ function StudentList({ students, detail }) {
 
 // Advisor home (Req 50-53, 119)
 export default function Home() {
-  const { data, loading, error } = useApiData(loadStudents, 'Could not load student accounts');
+  const { data, loading, error, reload } = useApiData(loadStudents, 'Could not load student accounts');
   const mine = data?.mine || [];
   const all = data?.all || [];
   const attention = all.filter(needsAttention);
 
   return (
     <RoleHome subtitle="Advisor" shortcuts={shortcuts}>
-      <DetailCard title="Advising students" loading={loading} error={error}>
+      <DetailCard title="Advising students" loading={loading} error={error} onRetry={reload}>
         {data && (
           <StatGrid items={[
             { label: 'My assigned students', value: mine.length },
-            { label: 'All students', value: all.length },
+            { label: 'All advising students', value: all.length },
             { label: 'Need attention', value: attention.length },
           ]} />
         )}
       </DetailCard>
 
       <DetailCard
-        title="All students by workflow status" loading={loading} error={error}
-        isEmpty={!all.length} emptyText="No student accounts are in the database."
+        title="Advising students by workflow status" loading={loading} error={error} onRetry={reload}
+        isEmpty={!all.length} emptyText="There are no advising students yet."
       >
         <ul className="detail-list-items">
           {countBy(all, 'workflowStatus').map(([status, count]) => (
@@ -68,16 +69,16 @@ export default function Home() {
       </DetailCard>
 
       <DetailCard
-        title="Pending requests and blocked steps" loading={loading} error={error}
+        title="Pending requests and blocked steps" loading={loading} error={error} onRetry={reload}
         isEmpty={!attention.length} emptyText="No students have a pending request or blocked step."
         footer={attention.length > 5 && <Link to={`${base}/students`}>See all students</Link>}
       >
-        <StudentList students={newestFirst(attention)} detail={(s) => s.pendingRequestType || s.blockingStep} />
+        <StudentList students={newestFirst(attention)} detail={(s) => s.blockingStep} />
       </DetailCard>
 
       <DetailCard
-        title="Recently updated" loading={loading} error={error}
-        isEmpty={!all.length} emptyText="No student accounts are in the database."
+        title="Recently updated" loading={loading} error={error} onRetry={reload}
+        isEmpty={!all.length} emptyText="There are no advising students yet."
       >
         <StudentList students={newestFirst(all)} detail={(s) => formatDate(s.updatedAt)} />
       </DetailCard>

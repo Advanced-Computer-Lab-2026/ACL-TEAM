@@ -1,9 +1,40 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { Alert, Badge, PageHeader } from '../../../ui';
+import { Alert, Badge, Button, Card, PageHeader, formatDate, formatDateTime } from '../../../ui';
 import api from '../../../api';
+import useApiData from '../../../hooks/useApiData';
 import { useAuth } from '../../../context/AuthContext';
 import { ROLE_PATHS } from '../../roleConfig';
+
+const EXIT_EXAM_TONES = { Pending: 'warning', Approved: 'success', Rejected: 'danger' };
+const loadExitExam = () => api.get('/graduation-plans/me/exit-exam').then(({ data }) => data.request);
+
+// Req 115: the status and Coordinator response for an exit-exam request the Advisor submitted.
+function MyExitExamRequest() {
+  const { data: request, loading, error, reload } = useApiData(loadExitExam, 'Could not load your exit-exam request.');
+  if (loading) return null;
+  return (
+    <Card title="Exit-exam request">
+      {error && (
+        <>
+          <Alert kind="error">{error}</Alert>
+          <div className="mt-3"><Button variant="secondary" onClick={reload}>Try again</Button></div>
+        </>
+      )}
+      {!error && !request && <p className="text-muted m-0">Your Advisor has not submitted an exit-exam request for you.</p>}
+      {!error && request && (
+        <dl className="details-list">
+          <dt>Course</dt><dd>{request.courseCode}</dd>
+          <dt>Status</dt><dd><Badge tone={EXIT_EXAM_TONES[request.status]}>{request.status}</Badge></dd>
+          <dt>Submitted</dt><dd>{formatDate(request.createdAt)}</dd>
+          <dt>Advisor's reason</dt><dd>{request.reason}</dd>
+          <dt>Coordinator response</dt><dd>{request.status === 'Pending' ? 'Waiting for the Coordinator to decide.' : request.responseNote || 'No response note was given.'}</dd>
+          {request.reviewedAt && <><dt>Decided</dt><dd>{formatDate(request.reviewedAt)}</dd></>}
+        </dl>
+      )}
+    </Card>
+  );
+}
 
 function termTitle(term) {
   return `${term.name} ${term.academicYear}`;
@@ -84,7 +115,7 @@ export default function GraduationPlanView() {
           <div className="toolbar align-center">
             <Badge>{plan.remainingCourseCount} required courses</Badge>
             <Badge>{plan.totalCreditHours} planned credit hours</Badge>
-            <span className="text-muted">Generated {new Date(plan.generatedAt).toLocaleString()}</span>
+            <span className="text-muted">Generated {formatDateTime(plan.generatedAt)}</span>
           </div>
           {plan.exitExamSubstitution?.decision === 'Approved' && (
             <Alert kind="success">
@@ -124,6 +155,7 @@ export default function GraduationPlanView() {
           )}
         </>
       )}
+      {user.role === 'Advising Student' && <MyExitExamRequest />}
     </>
   );
 }

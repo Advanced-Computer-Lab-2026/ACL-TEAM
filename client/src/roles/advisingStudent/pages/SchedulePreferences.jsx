@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { PageHeader, Card, Field, Button, Table, Alert } from '../../../ui';
+import { PageHeader, Card, Field, Button, Table, Alert, formatDeadline, formatDateTime } from '../../../ui';
 import api, { getErrorMessage } from '../../../api';
 import { useToast } from '../../../feedback/ToastContext';
 import {
@@ -127,10 +127,10 @@ export default function SchedulePreferences() {
 
       {!loading && (locked ? (
         <Alert kind="warning">
-          The advising deadline ({new Date(deadline.date).toLocaleDateString()}) has passed. Your preferences can no longer be changed.
+          The advising deadline ({formatDeadline(deadline.date)}) has passed. Your preferences can no longer be changed.
         </Alert>
       ) : deadline.date && (
-        <Alert kind="info">You can change your preferences until {new Date(deadline.date).toLocaleDateString()}.</Alert>
+        <Alert kind="info">You can change your preferences until {formatDeadline(deadline.date)}.</Alert>
       ))}
 
       <Alert kind="info">
@@ -189,7 +189,7 @@ export default function SchedulePreferences() {
           <Button onClick={save} disabled={locked || saving || !dirty}>
             {saving ? 'Saving…' : 'Save preferences'}
           </Button>
-          {savedAt && <span className="text-muted">Last saved {new Date(savedAt).toLocaleString()}</span>}
+          {savedAt && <span className="text-muted">Last saved {formatDateTime(savedAt)}</span>}
         </div>
       </Card>
 

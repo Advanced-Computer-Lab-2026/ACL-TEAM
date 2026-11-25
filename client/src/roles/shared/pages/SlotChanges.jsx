@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import api, { getErrorMessage } from '../../../api';
 import { useAuth } from '../../../context/AuthContext';
-import { Alert, Badge, Button, Card, ConfirmDialog, EmptyState, Field, PageHeader, Table, ExpandableSearch, FilterPanel } from '../../../ui';
+import { Alert, Badge, Button, Card, ConfirmDialog, EmptyState, Field, PageHeader, Table, ExpandableSearch, FilterPanel, formatDeadline, formatDateTime } from '../../../ui';
 import { useToast } from '../../../feedback/ToastContext';
 
 const STATUS_TONE = { Pending: 'warning', Approved: 'success', Rejected: 'danger' };
@@ -68,7 +68,7 @@ export default function SlotChanges() {
         event.preventDefault(); const selected = options.find((o) => o.value === selection);
         if (selected) act(async () => { const result = await api.post('/schedules/slot-change-requests', { courseCode: selected.course.code, currentSlotId: selected.slot.id, preferenceNote }); setSelection(''); setPreferenceNote(''); return result; });
       }}>
-        <p>Schedule: {context.status}. Deadline: {new Date(context.deadline).toLocaleString()}.</p>
+        <p>Schedule: {context.status}. Deadline: {formatDeadline(context.deadline)}.</p>
         <Field name="current-slot" label="Assigned course and session" as="select" required value={selection} onChange={(e) => setSelection(e.target.value)}>
           <option value="">Choose one assigned session</option>{options.map((o) => <option key={o.value} value={o.value}>{o.course.code} — {slotLabel(o.slot)}</option>)}
         </Field>
@@ -89,7 +89,7 @@ export default function SlotChanges() {
           <Field name="request-from" label="Submitted from" type="date" value={filters.from} onChange={(e) => setFilters({ ...filters, from: e.target.value })} />
           <Field name="request-to" label="Submitted through" type="date" value={filters.to} onChange={(e) => setFilters({ ...filters, to: e.target.value })} />
         </div><Button type="submit" disabled={busy}>Apply filters</Button>{' '}
-        <Button variant="secondary" disabled={busy} onClick={async () => { setFilters(blankFilters); setDetail(null); setBusy(true); setError(''); try { await load(blankFilters); } catch (err) { setError(getErrorMessage(err, 'Could not refresh requests')); } finally { setBusy(false); } }}>Reset filters</Button>
+        <Button variant="secondary" disabled={busy} onClick={async () => { setFilters(blankFilters); setDetail(null); setBusy(true); setError(''); try { await load(blankFilters); } catch (err) { setError(getErrorMessage(err, 'Could not refresh requests')); } finally { setBusy(false); } }}>Clear filters</Button>
       </form>
       </FilterPanel>
     </>}
@@ -116,7 +116,7 @@ export default function SlotChanges() {
         ...(!student ? [{ key: 'student', header: 'Student', render: (r) => `${r.student?.fullName} (${r.student?.studentId})` }, { key: 'advisor', header: 'Advisor', render: (r) => r.advisor?.fullName || 'Unassigned' }] : []),
         { key: 'courseCode', header: 'Course' }, { key: 'slotType', header: 'Component' },
         { key: 'status', header: 'Status', render: (r) => <Badge tone={STATUS_TONE[r.status]}>{r.status}</Badge> },
-        { key: 'submittedAt', header: 'Submitted', render: (r) => new Date(r.submittedAt).toLocaleString() },
+        { key: 'submittedAt', header: 'Submitted', render: (r) => formatDateTime(r.submittedAt) },
         { key: 'responseNote', header: 'Response', render: (r) => r.responseNote || '—' },
         { key: 'actions', header: 'Actions', render: (r) => <><Button variant="secondary" disabled={busy} onClick={() => open(r)}>Details</Button>{student && r.status === 'Pending' && <> <Button variant="danger" disabled={busy} onClick={() => setConfirm({ title: 'Withdraw this slot-change request?', message: `Your request for ${r.courseCode} (${r.slotType}) will be withdrawn. Your assigned session stays as it is.`, confirmLabel: 'Withdraw request', run: () => api.patch(`/schedules/slot-change-requests/${r._id}/withdraw`) })}>Withdraw</Button></>}</> },
       ]} />}

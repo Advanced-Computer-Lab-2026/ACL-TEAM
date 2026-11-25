@@ -1,7 +1,9 @@
-import { Link } from 'react-router-dom';
-import { PageHeader, Card, Alert, Table, Badge } from '../../../ui';
-import api from '../../../api';
+import { useEffect, useRef, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { PageHeader, Card, Alert, Table, Badge, Button } from '../../../ui';
+import api, { getErrorMessage } from '../../../api';
 import useApiData from '../../../hooks/useApiData';
+import { formatPaymentDateTime } from '../../shared/components/ExtraHoursRequestCards';
 import {
   DECISION_TONE, SETTLEMENT_TONE, RECORD_TONE, egp, day, hoursText, settlementText, recordStatusText,
 } from '../../shared/extraHoursFormat';
@@ -39,8 +41,8 @@ const requestColumns = [
 
 // Req 97 - one row per payment attempt or deferred charge, plus an "Awaiting Payment Choice"
 // row for every approved request the student has not settled yet.
-const historyColumns = [
-  { key: 'date', header: 'Date', render: (row) => <span className="text-nowrap">{day(row.relevantDate)}</span> },
+const historyColumns = (retryPayment, retrying) => [
+  { key: 'date', header: 'Date', render: (row) => <span className="text-nowrap">{formatPaymentDateTime(row.relevantDate)}</span> },
   {
     key: 'request', header: 'Request and courses',
     render: (row) => (
@@ -73,13 +75,23 @@ const historyColumns = [
       if (row.pendingChoice) return <Link className="btn btn-secondary" to={to}>Choose how to pay</Link>;
       if (row.status === 'Paid') return <Link className="btn btn-secondary" to={to}>View receipt</Link>;
       if (row.status === 'Outstanding') return <Link className="btn btn-secondary" to={to}>View confirmation</Link>;
-      if (['Failed', 'Cancelled'].includes(row.status) && row.method === 'Gateway') return <Link className="btn btn-secondary" to={to}>Retry payment</Link>;
+      if (['Failed', 'Cancelled'].includes(row.status) && row.method === 'Gateway') return <Link className="btn btn-secondary" to={to} aria-disabled={retrying || undefined} onClick={(event) => retryPayment(event, row, to)}>Retry payment</Link>;
       return '—';
     },
   },
 ];
 
 export default function ExtraHours() {
+  const navigate = useNavigate();
+  const [retryError, setRetryError] = useState('');
+  const [retrying, setRetrying] = useState(false);
+  const retryInProgress = useRef(false);
+  useEffect(() => {
+    if (!retryError) return;
+    const dismissOnEscape = (event) => { if (event.key === 'Escape') setRetryError(''); };
+    window.addEventListener('keydown', dismissOnEscape);
+    return () => window.removeEventListener('keydown', dismissOnEscape);
+  }, [retryError]);
   const requests = useApiData(
     () => api.get('/extra-hours-requests').then((res) => res.data.requests),
     'Could not load your extra-hours requests'
@@ -88,6 +100,39 @@ export default function ExtraHours() {
     () => api.get('/financial-records/mine').then((res) => res.data.records),
     'Could not load your payment history'
   );
+
+  const retryPayment = async (event, row, to) => {
+    event.preventDefault();
+    if (retryInProgress.current) return;
+    setRetryError('');
+    const alreadyPaid = (requests.data || []).some((request) => String(request._id) === String(row.request) && request.settlement.status === 'Paid')
+      || (records.data || []).some((record) => String(record.request) === String(row.request) && record.status === 'Paid');
+    if (alreadyPaid) {
+      setRetryError('This request is already paid. No further payment is needed.');
+      return;
+    }
+    retryInProgress.current = true;
+    setRetrying(true);
+    try {
+      // Recheck in case another tab completed payment since this list was loaded.
+      const { data } = await api.get('/extra-hours-requests');
+      const request = data.requests.find((item) => String(item._id) === String(row.request));
+      if (!request) {
+        setRetryError('This request is no longer available. Refresh the page to update your payment history.');
+      } else if (request.settlement.status === 'Paid') {
+        setRetryError('This request is already paid. No further payment is needed.');
+      } else if (request.decision.status !== 'Approved' || request.hoursActive || !['Awaiting Payment Choice', 'Failed', 'Cancelled'].includes(request.settlement.status)) {
+        setRetryError('This request cannot be paid again. Refresh the page to see its current status.');
+      } else {
+        navigate(to);
+      }
+    } catch (err) {
+      setRetryError(getErrorMessage(err, 'Could not check the payment status. Please try again.'));
+    } finally {
+      retryInProgress.current = false;
+      setRetrying(false);
+    }
+  };
 
   // Records, plus the approved requests that still wait for the student's payment choice
   const awaiting = (requests.data || [])
@@ -104,6 +149,9 @@ export default function ExtraHours() {
 
   return (
     <>
+      {retryError && <div className="payment-retry-notice">
+        <Alert kind="error"><span>{retryError}</span><Button variant="secondary" onClick={() => setRetryError('')}>Dismiss</Button></Alert>
+      </div>}
       <PageHeader title="Extra hours" subtitle="Extra-hours requests your Advisor made for you, with the Coordinator's decision and where the payment stands." />
 
       <Card title="Extra-hours requests">
@@ -120,7 +168,7 @@ export default function ExtraHours() {
         {records.loading && <Alert>Loading your payment history…</Alert>}
         {records.error && <Alert kind="error">{records.error}</Alert>}
         {!records.loading && !records.error && (
-          <Table columns={historyColumns} rows={historyRows}
+          <Table columns={historyColumns(retryPayment, retrying)} rows={historyRows}
                  empty="You have no extra-hours payments or deferred charges yet." />
         )}
       </Card>

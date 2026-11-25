@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { PageHeader, Field, Button, Table, Alert, Badge, StudentTypeBadge, WorkflowBadge, ExpandableSearch, FilterPanel } from '../../../ui';
+import { PageHeader, Field, Button, Table, Alert, Badge, StudentTypeBadge, WorkflowBadge, ExpandableSearch, FilterPanel, formatDateTime } from '../../../ui';
 import api from '../../../api';
 import { useAuth } from '../../../context/AuthContext';
 import { ROLE_PATHS } from '../../roleConfig';
@@ -90,7 +90,7 @@ export default function StudentDirectory() {
     { key: 'blockingStep', header: 'Blocking step', render: (s) => show(s.blockingStep) },
     {
       key: 'updatedAt', header: 'Last update',
-      render: (s) => <span className="nowrap text-small">{s.updatedAt ? new Date(s.updatedAt).toLocaleString() : '—'}</span>,
+      render: (s) => <span className="nowrap text-small">{formatDateTime(s.updatedAt)}</span>,
     },
   ];
 

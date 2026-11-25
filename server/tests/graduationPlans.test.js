@@ -915,3 +915,69 @@ describe('advisor graduation-plan permissions', () => {
     expect(GraduationPlan.findOneAndUpdate).not.toHaveBeenCalled();
   });
 });
+
+describe('student exit-exam request status (req 115)', () => {
+  const asAdvisingStudent = () => {
+    role = 'Advising Student';
+    User.findById.mockImplementation((id) => query({ _id: id, role: 'Advising Student', isActive: true, tokenVersion: 0 }));
+  };
+
+  test('the advising student sees the status and the Coordinator response of their own newest request', async () => {
+    asAdvisingStudent();
+    ExitExamRequest.findOne.mockImplementation(() => query({ courseCode: 'CSEN 201', status: 'Rejected', responseNote: 'Retake the course.' }));
+    const res = await request(app).get('/api/graduation-plans/me/exit-exam').set('Authorization', authHeader());
+    expect(res.status).toBe(200);
+    expect(res.body.request).toMatchObject({ courseCode: 'CSEN 201', status: 'Rejected', responseNote: 'Retake the course.' });
+    expect(ExitExamRequest.findOne).toHaveBeenCalledWith({ student: STUDENT_ID });
+  });
+
+  test('returns null when no request exists and refuses other roles', async () => {
+    asAdvisingStudent();
+    const res = await request(app).get('/api/graduation-plans/me/exit-exam').set('Authorization', authHeader());
+    expect(res.status).toBe(200);
+    expect(res.body.request).toBeNull();
+    role = 'Advisor';
+    User.findById.mockImplementation((id) => query({ _id: id, role: 'Advisor', isActive: true, tokenVersion: 0 }));
+    expect((await request(app).get('/api/graduation-plans/me/exit-exam').set('Authorization', authHeader())).status).toBe(403);
+  });
+});
+
+describe('coordinator graduation-plan list (reqs 110-112)', () => {
+  const plans = [
+    { _id: 'p1', status: 'Submitted', submittedAt: '2026-11-10T10:00:00Z', student: { studentId: '61-1001', fullName: 'Amr' }, advisor: { fullName: 'Dr. Salma Adel', email: 'salma@guc.edu.eg' } },
+    { _id: 'p2', status: 'Accepted', submittedAt: '2026-11-01T10:00:00Z', student: { studentId: '61-2002', fullName: 'Hoda' }, advisor: { fullName: 'Dr. Omar Hassan', email: 'omar@guc.edu.eg' } },
+  ];
+  beforeEach(() => {
+    role = 'Coordinator';
+    GraduationPlan.find.mockImplementation(() => query(plans));
+  });
+  const list = (params = '') => request(app).get(`/api/graduation-plans${params}`).set('Authorization', authHeader());
+
+  test('lists submitted and accepted plans only, never private drafts', async () => {
+    const res = await list();
+    expect(res.status).toBe(200);
+    expect(res.body.plans).toHaveLength(2);
+    expect(GraduationPlan.find).toHaveBeenCalledWith({ status: { $in: ['Submitted', 'Accepted'] } });
+  });
+
+  test('filters by status, Advisor and Cairo submission dates', async () => {
+    await list(`?status=Submitted&advisor=${ADVISOR_ID}&from=2026-11-01&to=2026-11-10`);
+    const filter = GraduationPlan.find.mock.calls[0][0];
+    expect(filter).toMatchObject({ status: 'Submitted', advisor: ADVISOR_ID });
+    expect(filter.submittedAt.$gte.toISOString()).toBe('2026-10-31T22:00:00.000Z');
+    expect(filter.submittedAt.$lte.toISOString()).toBe('2026-11-10T21:59:59.999Z');
+    expect((await list('?status=Draft')).status).toBe(400);
+    expect((await list('?from=2026-11-10&to=2026-11-01')).status).toBe(400);
+  });
+
+  test('searches by student ID, Advisor name or Advisor email', async () => {
+    expect((await list('?search=61-2002')).body.plans.map((p) => p._id)).toEqual(['p2']);
+    expect((await list('?search=salma')).body.plans.map((p) => p._id)).toEqual(['p1']);
+    expect((await list('?search=omar@guc')).body.plans.map((p) => p._id)).toEqual(['p2']);
+  });
+
+  test('only the Coordinator may list plans', async () => {
+    role = 'Advisor';
+    expect((await list()).status).toBe(403);
+  });
+});

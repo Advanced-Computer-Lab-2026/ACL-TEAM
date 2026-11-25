@@ -1,18 +1,22 @@
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
-import { PageHeader, Card, Alert, Field, Button, Table, ExpandableSearch, FilterPanel } from '../../../ui';
+import { Link, useNavigate } from 'react-router-dom';
+import { PageHeader, Card, Alert, Field, Button, Table, Badge, ExpandableSearch, FilterPanel, formatDate } from '../../../ui';
 import api from '../../../api';
 
+const STATUS_TONE = { Pending: 'warning', Approved: 'success', Rejected: 'danger' };
+const requestPath = (request) => `/coordinator/mandatory-course-removal-requests/${request._id}`;
+
+// The student's name opens the request; the whole row is clickable too.
 const columns = [
-  { key: 'student', header: 'Student', render: (request) => request.student ? <><strong>{request.student.fullName}</strong><br />{request.student.studentId}</> : '—' },
+  { key: 'student', header: 'Student', render: (request) => <><Link to={requestPath(request)} onClick={(event) => event.stopPropagation()}>{request.student?.fullName || 'Open request'}</Link>{request.student && <><br /><span className="text-muted text-small text-nowrap">{request.student.studentId}</span></>}</> },
   { key: 'advisor', header: 'Advisor', render: (request) => request.advisor ? <>{request.advisor.fullName}</> : '—' },
   { key: 'courseCode', header: 'Course', render: (request) => request.course ? `${request.course.code} · ${request.course.name}` : request.courseCode },
-  { key: 'status', header: 'Status', render: (request) => request.status },
-  { key: 'submittedAt', header: 'Submitted', render: (request) => request.submittedAt ? new Date(request.submittedAt).toLocaleDateString() : '—' },
-  { key: 'actions', header: 'Action', render: (request) => <Link className="btn btn-secondary" to={`/coordinator/mandatory-course-removal-requests/${request._id}`}>Open</Link> },
+  { key: 'status', header: 'Status', render: (request) => <Badge tone={STATUS_TONE[request.status]}>{request.status}</Badge> },
+  { key: 'submittedAt', header: 'Submitted', render: (request) => formatDate(request.submittedAt) },
 ];
 
 export default function MandatoryCourseRemovalRequests() {
+  const navigate = useNavigate();
   const [requests, setRequests] = useState([]);
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('');
@@ -82,14 +86,14 @@ export default function MandatoryCourseRemovalRequests() {
             <Field label="Submitted to" name="dateTo" as="input" type="date" value={dateTo} onChange={(event) => setDateTo(event.target.value)} />
           </div>
           <div className="toolbar">
-            <Button type="submit">Apply</Button>
-            <Button variant="secondary" type="button" onClick={clearFilters}>Clear</Button>
+            <Button type="submit">Apply filters</Button>
+            <Button variant="secondary" type="button" onClick={clearFilters}>Clear filters</Button>
           </div>
         </form>
       </FilterPanel>
       <Card title={`Requests (${requests.length})`}>
         {error && <Alert kind="error">{error}</Alert>}
-        {loading ? <Alert>Loading requests…</Alert> : error && !requests.length ? null : <Table columns={columns} rows={requests} empty="No mandatory-course removal requests match the current filters." />}
+        {loading ? <Alert>Loading requests…</Alert> : error && !requests.length ? null : <Table columns={columns} rows={requests} onRowClick={(request) => navigate(requestPath(request))} empty="No mandatory-course removal requests match the current filters." />}
       </Card>
     </>
   );

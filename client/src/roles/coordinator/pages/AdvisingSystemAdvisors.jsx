@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Card, Button, Field, Table, Alert, Badge } from '../../../ui';
+import { Card, Button, Field, Table, Alert, Badge, formatDate } from '../../../ui';
 import api, { getErrorMessage } from '../../../api';
 import { useToast } from '../../../feedback/ToastContext';
 import AssignAdvisorPanel from '../components/AssignAdvisorPanel';
@@ -11,7 +11,6 @@ const ADVISOR_EMAIL = /^[^\s@]+@guc\.edu\.eg$/;
 const ADVISOR_DOMAIN = 'guc.edu.eg';
 
 
-const formatDate = (value) => (value ? new Date(value).toLocaleDateString() : '—');
 
 // Req 13: the change is saved either way; a warning means the advisor's email was not sent.
 const toastResult = (toast, data) => (data.emailSent === false ? toast.warning(data.message) : toast.success(data.message));

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { PageHeader, Card, Alert, Badge, Button, Field, Table, ReopenScheduleDialog } from '../../../ui';
+import { PageHeader, Card, Alert, Badge, Button, Field, Table, ReopenScheduleDialog, formatDateTime } from '../../../ui';
 import api from '../../../api';
 import { useAuth } from '../../../context/AuthContext';
 import { useToast } from '../../../feedback/ToastContext';
@@ -13,7 +13,7 @@ const LIST_PATH = '/advisor/students';
 const API_PATH = '/advisor-students';
 
 const show = (value) => (value === undefined || value === null || value === '' ? '—' : value);
-const formatDate = (value) => (value ? new Date(value).toLocaleString() : '—');
+const formatDate = formatDateTime;
 
 
 const standingTone = (standing) => (standing === 'Probation' ? 'warning' : 'success');
@@ -219,34 +219,46 @@ export default function StudentDetails() {
         subtitle={`${show(student.studentId)} - ${show(student.email)}`}
         actions={(
           <div className="toolbar is-flush">
-            <Link className="btn btn-secondary" to={`${LIST_PATH}/${id}/schedule`}>View current schedule</Link>
-            <Link className="btn btn-primary" to={`${LIST_PATH}/${id}/preferences`}>View scheduling preferences</Link>
-            <Link className="btn btn-secondary" to={`${LIST_PATH}/${id}/history`}>Academic history</Link>
-            <Link className="btn btn-secondary" to={`${LIST_PATH}/${id}/transcript`}>Transcript</Link>
-            <Link className="btn btn-secondary" to={`${LIST_PATH}/${id}/mandatory-courses`}>Mandatory courses</Link>
-            {hasGraduationPlan && (
-              <Link className="btn btn-primary" to={`${LIST_PATH}/${id}/graduation-plan`}>View graduation plan</Link>
-            )}
-            {isAdvisingStudent && isMyStudent && (
-              <>
-                {student.scheduleStatus !== 'Processed' && <Button variant="secondary" onClick={openDraftSchedule} disabled={Boolean(busyAction)}>Open draft schedule</Button>}
-                <Link className="btn btn-primary" to={`${LIST_PATH}/${id}/draft-schedule`}>{student.scheduleStatus === 'Processed' ? 'View finalized schedule / reopen' : 'Build draft schedule'}</Link>
-                <Field as="select" label="Bachelor project term" name="projectSemester" value={projectSemester}
-                       onChange={(event) => setProjectSemester(event.target.value)}>
-                  <option value="Winter">Winter</option>
-                  <option value="Spring">Spring</option>
-                </Field>
-                <Button onClick={addBachelorProject}
-                        disabled={!student.bachelorProjectEligible || Boolean(busyAction)}
-                        title={student.bachelorProjectEligible ? undefined : 'The student is not eligible for the bachelor project'}>Add bachelor project</Button>
-                <Link className="btn btn-primary" to={`${LIST_PATH}/${id}/mandatory-course-removal`}>Request course removal</Link>
-                <Link className="btn btn-secondary" to={`${LIST_PATH}/${id}/extra-hours-request`}>Request extra hours</Link>
-              </>
-            )}
+            {/* One primary action, chosen by where the schedule is in its workflow. */}
+            {isAdvisingStudent && isMyStudent && (student.workflowStatus === 'Not Started'
+              ? <Button onClick={openDraftSchedule} disabled={Boolean(busyAction)}>Open draft schedule</Button>
+              : <Link className="btn btn-primary" to={`${LIST_PATH}/${id}/draft-schedule`}>{student.scheduleStatus === 'Processed' ? 'View finalized schedule / reopen' : 'Build draft schedule'}</Link>)}
             {back}
           </div>
         )}
       />
+      <nav className="toolbar" aria-label="Student records">
+        <Link className="btn btn-secondary" to={`${LIST_PATH}/${id}/schedule`}>View current schedule</Link>
+        <Link className="btn btn-secondary" to={`${LIST_PATH}/${id}/preferences`}>View scheduling preferences</Link>
+        <Link className="btn btn-secondary" to={`${LIST_PATH}/${id}/history`}>Academic history</Link>
+        <Link className="btn btn-secondary" to={`${LIST_PATH}/${id}/transcript`}>Transcript</Link>
+        <Link className="btn btn-secondary" to={`${LIST_PATH}/${id}/mandatory-courses`}>Mandatory courses</Link>
+        {hasGraduationPlan && (
+          <Link className="btn btn-secondary" to={`${LIST_PATH}/${id}/graduation-plan`}>View graduation plan</Link>
+        )}
+      </nav>
+
+      {isAdvisingStudent && isMyStudent && (
+        <Card title="Advisor actions">
+          <div className="toolbar is-flush">
+            <Field as="select" label="Bachelor project term" name="projectSemester" value={projectSemester}
+                   onChange={(event) => setProjectSemester(event.target.value)} disabled={!student.bachelorProjectEligible}>
+              <option value="Winter">Winter</option>
+              <option value="Spring">Spring</option>
+            </Field>
+            <Button variant="secondary" onClick={addBachelorProject}
+                    disabled={!student.bachelorProjectEligible || Boolean(busyAction)}
+                    aria-describedby={student.bachelorProjectEligible ? undefined : "bachelor-project-reason"}>Add bachelor project</Button>
+            <Link className="btn btn-secondary" to={`${LIST_PATH}/${id}/mandatory-course-removal`}>Request course removal</Link>
+            <Link className="btn btn-secondary" to={`${LIST_PATH}/${id}/extra-hours-request`}>Request extra hours</Link>
+          </div>
+          {!student.bachelorProjectEligible && (
+            <p id="bachelor-project-reason" className="text-muted text-small mt-3 mb-0">
+              The bachelor project can be added once the student meets its eligibility requirements.
+            </p>
+          )}
+        </Card>
+      )}
 
       {isAdvisingStudent && !isMyStudent && (
         <Alert>

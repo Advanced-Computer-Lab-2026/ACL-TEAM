@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { PageHeader, Card, Table, Alert, Badge, Button } from '../../../ui';
+import { PageHeader, Card, Table, Alert, Badge, Button, formatDate } from '../../../ui';
 import api from '../../../api';
 
 // Req 89 - Advising Student
@@ -57,7 +57,7 @@ export default function Wallet() {
     {
       key: 'createdAt',
       header: 'Date',
-      render: (r) => new Date(r.createdAt).toLocaleDateString(),
+      render: (r) => formatDate(r.createdAt),
     },
     {
       key: 'type',

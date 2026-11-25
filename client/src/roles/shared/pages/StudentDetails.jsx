@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { PageHeader, Card, DetailCard, Alert, Badge, Button, Field, StudentTypeBadge, WorkflowBadge } from '../../../ui';
+import { PageHeader, Card, DetailCard, Alert, Badge, Button, Field, StudentTypeBadge, WorkflowBadge, formatDateTime } from '../../../ui';
 import api, { getErrorMessage } from '../../../api';
 import { useToast } from '../../../feedback/ToastContext';
 import { useAuth } from '../../../context/AuthContext';
@@ -190,7 +190,7 @@ export default function StudentDetails() {
                 <Row label="Advising reason">{show(student.advisingReason)}</Row>
                 <Row label="Schedule status">{show(student.scheduleStatus)}</Row>
                 <Row label="Blocking step">{show(student.blockingStep)}</Row>
-                <Row label="Last updated">{student.updatedAt ? new Date(student.updatedAt).toLocaleString() : '—'}</Row>
+                <Row label="Last updated">{formatDateTime(student.updatedAt)}</Row>
               </dl>
             </DetailCard>
           </div>

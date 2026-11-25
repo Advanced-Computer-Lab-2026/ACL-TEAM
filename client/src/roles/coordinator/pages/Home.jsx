@@ -8,7 +8,11 @@ import { countBy, newestFirst } from '../../shared/homeFormat';
 
 const base = '/coordinator';
 const shortcuts = [
-  { to: `${base}/pending-work`, label: 'Pending work', description: 'Workflow statuses, blocking steps and requests awaiting action', icon: 'history' },
+  { to: `${base}/pending-work`, label: 'Pending work', description: 'Workflow statuses, blocking steps and requests awaiting action', icon: 'schedule' },
+  { to: `${base}/extra-hours-requests`, label: 'Extra-hours requests', description: 'Decide Advisor requests for extra credit hours', icon: 'transcript' },
+  { to: `${base}/slot-changes`, label: 'Slot-change requests', description: 'Review requests to move a student to another slot', icon: 'swap' },
+  { to: `${base}/mandatory-course-removal-requests`, label: 'Mandatory removals', description: 'Decide requests to drop a mandatory course', icon: 'courses' },
+  { to: `${base}/graduation-plans`, label: 'Graduation plans', description: 'Submitted and accepted plans, by status and Advisor', icon: 'offerings' },
   { to: `${base}/students`, label: 'Students', description: 'Search and filter every student and open their details', icon: 'students' },
   { to: `${base}/advisors`, label: 'Advisors and assignments', description: 'Add or remove advisors and assign students', icon: 'advisors' },
   { to: `${base}/templates?template=new`, label: 'Create schedule template', description: 'New standard schedule for a major, semester and group', icon: 'add' },
@@ -33,7 +37,7 @@ export default function Home() {
 
   return (
     <RoleHome subtitle="Coordinator" shortcuts={shortcuts}>
-      <DetailCard title="Students" loading={students.loading} error={students.error}>
+      <DetailCard title="Students" loading={students.loading} error={students.error} onRetry={students.reload}>
         <StatGrid items={[
           { label: 'All students', value: list.length },
           { label: 'Normal students', value: list.length - advising.length },
@@ -43,7 +47,7 @@ export default function Home() {
       </DetailCard>
 
       <DetailCard
-        title="Workflow status" loading={students.loading} error={students.error}
+        title="Workflow status" loading={students.loading} error={students.error} onRetry={students.reload}
         isEmpty={!list.length} emptyText="There are no students yet."
       >
         <ul className="detail-list-items">
@@ -54,7 +58,7 @@ export default function Home() {
       </DetailCard>
 
       <DetailCard
-        title="Blocked students" loading={students.loading} error={students.error}
+        title="Blocked students" loading={students.loading} error={students.error} onRetry={students.reload}
         isEmpty={!blocked.length} emptyText="No student is blocked on a workflow step."
         footer={blocked.length > 5 && <Link to={`${base}/students`}>Filter students by blocking step</Link>}
       >
@@ -69,7 +73,7 @@ export default function Home() {
       </DetailCard>
 
       <DetailCard
-        title="Advisor coverage" loading={students.loading || advisors.loading} error={students.error || advisors.error}
+        title="Advisor coverage" loading={students.loading || advisors.loading} error={students.error || advisors.error} onRetry={() => { students.reload(); advisors.reload(); }}
         footer={<Link to={`${base}/advisors`}>Manage advisors and assignments</Link>}
       >
         <StatGrid items={[
@@ -78,7 +82,7 @@ export default function Home() {
         ]} />
       </DetailCard>
 
-      <DetailCard title="Schedule templates" loading={templates.loading} error={templates.error}>
+      <DetailCard title="Schedule templates" loading={templates.loading} error={templates.error} onRetry={templates.reload}>
         <StatGrid items={[
           { label: 'Published', value: templateList.filter((t) => t.status === 'Published').length },
           { label: 'Drafts', value: templateList.filter((t) => t.status !== 'Published').length },

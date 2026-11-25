@@ -1,13 +1,13 @@
 import { useState } from 'react';
 import api, { getErrorMessage } from '../../../api';
 import { useToast } from '../../../feedback/ToastContext';
-import { Card, Field, Button, Alert, Table, Badge } from '../../../ui';
+import { Card, Field, Button, Alert, Table, Badge, formatDateTime } from '../../../ui';
 
 // Req 14 - Coordinator assigns or reassigns an advisor to an advising student.
 // Opened from a row of the "Advisors in the advising system" table on the Advisors page.
 // Props: advisor ({ fullName, email }), onClose (function)
 
-const when = (d) => (d ? new Date(d).toLocaleString() : '');
+const when = (d) => (d ? formatDateTime(d) : '');
 const messageOf = (err, fallback) => (err.response && err.response.data && err.response.data.message) || fallback;
 
 const historyColumns = [

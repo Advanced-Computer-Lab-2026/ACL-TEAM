@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { Badge, MenuIcon } from '../ui';
+import { MenuIcon, WorkflowBadge, formatDeadline } from '../ui';
 import { useNotifications } from './NotificationsContext';
 
 // A persistent, non-modal notification: no focus stealing or timed dismissal.
@@ -32,8 +32,7 @@ export default function AdvisingReminderPopup({ base }) {
           {' '}{daysRemaining === 1 ? 'Less than 24 hours left.' : `${daysRemaining} days left.`}
         </p>
         <p className="text-muted text-small">{term.name} · {term.academicYear}<br />Deadline: <time dateTime={deadline.toISOString()}>
-          {deadline.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })}
-          {' at '}{deadline.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'UTC' })} UTC
+          {formatDeadline(deadline)}
         </time></p>
         <ul className="advising-reminder-students" aria-label="Students with open assigned schedules">
           {schedules.map((student) => (
@@ -41,7 +40,7 @@ export default function AdvisingReminderPopup({ base }) {
               <div><Link to={`${base}/students/${student._id}`}>{student.fullName}</Link>
                 <span className="text-muted text-small">{student.studentId}{base === '/coordinator' && ` · ${student.advisor.fullName}`}</span>
               </div>
-              <Badge tone="warning">{student.status}</Badge>
+              <WorkflowBadge status={student.status} />
             </li>
           ))}
         </ul>

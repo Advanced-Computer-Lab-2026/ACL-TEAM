@@ -9,6 +9,7 @@ const recordWorkflowAction = require('../utils/recordWorkflowAction');
 const approveBachelorProject = require('../utils/approveBachelorProject');
 const { buildAdvisingStudentSummary, isBachelorProjectEligible } = require('../utils/advisingStudentSummary');
 const { bachelorCourseCounts } = require('../utils/validateAdvisingDraft');
+const { workflowFor } = require('../services/pendingWorkService');
 const {
   notifyAdvisingScheduleReview,
   notifyScheduleProcessingOrReopening,
@@ -45,7 +46,7 @@ exports.details = async (req, res) => {
       return res.status(404).json({ message: 'No student matches that ID or email' });
     }
 
-    const [registrations, courses, advisingScheduleDraft] = await Promise.all([
+    const [registrations, courses, advisingScheduleDraft, workOf] = await Promise.all([
       CourseRegistration.find({ student: s._id })
         .populate({ path: 'offering', populate: { path: 'course', select: 'code name' } })
         .populate('term', 'termStart')
@@ -54,8 +55,10 @@ exports.details = async (req, res) => {
         .select('code name type recommendedSemester recommendedSemesterByMajor')
         .lean(),
       AdvisingScheduleDraft.findOne({ student: s._id }).lean(),
+      workflowFor([s._id]),
     ]);
     const summary = buildAdvisingStudentSummary({ ...s, advisingScheduleDraft }, courses, registrations);
+    const work = workOf.get(String(s._id)) || {};
 
     // Fields are copied one by one, so nothing private (password, tokens) can leak.
     res.json({
@@ -74,8 +77,8 @@ exports.details = async (req, res) => {
       enrollmentStatus: s.enrollmentStatus,
       advisingReason: summary.advisingReason,
       standardCreditHourAllowance: summary.standardCreditHourAllowance,
-      workflowStatus: summary.workflowStatus,
-      blockingStep: summary.blockingStep,
+      workflowStatus: work.workflowStatus,
+      blockingStep: work.blockingStep,
       scheduleStatus: summary.scheduleStatus,
       creditHourAllowance: summary.creditHourAllowance,
       bachelorProjectEligible: summary.bachelorProjectEligible,

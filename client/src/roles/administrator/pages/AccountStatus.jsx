@@ -6,7 +6,8 @@ import api, { getErrorMessage } from '../../../api';
 import { useToast } from '../../../feedback/ToastContext';
 
 // Req 10 - Administrator (Member 6)
-// Reached from the student details page: /administrator/students/:studentId/account
+// Reached from the Accounts menu item (/administrator/accounts, lookup only) or the student details page:
+// /administrator/students/:studentId/account
 // :studentId may be the database id, the student ID (64-20001) or the GUC email.
 const NO_SELECTION = 'find'; // /administrator/students/find/account opens the lookup only
 
@@ -75,11 +76,10 @@ export default function AccountStatus() {
         }
       />
 
-      {/* Lookup: works for any user (students and staff) and is the way in until the
-          student details page links here. Safe to keep or remove once it does. */}
+      {/* Lookup: works for any account, students and staff alike (req 10). */}
       <Card title="Find an account">
         <form onSubmit={findAccount} className="toolbar">
-          <Field name="lookup" label="GUC email or student ID" value={lookup}
+          <Field name="lookup" label="GUC email or student ID" hint="Staff accounts are found by their GUC email." value={lookup}
                  placeholder="name@student.guc.edu.eg or 64-20001" className="input-md"
                  onChange={(e) => setLookup(e.target.value)} />
           <Button type="submit" disabled={!lookup.trim()}>Find</Button>

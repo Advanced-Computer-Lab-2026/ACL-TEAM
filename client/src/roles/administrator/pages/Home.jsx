@@ -56,7 +56,7 @@ export default function Home() {
     <RoleHome subtitle="Administrator" shortcuts={shortcuts}>
       <DetailCard
         title={termInfo.data ? `${termInfo.data.label}: ${t.name} ${t.academicYear}` : 'Academic term'}
-        loading={termInfo.loading} error={termInfo.error}
+        loading={termInfo.loading} error={termInfo.error} onRetry={termInfo.reload}
         isEmpty={!termInfo.data} emptyText="No academic term has been created yet."
       >
         {t && (
@@ -71,7 +71,7 @@ export default function Home() {
 
       <DetailCard
         title={t ? `Offerings in ${t.name} ${t.academicYear}` : 'Course offerings'}
-        loading={termInfo.loading} error={termInfo.error}
+        loading={termInfo.loading} error={termInfo.error} onRetry={termInfo.reload}
         isEmpty={!termInfo.data} emptyText="Create an academic term before adding offerings."
       >
         <StatGrid items={[
@@ -81,7 +81,7 @@ export default function Home() {
         ]} />
       </DetailCard>
 
-      <DetailCard title="Course catalogue" loading={courses.loading} error={courses.error}>
+      <DetailCard title="Course catalogue" loading={courses.loading} error={courses.error} onRetry={courses.reload}>
         <StatGrid items={[
           { label: 'Courses', value: catalogue.length },
           { label: 'Core', value: catalogue.filter((c) => c.type === 'core').length },
@@ -90,7 +90,7 @@ export default function Home() {
         ]} />
       </DetailCard>
 
-      <DetailCard title="Student accounts" loading={students.loading} error={students.error}>
+      <DetailCard title="Student accounts" loading={students.loading} error={students.error} onRetry={students.reload}>
         <StatGrid items={[
           { label: 'Students', value: accounts.length },
           { label: 'Active', value: accounts.length - inactive },

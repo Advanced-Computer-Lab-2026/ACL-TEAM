@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { PageHeader, Card, Alert, Field, Button, Table, Badge, ExpandableSearch, FilterPanel } from '../../../ui';
+import { PageHeader, Card, Alert, Field, Button, Table, Badge, ExpandableSearch, FilterPanel, formatDate } from '../../../ui';
 import api, { getErrorMessage } from '../../../api';
 import { useAuth } from '../../../context/AuthContext';
 import { useToast } from '../../../feedback/ToastContext';
@@ -16,7 +16,7 @@ const STATUS_TONE = {
   Paid: 'success', Outstanding: 'warning', Pending: 'warning', Failed: 'danger', Refunded: 'neutral', Cancelled: 'neutral',
 };
 const egp = (n) => `${Number(n).toLocaleString('en-US')} EGP`;
-const day = (d) => (d ? new Date(d).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '—');
+const day = formatDate;
 
 const columns = [
   {
@@ -133,8 +133,8 @@ export default function FinancialRecords() {
             <Field name="dateTo" label="To" type="date" value={filters.dateTo} onChange={onChange} error={fieldErrors.dateTo} />
           </div>
           <div className="toolbar">
-            <Button type="submit" disabled={loading}>Apply</Button>
-            <Button variant="secondary" onClick={clear} disabled={loading}>Clear</Button>
+            <Button type="submit" disabled={loading}>Apply filters</Button>
+            <Button variant="secondary" onClick={clear} disabled={loading}>Clear filters</Button>
           </div>
         </form>
       </FilterPanel>
