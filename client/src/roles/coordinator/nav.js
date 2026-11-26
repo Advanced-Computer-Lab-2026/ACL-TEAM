@@ -11,6 +11,4 @@ export default [
   { to: `${base}/extra-hours-requests`, label: 'Extra-hours requests', icon: 'transcript' },
   { to: `${base}/financial-records`, label: 'Financial records', icon: 'wallet' },
   { to: `${base}/slot-changes`, label: 'Slot-change requests', icon: 'swap' },
-  { to: `${base}/notifications`, label: 'Notifications' },
-  { to: `${base}/profile`, label: 'Profile' },
 ];

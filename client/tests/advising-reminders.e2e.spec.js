@@ -2,6 +2,9 @@ import { test, expect } from '@playwright/test';
 
 const fixtureApi = 'http://127.0.0.1:5002';
 const popup = (page) => page.getByRole('region', { name: 'Advising deadline reminder', exact: true });
+// Notifications live only in the header bell's dropdown.
+const bell = (page) => page.getByRole('button', { name: /^Notifications/ });
+const bellItems = (page) => page.getByRole('region', { name: 'Notifications', exact: true }).getByRole('listitem');
 async function login(page, account = 'advisor') {
   await page.goto('/login');
   await page.getByLabel('GUC email').fill(`${account}@guc.edu.eg`);
@@ -40,8 +43,8 @@ test('advisor gets an automatic popup with only their open assignments; dismissa
   for (const name of ['Clara Processed', 'Dina Other Advisor', 'Iris Reassigned', 'Evan Unassigned', 'Farah Inactive Enrollment', 'Gina Deactivated']) {
     await expect(popup(page)).not.toContainText(name);
   }
-  // Home is restored: the original Details cards, with no deadline section in main.
-  await expect(page.locator('main').getByRole('heading', { name: 'Details', exact: true })).toBeVisible();
+  // Home is restored: the usual Shortcuts card, with no deadline section in main.
+  await expect(page.locator('main').getByRole('heading', { name: 'Shortcuts', exact: true })).toBeVisible();
   await expect(page.locator('main').getByRole('heading', { name: 'Advising deadline', exact: true })).toHaveCount(0);
   await expect.poll(async () => (await notificationList(page)).length).toBe(1);
   await page.screenshot({ path: 'test-results/reminders/advisor-popup-desktop.png', fullPage: true });
@@ -60,11 +63,11 @@ test('advisor gets an automatic popup with only their open assignments; dismissa
   await expect(page.getByRole('heading', { name: 'Ada Open', exact: true })).toBeVisible();
   await refreshPoll(page);
   await expect(popup(page)).toHaveCount(0);
-  await page.goto('/advisor/notifications');
-  await page.getByLabel('Category').selectOption('advising_deadline');
-  await expect(page.locator('.notification-item')).toHaveCount(1);
-  await expect(page.locator('.notification-item')).toContainText('2 assigned schedules remain open');
-  await expect(page.getByRole('button', { name: 'Mark read', exact: true })).toHaveCount(0);
+  // The reminder stays in the bell's history, already read.
+  await bell(page).click();
+  const reminder = bellItems(page).filter({ hasText: '2 assigned schedules remain open' });
+  await expect(reminder).toHaveCount(1);
+  await expect(reminder.getByRole('button', { name: /^Mark as read/ })).toHaveCount(0);
 });
 
 test('coordinator popup includes all current assignments and links to the right student', async ({ page }) => {
@@ -73,7 +76,7 @@ test('coordinator popup includes all current assignments and links to the right 
   await expect(popup(page)).toContainText('Omar Advisor');
   await expect(popup(page)).toContainText('Nora Advisor');
   await expect(popup(page).getByRole('link', { name: 'Iris Reassigned' })).toBeVisible();
-  await expect(page.locator('main').getByRole('heading', { name: 'Details', exact: true })).toBeVisible();
+  await expect(page.locator('main').getByRole('heading', { name: 'Shortcuts', exact: true })).toBeVisible();
   await expect(page.locator('main').getByRole('heading', { name: 'Advising deadline', exact: true })).toHaveCount(0);
   expect((await notificationList(page))[0].message).toContain('4 assigned schedules remain open');
   await page.screenshot({ path: 'test-results/reminders/coordinator-popup-desktop.png', fullPage: true });
@@ -120,21 +123,21 @@ for (const scenario of ['processed', 'distant', 'expired', 'missing']) {
     await login(page);
     await refreshPoll(page);
     await expect(popup(page)).toHaveCount(0);
-    await expect(page.locator('main').getByRole('heading', { name: 'Details', exact: true })).toBeVisible();
+    await expect(page.locator('main').getByRole('heading', { name: 'Shortcuts', exact: true })).toBeVisible();
   });
 }
 
-test('marking the reminder read in Notifications closes the popup and keeps it in history', async ({ page }) => {
+test('marking the reminder read in the bell closes the popup and keeps it in history', async ({ page }) => {
   await login(page);
-  await popup(page).getByRole('link', { name: 'View notifications' }).click();
-  await expect(popup(page)).toHaveCount(0);
-  await page.getByLabel('Category').selectOption('advising_deadline');
-  await expect(page.locator('.notification-item')).toHaveCount(1);
-  await page.getByRole('button', { name: 'Mark read', exact: true }).click();
+  await expect(popup(page)).toBeVisible();
+  await bell(page).click();
+  const reminder = bellItems(page).filter({ hasText: 'assigned schedules remain open' });
+  await expect(reminder).toHaveCount(1);
+  await reminder.getByRole('button', { name: /^Mark as read/ }).click();
   await expect(popup(page)).toHaveCount(0);
   await refreshPoll(page);
   await expect(popup(page)).toHaveCount(0);
-  await expect(page.locator('.notification-item')).toHaveCount(1);
+  await expect(reminder).toHaveCount(1);
   await page.goto('/advisor/profile');
   await refreshPoll(page);
   await expect(popup(page)).toHaveCount(0);

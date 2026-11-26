@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { PageHeader, Card, Alert, Field, Button, Table, Badge, ExpandableSearch, FilterPanel, formatDate } from '../../../ui';
+import { PageHeader, Card, Alert, Field, Button, Table, Badge, ExpandableSearch, FilterPanel, StatGrid, formatDate } from '../../../ui';
 import api, { getErrorMessage } from '../../../api';
 import { useAuth } from '../../../context/AuthContext';
 import { useToast } from '../../../feedback/ToastContext';
@@ -17,6 +17,10 @@ const STATUS_TONE = {
 };
 const egp = (n) => `${Number(n).toLocaleString('en-US')} EGP`;
 const day = formatDate;
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+// The summary tiles: money owed, received, returned and written off.
+const LEDGER = ['Outstanding', 'Paid', 'Refunded', 'Cancelled'];
+const LIST_LIMIT = 500; // the server returns at most this many records
 
 const columns = [
   {
@@ -24,30 +28,36 @@ const columns = [
     render: (r) => (r.student ? <><strong>{r.student.fullName}</strong><br /><span className="text-muted">{r.student.studentId}</span></> : '—'),
   },
   { key: 'requestCode', header: 'Request' },
-  { key: 'amount', header: 'Amount', render: (r) => egp(r.amount) },
+  { key: 'amount', header: 'Amount', align: 'end', render: (r) => egp(r.amount) },
   {
     key: 'option', header: 'Settlement',
     render: (r) => (r.option === 'Pay now' ? `Pay now · ${r.method}` : <>Next installment<br /><span className="text-muted">{r.installment}</span></>),
   },
-  { key: 'reference', header: 'Reference', render: (r) => <span className="text-small">{r.reference}</span> },
+  { key: 'reference', header: 'Reference' },
   { key: 'date', header: 'Date', render: (r) => day(r.relevantDate) },
   {
     key: 'status', header: 'Status',
     render: (r) => (
-      <div className="badge-row">
+      <div className="status-cell">
         <Badge tone={STATUS_TONE[r.status] || 'neutral'}>{r.status}</Badge>
-        {r.reversalRequested && <Badge tone="warning">{r.reversalRequested} requested</Badge>}
+        {r.reversalRequested && <span className="status-cell-note">{r.reversalRequested} requested</span>}
       </div>
     ),
   },
 ];
+const rowLabel = (r) => `Open ${r.reference}, ${r.student?.fullName || 'no student'}, ${egp(r.amount)}, ${r.status}`;
 
 export default function FinancialRecords() {
   const navigate = useNavigate();
   const { user } = useAuth();
   const toast = useToast();
+  // The search and filters last applied are kept for this browser tab, so coming back from a
+  // record shows the same list.
+  const storageKey = `financial-records:${user.role}`;
   const [exporting, setExporting] = useState(false);
-  const [filters, setFilters] = useState(EMPTY);
+  const [filters, setFilters] = useState(() => {
+    try { return { ...EMPTY, ...JSON.parse(sessionStorage.getItem(storageKey)) }; } catch { return EMPTY; }
+  });
   const [records, setRecords] = useState([]);
   const [options, setOptions] = useState({ options: [], statuses: [] });
   const [loading, setLoading] = useState(true);
@@ -65,19 +75,39 @@ export default function FinancialRecords() {
       setRecords(data.records);
       setOptions(data.filterOptions);
       setApplied(values);
+      sessionStorage.setItem(storageKey, JSON.stringify(values));
     } catch (err) {
-      setFieldErrors(err.response?.data?.errors || {});
-      setError(getErrorMessage(err, 'Could not load financial records'));
+      // Never leave rows on screen that do not match what was asked for.
+      const errors = err.response?.data?.errors || {};
+      setRecords([]);
+      setFieldErrors(errors);
+      setError(Object.keys(errors).length
+        ? `These filters could not be applied. ${Object.values(errors).join(' ')}`
+        : getErrorMessage(err, 'Could not load financial records'));
     } finally {
       setLoading(false);
     }
   };
 
-  useEffect(() => { load(EMPTY); }, []);
+  useEffect(() => { load(filters); }, []);
 
   const onChange = (e) => setFilters((f) => ({ ...f, [e.target.name]: e.target.value }));
-  const apply = (e) => { e.preventDefault(); load(filters); };
+  const apply = (e) => {
+    e.preventDefault();
+    // Checked here so the filters dialog stays open with the error next to the date.
+    if (filters.dateFrom && filters.dateTo && filters.dateFrom > filters.dateTo) {
+      setFieldErrors({ dateTo: 'The end date must be on or after the start date' });
+      return;
+    }
+    load(filters);
+  };
   const clear = () => { setFilters(EMPTY); load(EMPTY); };
+  // Choosing a summary tile filters by its status; choosing it again shows every status.
+  const pickStatus = (status) => {
+    const next = { ...applied, status: applied.status === status ? '' : status };
+    setFilters((f) => ({ ...f, status: next.status }));
+    load(next);
+  };
   const active = Object.values(applied).some(Boolean);
   const open = (record) => navigate(`${ROLE_PATHS[user.role]}/financial-records/${record._id}`);
 
@@ -102,6 +132,7 @@ export default function FinancialRecords() {
     }
   };
 
+  const waiting = records.filter((r) => r.reversalRequested);
   const activeFilters = Object.entries(applied).filter(([key, value]) => key !== 'search' && value).length;
   // The search runs with the filters already applied, and closing it clears only the search.
   const runSearch = () => load({ ...applied, search: filters.search });
@@ -119,7 +150,7 @@ export default function FinancialRecords() {
                         placeholder="Student ID, request ID, transaction or deferred-charge reference"
                         hint="Separate several with commas" />
       <FilterPanel activeCount={activeFilters}>
-        <form onSubmit={apply}>
+        <form onSubmit={apply} noValidate>
           <div className="toolbar align-start">
             <Field as="select" name="option" label="Settlement option" value={filters.option} onChange={onChange} error={fieldErrors.option}>
               <option value="">All options</option>
@@ -129,8 +160,10 @@ export default function FinancialRecords() {
               <option value="">All statuses</option>
               {options.statuses.map((s) => <option key={s} value={s}>{s}</option>)}
             </Field>
-            <Field name="dateFrom" label="From" type="date" value={filters.dateFrom} onChange={onChange} error={fieldErrors.dateFrom} />
-            <Field name="dateTo" label="To" type="date" value={filters.dateTo} onChange={onChange} error={fieldErrors.dateTo} />
+            <Field name="dateFrom" label="From" type="date" value={filters.dateFrom} onChange={onChange} error={fieldErrors.dateFrom}
+                   max={filters.dateTo || undefined} />
+            <Field name="dateTo" label="To" type="date" value={filters.dateTo} onChange={onChange} error={fieldErrors.dateTo}
+                   min={filters.dateFrom || undefined} />
           </div>
           <div className="toolbar">
             <Button type="submit" disabled={loading}>Apply filters</Button>
@@ -139,25 +172,58 @@ export default function FinancialRecords() {
         </form>
       </FilterPanel>
 
+      {!error && (records.length > 0 || LEDGER.includes(applied.status)) && (
+        <StatGrid label="Totals for the records shown" selected={applied.status} onSelect={pickStatus}
+                  items={LEDGER.map((status) => {
+                    const rows = records.filter((r) => r.status === status);
+                    return { key: status, label: status, value: egp(rows.reduce((sum, r) => sum + r.amount, 0)), detail: plural(rows.length, 'record') };
+                  })} />
+      )}
+
       <Card title="Records">
-        {error && <Alert kind="error">{error}</Alert>}
-        {loading ? (
-          <Alert>Loading financial records…</Alert>
-        ) : error && !records.length ? null : (
-          <>
-            <div className="toolbar align-center">
-              <p className="result-count text-muted mb-0">
-                {records.length} record{records.length === 1 ? '' : 's'}
-                {active && (records.length === 1 ? ' matches' : ' match')}{active && ' the current search and filters'}
-                {records.length > 0 && '. Select a record to open it.'}
-              </p>
-              <Button variant="secondary" onClick={exportCsv} disabled={exporting || !records.length}>
+        {error && (
+          <Alert kind="error">
+            <div className="toolbar align-center is-flush finrec-list-bar">
+              <span>{error}</span>
+              <Button variant="secondary" onClick={() => load(applied)} disabled={loading}>Try again</Button>
+            </div>
+          </Alert>
+        )}
+        {!error && waiting.length > 0 && (
+          <Alert kind="warning">
+            {waiting.length === 1 ? '1 record has' : `${waiting.length} records have`} a student&apos;s refund or cancellation
+            request waiting for a decision: {waiting.map((r) => r.reference).join(', ')}.
+          </Alert>
+        )}
+        {!error && (
+          <div className="toolbar align-center finrec-list-bar">
+            <p className="result-count text-muted mt-0 mb-0" aria-live="polite">
+              {!loading && records.length > 0 && (
+                <>
+                  {plural(records.length, 'record')}
+                  {active && (records.length === 1 ? ' matches' : ' match')}{active && ' the current search and filters'}
+                  {records.length >= LIST_LIMIT ? `, showing the newest ${LIST_LIMIT}. Narrow the search to see older ones.` : '. Select a record to open it.'}
+                </>
+              )}
+            </p>
+            {!loading && records.length > 0 && (
+              <Button variant="secondary" onClick={exportCsv} disabled={exporting}>
                 {exporting ? 'Exporting…' : 'Export CSV'}
               </Button>
-            </div>
-            <Table columns={columns} rows={records} onRowClick={open}
-                   empty={active ? 'No financial records match the current search and filters.' : 'No extra-hours financial records yet.'} />
-          </>
+            )}
+          </div>
+        )}
+        {loading ? (
+          <Alert>Loading financial records…</Alert>
+        ) : !error && (
+          <Table columns={columns} rows={records} onRowClick={open} rowLabel={rowLabel}
+                 label="Financial records" className="finrec-table"
+                 empty={active ? (
+                   <div className="finrec-empty">
+                     No financial records match the current search and filters.
+                     <Button variant="secondary" onClick={clear}>Clear search and filters</Button>
+                   </div>
+                 ) : 'No extra-hours financial records yet.'} />
         )}
       </Card>
     </>

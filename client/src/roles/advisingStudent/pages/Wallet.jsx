@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { PageHeader, Card, Table, Alert, Badge, Button, formatDate } from '../../../ui';
 import api from '../../../api';
+import { SHOW_TEST_TOOLS } from '../../../devFlags';
 
 // Req 89 - Advising Student
 export default function Wallet() {
@@ -100,27 +101,29 @@ export default function Wallet() {
         <p className="stat-value is-primary">
           {balance != null ? `${balance.toLocaleString()} EGP` : '—'}
         </p>
-        <div className="toolbar is-flush mt-2">
-          <Button
-            variant="primary"
-            disabled={!balance || balance < 200}
-            onClick={() => handleSettlement('payment', 200, 'Schedule fee wallet payment')}
-          >
-            Pay 200 EGP from wallet
-          </Button>
-          <Button
-            variant="secondary"
-            onClick={() => handleSettlement('deferred_charge', 500, 'Advising balance deferred to next installment')}
-          >
-            Defer 500 EGP to next installment
-          </Button>
-          <Button
-            variant="secondary"
-            onClick={() => handleSettlement('refund', 300, 'Course drop credit adjustment')}
-          >
-            Simulate 300 EGP refund
-          </Button>
-        </div>
+        {SHOW_TEST_TOOLS && (
+          <div className="toolbar is-flush mt-2">
+            <Button
+              variant="primary"
+              disabled={!balance || balance < 200}
+              onClick={() => handleSettlement('payment', 200, 'Schedule fee wallet payment')}
+            >
+              Pay 200 EGP from wallet
+            </Button>
+            <Button
+              variant="secondary"
+              onClick={() => handleSettlement('deferred_charge', 500, 'Advising balance deferred to next installment')}
+            >
+              Defer 500 EGP to next installment
+            </Button>
+            <Button
+              variant="secondary"
+              onClick={() => handleSettlement('refund', 300, 'Course drop credit adjustment')}
+            >
+              Simulate 300 EGP refund
+            </Button>
+          </div>
+        )}
       </Card>
 
       <Card title="Transaction history">

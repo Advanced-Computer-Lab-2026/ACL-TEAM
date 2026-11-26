@@ -91,7 +91,7 @@ function DashboardShell({ roleLabel, nav, children }) {
             <MenuIcon name="menu" />
           </button>
           <div className="sidebar-brand sidebar-label">
-            <span>Schedule Management</span>
+            <span>Slotboard</span>
             <span className="role-tag">{roleLabel}</span>
           </div>
         </div>
@@ -145,7 +145,7 @@ function DashboardShell({ roleLabel, nav, children }) {
         <header className="app-header">
           <span className="app-header-role">{roleLabel}</span>
           <div className="app-header-actions">
-            <NotificationBell allNotificationsPath={`${home}/notifications`} />
+            <NotificationBell />
             <Link className="app-header-user" to={`${home}/profile`} title="View your profile">
               <MenuIcon name="profile" />
               <span>{user?.fullName}</span>

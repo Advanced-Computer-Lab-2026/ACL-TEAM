@@ -10,7 +10,7 @@ const newSlot = () => ({
   type: 'Lecture', groupNumber: 1, day: 'Sunday', startTime: '08:15', endTime: '09:45', room: '', maxCapacity: 30,
 });
 
-function CreateOffering({ onCreated }) {
+function CreateOffering({ onCreated, onCancel }) {
   const toast = useToast();
   const [terms, setTerms] = useState([]);
   const [courses, setCourses] = useState([]);
@@ -80,7 +80,7 @@ function CreateOffering({ onCreated }) {
 
   return (
     <Card title="Create an offering">
-      <p className="field-hint">Create the draft with its initial slots. You can edit details and publish it below.</p>
+      <p className="field-hint offering-form-hint">Create the draft with its initial slots. You can edit details and publish it below.</p>
       {(error?.message || error?.clashes?.length > 0) && (
         <Alert kind="error">
           {error.message || 'Timetable clashes:'}
@@ -105,7 +105,7 @@ function CreateOffering({ onCreated }) {
 
         <h3 className="section-title">Initial slots</h3>
         {values.slots.map((slot, index) => (
-          <div key={index} className="toolbar align-start is-divided">
+          <div key={index} className="toolbar align-start is-divided offering-slot-row">
             <Field as="select" name={`type-${index}`} label="Type" value={slot.type}
                    onChange={(e) => updateSlot(index, 'type', e.target.value)} error={fieldError(`slots.${index}.type`)}>
               {TYPES.map((type) => <option key={type}>{type}</option>)}
@@ -135,6 +135,7 @@ function CreateOffering({ onCreated }) {
         <div className="toolbar mt-3">
           <Button variant="secondary" onClick={addSlot}>Add slot</Button>
           <Button type="submit" disabled={saving || !values.term || !values.course}>{saving ? 'Creating…' : 'Create draft offering'}</Button>
+          <Button variant="secondary" onClick={onCancel} disabled={saving}>Cancel</Button>
         </div>
       </form>
     </Card>
@@ -145,13 +146,29 @@ function CreateOffering({ onCreated }) {
 export default function Offerings() {
   const [managementVersion, setManagementVersion] = useState(0);
   const [managementTerm, setManagementTerm] = useState('');
+  // The list comes first; the create form opens from the header and closes once the draft exists.
+  const [creating, setCreating] = useState(false);
+  useEffect(() => { if (creating) document.getElementById('create-term')?.focus(); }, [creating]);
+  const closeForm = () => { setCreating(false); document.getElementById('new-offering')?.focus(); };
   return (
     <>
-      <PageHeader title="Course offerings" />
-      <CreateOffering onCreated={(termId) => {
-        setManagementTerm(termId);
-        setManagementVersion((value) => value + 1);
-      }} />
+      <PageHeader
+        title="Course offerings"
+        subtitle="Prepare each term's courses, instructors, eligible groups and timetable slots, then publish them for scheduling."
+        actions={(
+          <Button id="new-offering" variant={creating ? 'secondary' : 'primary'} aria-expanded={creating} aria-controls="create-offering"
+                  onClick={() => (creating ? closeForm() : setCreating(true))}>New offering</Button>
+        )}
+      />
+      {creating && (
+        <div id="create-offering">
+          <CreateOffering onCancel={closeForm} onCreated={(termId) => {
+            setManagementTerm(termId);
+            setManagementVersion((value) => value + 1);
+            closeForm();
+          }} />
+        </div>
+      )}
       <OfferingManagement key={managementVersion} initialTermId={managementTerm} />
     </>
   );

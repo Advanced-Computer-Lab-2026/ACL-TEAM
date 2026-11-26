@@ -8,6 +8,7 @@ const Action = require('../models/WorkflowAction');
 const Registration = require('../models/CourseRegistration');
 const Swap = require('../models/ScheduleSwapRequest');
 const ExtraHours = require('../models/ExtraHoursRequest');
+const Term = require('../models/Term');
 const ROLES = require('../constants/roles');
 
 const REQUEST_TYPES = Object.freeze({ draft: 'Draft preparation', group_swap: 'Group swap',
@@ -30,8 +31,11 @@ function deriveStudentWork(student, {
   const cycleActions = cycleIndex < 0 ? ordered : ordered.slice(0, cycleIndex + 1);
   const latest = (kind) => cycleActions.find((event) => event.kind === kind);
   const requests = [];
-  const add = (type, status, pending, description, reference = null) => requests.push({
+  // extra (optional): when the request was submitted, the reason given, and for a slot change
+  // the session the student picked. The Coordinator's expanded row shows them.
+  const add = (type, status, pending, description, reference = null, extra = {}) => requests.push({
     type, label: REQUEST_TYPES[type], status, pending, description, reference,
+    submittedAt: extra.submittedAt || null, reason: extra.reason || '', requestedSlot: extra.requestedSlot ? id(extra.requestedSlot) : null,
   });
   let workflowStatus;
   let blockingStep = null;
@@ -59,17 +63,18 @@ function deriveStudentWork(student, {
       add('group_swap', event.state === 'open' && event !== swap ? 'Opened (history)'
         : { open: 'Open', completed: 'Completed', withdrawn: 'Withdrawn' }[event.state],
         event === swap && event.state === 'open' && swapState === 'open' && (!processing || when(event) >= when(processing)),
-        event.groupName || 'Group-based schedule swap', id(event._id));
+        event.groupName || 'Group-based schedule swap', id(event._id), { submittedAt: event.createdAt });
     }
   } else {
     for (const request of slots) add('slot_change', request.status, request.status === 'Pending',
-      `${request.courseCode} · ${request.slotType} · Group ${request.toGroupNumber}`, id(request._id));
+      `${request.courseCode} · ${request.slotType} · Group ${request.toGroupNumber}`, id(request._id),
+      { submittedAt: request.submittedAt, reason: request.reason, requestedSlot: request.requestedSlot });
     for (const request of removals) add('removal', request.status, request.status === 'Pending',
-      `${request.courseCode} · ${request.reasonType}`, id(request._id));
+      `${request.courseCode} · ${request.reasonType}`, id(request._id), { submittedAt: request.submittedAt, reason: request.reason });
     for (const request of exitExamRequests) add('exit_exam', request.status, request.status === 'Pending',
-      `${request.courseCode} · ${request.reason}`, id(request._id));
+      `${request.courseCode} · ${request.reason}`, id(request._id), { submittedAt: request.submittedAt, reason: request.reason });
     for (const plan of graduationPlans) add('graduation_plan', 'Submitted', true,
-      'Graduation plan is awaiting Coordinator review', id(plan._id));
+      'Graduation plan is awaiting Coordinator review', id(plan._id), { submittedAt: plan.submittedAt });
     const review = latest('review');
     // The newest live extra-hours request (reqs 83-97) outranks older draft-level settlement fields.
     const ehr = extraHours.find((request) => request.decision?.status !== 'Withdrawn'
@@ -93,16 +98,18 @@ function deriveStudentWork(student, {
     const revised = !processed && (draft?.reviewRequiredAfterReopen || draft?.status === 'Reopened' || review?.state === 'Revision Requested');
 
     if (ehr) {
-      add('approval', ehrDecision, !processed && ehrDecision === 'Pending', `${ehr.code} · ${ehr.requestedHours} extra hours`, id(ehr._id));
+      add('approval', ehrDecision, !processed && ehrDecision === 'Pending', `${ehr.code} · ${ehr.requestedHours} extra hours`, id(ehr._id),
+        { submittedAt: ehr.submittedAt || ehr.createdAt });
     } else if (draft?.bachelorProject || latest('approval') || needsApproval) {
       add('approval', approval || 'Pending', !processed && (needsApproval || rejected),
         approval === 'Rejected' ? 'Revise the extra-hours request' : 'Extra-hours decision');
     }
     if (reviewPending || review) add('review', review?.state || 'Ready for Student Review', reviewPending || (revised && review?.state === 'Revision Requested'),
-      reviewPending ? 'Student must review the draft schedule' : 'Latest schedule review action');
+      reviewPending ? 'Student must review the draft schedule' : 'Latest schedule review action', null, { submittedAt: review?.createdAt });
     if (ehrApproved) {
       add('settlement', ehr.settlement?.status || 'Awaiting Payment Choice', !processed && ehrAwaiting,
-        ehrSettled === 'Deferred' ? 'Charges deferred to the next installment' : `${ehr.code} · payment`, id(ehr._id));
+        ehrSettled === 'Deferred' ? 'Charges deferred to the next installment' : `${ehr.code} · payment`, id(ehr._id),
+        { submittedAt: ehr.submittedAt || ehr.createdAt });
     } else if (!ehr && (draft?.bachelorProject || settlement || draft?.settlementDecision === 'Rejected')) {
       add('settlement', settlement || (draft?.settlementDecision === 'Rejected' ? 'Rejected' : 'Pending'), !processed && (needsSettlement || draft?.settlementDecision === 'Rejected'),
         settlement === 'Deferred' ? 'Charges deferred to the next installment' : 'Resolve schedule charges');
@@ -136,7 +143,7 @@ function deriveStudentWork(student, {
       workflowStatus = 'Draft'; blockingStep = 'Advisor must prepare the draft for student review';
     }
     if (!pendingChanges.length && (!draft || (!processed && !reviewPending && !needsApproval && !needsSettlement && !review && !settlement))) {
-      add('draft', draft ? 'In progress' : 'Not started', true, blockingStep);
+      add('draft', draft ? 'In Progress' : 'Not Started', true, blockingStep);
     }
     if (processed || ['Ready to Process', 'Deferred to Next Installment'].includes(workflowStatus)) {
       add('processing', processed ? 'Completed' : 'Pending', !processed,
@@ -148,7 +155,9 @@ function deriveStudentWork(student, {
     enrollmentStatus: student.enrollmentStatus, workflowStatus, blockingStep, complete,
     requests, pendingCount: requests.filter((request) => request.pending).length,
     needsAction: Boolean(blockingStep) || requests.some((request) => request.pending),
-    lastActionAt: ordered[0]?.createdAt || draft?.updatedAt || null };
+    lastActionAt: ordered[0]?.createdAt || draft?.updatedAt || null,
+    // The newest recorded workflow actions, for the Coordinator's expanded row.
+    activity: ordered.slice(0, 5).map((event) => ({ kind: event.kind, state: event.state, at: event.createdAt || null })) };
 }
 
 // Loads every record the derivation reads for the matching students and derives each one.
@@ -161,8 +170,8 @@ async function loadWork(match = {}) {
   const [drafts, actions, slots, removals, exitExamRequests, graduationPlanRequests, registrations, swaps, extraHours] = await Promise.all([
     Draft.find(filter).select('student status reviewRequiredAfterReopen bachelorProject settlementDecision updatedAt').lean(),
     Action.find(filter).select('student kind state groupName createdAt').sort({ createdAt: -1, _id: -1 }).lean(),
-    SlotChange.find(filter).select('student status courseCode slotType toGroupNumber submittedAt').sort({ submittedAt: -1 }).lean(),
-    Removal.find(filter).select('student status courseCode reasonType submittedAt').sort({ submittedAt: -1 }).lean(),
+    SlotChange.find(filter).select('student status courseCode slotType toGroupNumber reason requestedSlot submittedAt').sort({ submittedAt: -1 }).lean(),
+    Removal.find(filter).select('student status courseCode reasonType reason submittedAt').sort({ submittedAt: -1 }).lean(),
     ExitExamRequest.find(filter)
       .select('student advisor courseCode reason status responseNote submittedAt reviewedAt')
       .populate('student', 'fullName studentId email')
@@ -214,9 +223,17 @@ async function workflowFor(studentIds) {
   return new Map(rows.map((row) => [id(row._id), { workflowStatus: row.workflowStatus, blockingStep: row.blockingStep }]));
 }
 
+// The term whose deadlines apply now: the one running today, else the next to start, else the latest.
+async function currentTerm(now = new Date()) {
+  const terms = await Term.find().select('name academicYear termStart termEnd advisingDeadline swapDeadline').sort({ termStart: 1 }).lean();
+  const term = terms.find((t) => t.termStart <= now && now <= t.termEnd) || terms.find((t) => t.termStart > now) || terms[terms.length - 1];
+  return term ? { _id: term._id, name: term.name, academicYear: term.academicYear,
+    advisingDeadline: term.advisingDeadline, swapDeadline: term.swapDeadline } : null;
+}
+
 async function getPendingWork() {
-  const { rows, exitExamRequests, graduationPlanRequests } = await loadWork();
-  return { generatedAt: new Date(), students: rows, exitExamRequests, graduationPlanRequests, requestTypes: REQUEST_TYPES,
+  const [{ rows, exitExamRequests, graduationPlanRequests }, term] = await Promise.all([loadWork(), currentTerm()]);
+  return { generatedAt: new Date(), term, students: rows, exitExamRequests, graduationPlanRequests, requestTypes: REQUEST_TYPES,
     summary: { students: rows.length, needsAction: rows.filter((row) => row.needsAction).length,
       pendingRequests: rows.reduce((sum, row) => sum + row.pendingCount, 0), completed: rows.filter((row) => row.complete && !row.needsAction).length } };
 }

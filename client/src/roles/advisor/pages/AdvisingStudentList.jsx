@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { Alert, Button, Card, Field, PageHeader, Table, ExpandableSearch, FilterPanel, formatDateTime, WorkflowBadge } from '../../../ui';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { Alert, Button, Card, Field, PageHeader, Table, ExpandableSearch, FilterPanel, StudentName, WorkflowStatusCell } from '../../../ui';
 import api from '../../../api';
 
 const emptyFilters = {
@@ -25,50 +25,32 @@ function displayValue(value, fallback = '—') {
   return value || fallback;
 }
 
-function formatDate(value) {
-  if (!value) return '—';
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return '—';
-  return formatDateTime(date);
-}
-
 // The student's name opens their advising details page. The whole row is clickable too (see onRowClick below).
 const columns = [
   {
     key: 'fullName',
     header: 'Student',
     render: (student) => (
-      <>
-        <Link
-          to={`${DETAILS_PATH}/${student._id}`}
-          onClick={(event) => event.stopPropagation()}
-          aria-label={`View advising details for ${student.fullName}`}
-        >
-          <strong>{student.fullName}</strong>
-        </Link>
-        <br />
-        {student.email}
-      </>
+      <StudentName to={`${DETAILS_PATH}/${student._id}`} email={student.email} ariaLabel={`View advising details for ${student.fullName}`}>
+        <strong>{student.fullName}</strong>
+      </StudentName>
     ),
   },
   { key: 'studentId', header: 'Student ID', render: (student) => <span className="nowrap">{displayValue(student.studentId)}</span> },
-  { key: 'studentType', header: 'Student type', render: (student) => displayValue(student.studentType) },
   {
     key: 'advisor',
     header: 'Assigned advisor',
     render: (student) => displayValue(student.advisor?.fullName, 'Unassigned'),
   },
   { key: 'major', header: 'Major', render: (student) => displayValue(student.major) },
-  { key: 'advisingReason', header: 'Advising reason', render: (student) => displayValue(student.advisingReason) },
+  { key: 'advisingReason', header: 'Advising reason', render: (student) => <span className="table-cell-wrap">{displayValue(student.advisingReason)}</span> },
   { key: 'scheduleStatus', header: 'Schedule status', render: (student) => displayValue(student.scheduleStatus) },
   { key: 'pendingRequestType', header: 'Pending request type', render: (student) => displayValue(student.pendingRequestType) },
   {
     key: 'workflowStatus',
     header: 'Workflow status',
-    render: (student) => <WorkflowBadge status={student.workflowStatus} />,
+    render: (student) => <WorkflowStatusCell status={student.workflowStatus} blockingStep={student.blockingStep} />,
   },
-  { key: 'blockingStep', header: 'Blocking step', render: (student) => displayValue(student.blockingStep) },
-  { key: 'updatedAt', header: 'Last updated', render: (student) => <span className="nowrap">{formatDate(student.updatedAt)}</span> },
 ];
 
 export default function AdvisingStudentList() {
@@ -188,6 +170,7 @@ export default function AdvisingStudentList() {
               rows={students}
               onRowClick={(student) => navigate(`${DETAILS_PATH}/${student._id}`)}
               empty="No students match these filters."
+              className="table-oneline"
             />
           )}
       </Card>

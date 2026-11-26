@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link, useLocation } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { MenuIcon, WorkflowBadge, formatDeadline } from '../ui';
 import { useNotifications } from './NotificationsContext';
 
@@ -7,10 +7,8 @@ import { useNotifications } from './NotificationsContext';
 // Dismissing marks the underlying notification read, including after a reload.
 export default function AdvisingReminderPopup({ base }) {
   const { advisingReminder, markRead } = useNotifications();
-  const { pathname } = useLocation();
   const [busy, setBusy] = useState(false);
-  // The notification center already displays the reminder and its read controls.
-  if (!advisingReminder || pathname === `${base}/notifications`) return null;
+  if (!advisingReminder) return null;
   const { notification, schedules, term, daysRemaining, openCount } = advisingReminder;
   const deadline = new Date(term.advisingDeadline);
   const dismiss = async () => {
@@ -44,7 +42,6 @@ export default function AdvisingReminderPopup({ base }) {
             </li>
           ))}
         </ul>
-        <Link className="advising-reminder-footer" to={`${base}/notifications`}>View notifications <span aria-hidden="true">→</span></Link>
       </div>
     </section>
   );

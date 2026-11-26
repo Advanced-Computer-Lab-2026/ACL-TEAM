@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import api, { getErrorMessage } from '../../../api';
 import { useAuth } from '../../../context/AuthContext';
 import { Alert, Badge, Button, Card, ConfirmDialog, EmptyState, Field, PageHeader, Table, ExpandableSearch, FilterPanel, formatDeadline, formatDateTime } from '../../../ui';
@@ -9,7 +10,8 @@ const STATUS_TONE = { Pending: 'warning', Approved: 'success', Rejected: 'danger
 const slotLabel = (s) => s ? `${s.type} · Group ${s.groupNumber} · ${s.day} ${s.startTime}–${s.endTime} · ${s.room}` : 'Not recorded';
 const blankFilters = { search: '', status: '', advisor: '', course: '', from: '', to: '' };
 
-// Reqs 40–48: students ask; assigned staff select the exact replacement.
+// Reqs 40–48: students pick the replacement on My schedule (older requests have none); assigned staff
+// approve that session or, for an older request, select the exact replacement.
 export default function SlotChanges() {
   const { user } = useAuth();
   const student = user?.role === 'Advising Student';
@@ -17,8 +19,6 @@ export default function SlotChanges() {
   const [advisors, setAdvisors] = useState([]);
   const [context, setContext] = useState(null);
   const [filters, setFilters] = useState(blankFilters);
-  const [selection, setSelection] = useState('');
-  const [preferenceNote, setPreferenceNote] = useState('');
   const [detail, setDetail] = useState(null);
   const [replacement, setReplacement] = useState('');
   const [responseNote, setResponseNote] = useState('');
@@ -54,27 +54,25 @@ export default function SlotChanges() {
   }
   async function open(row) {
     setError(''); setDetail(null); setReplacement(''); setResponseNote(''); setBusy(true);
-    try { setDetail((await api.get(`/schedules/slot-change-requests/${row._id}`)).data); }
+    try {
+      const { data } = await api.get(`/schedules/slot-change-requests/${row._id}`);
+      setDetail(data);
+      // A request for one session can only approve that session, so choose it already.
+      const requested = data.request.requestedSlot && data.alternatives.find((s) => s.id === String(data.request.requestedSlot) && s.available);
+      if (requested) setReplacement(requested.id);
+    }
     catch (err) { setError(getErrorMessage(err, 'Could not load request details')); }
     finally { setBusy(false); }
   }
-  const options = (context?.courses || []).flatMap((course) => course.slots.map((slot) => ({ course, slot, value: `${course.code}|${slot.id}` })));
   return <>
-    <PageHeader title="Slot-change requests" subtitle={student ? 'Ask for a change to one assigned session. Your advisor chooses the replacement.' : 'Review requests and compare replacement sessions before deciding.'} />
+    <PageHeader title="Slot-change requests" subtitle={student ? 'The slot changes you asked for on your schedule, and your advisor’s response.' : 'Review requests and compare replacement sessions before deciding.'} />
     {error && <Alert kind="error">{error}</Alert>}
     {loading && <Alert>Loading requests…</Alert>}
     {student && context && <Card title="Request a slot change">
-      {!context.canRequest ? <Alert>{context.unavailableReason}</Alert> : <form onSubmit={(event) => {
-        event.preventDefault(); const selected = options.find((o) => o.value === selection);
-        if (selected) act(async () => { const result = await api.post('/schedules/slot-change-requests', { courseCode: selected.course.code, currentSlotId: selected.slot.id, preferenceNote }); setSelection(''); setPreferenceNote(''); return result; });
-      }}>
-        <p>Schedule: {context.status}. Deadline: {formatDeadline(context.deadline)}.</p>
-        <Field name="current-slot" label="Assigned course and session" as="select" required value={selection} onChange={(e) => setSelection(e.target.value)}>
-          <option value="">Choose one assigned session</option>{options.map((o) => <option key={o.value} value={o.value}>{o.course.code} — {slotLabel(o.slot)}</option>)}
-        </Field>
-        <Field name="preference-note" label="Preference note (optional)" as="textarea" maxLength={1000} value={preferenceNote} onChange={(e) => setPreferenceNote(e.target.value)} hint="You may suggest a preferred group or day. This does not assign a replacement." />
-        <Button type="submit" disabled={busy || !selection}>Submit request</Button>
-      </form>}
+      {!context.canRequest ? <Alert>{context.unavailableReason}</Alert> : <p className="m-0">
+        Open <Link to="/advising-student/schedule">My schedule</Link>, choose Request a slot change, then select the session you want to change.
+        The groups that fit your timetable appear on the schedule. Deadline: {formatDeadline(context.deadline)}.
+      </p>}
     </Card>}
     {!student && <>
       <ExpandableSearch name="request-search" label="Student ID, name or course code" value={filters.search}
@@ -96,12 +94,13 @@ export default function SlotChanges() {
     {detail && <Card title={`Request details — ${detail.request.courseCode}`}>
       <p>{!student && `${detail.student.fullName} (${detail.student.studentId}) · `}{detail.request.status}</p>
       <p><strong>Current session:</strong> {slotLabel(detail.request.currentSlotSnapshot)}</p>
+      {detail.request.requestedSlotSnapshot && <p><strong>Requested session:</strong> {slotLabel(detail.request.requestedSlotSnapshot)}</p>}
       <p><strong>Preference:</strong> {detail.request.reason || 'No preference note'}</p>
       <p><strong>Response:</strong> {detail.request.responseNote || 'No response yet'}</p>
       {detail.request.replacementSlotSnapshot && <p><strong>Approved replacement:</strong> {slotLabel(detail.request.replacementSlotSnapshot)}</p>}
       {detail.unavailableReason && <Alert kind="warning">{detail.unavailableReason}</Alert>}
       {!student && detail.request.status === 'Pending' && <>
-        {!detail.alternatives.length ? <EmptyState>No replacement sessions available.</EmptyState> : <fieldset><legend>Compare replacement sessions</legend>{detail.alternatives.map((s) => <div key={s.id} className="card-section">
+        {!detail.alternatives.length ? <EmptyState>No replacement sessions available.</EmptyState> : <fieldset><legend>{detail.request.requestedSlot ? 'Session the student requested' : 'Compare replacement sessions'}</legend>{detail.alternatives.map((s) => <div key={s.id} className="card-section">
           <label><input type="radio" name="replacement" value={s.id} checked={replacement === s.id} disabled={!s.available || busy} onChange={() => setReplacement(s.id)} /> {slotLabel(s)}</label>
           <p>{s.remainingSeats} seats remaining. {s.clashes.length ? `Clashes: ${s.clashes.join('; ')}` : 'No timetable clashes.'}</p>
         </div>)}</fieldset>}

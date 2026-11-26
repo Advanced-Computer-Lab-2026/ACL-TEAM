@@ -186,7 +186,7 @@ A new hex value, font size, shadow or radius needs the user's approval first. If
 ### 10.3 Page anatomy
 
 1. `PageHeader` with the page's single `h1` (28px), an optional one-sentence subtitle, and page-level actions on the right.
-2. Filters or a form, inside a `Card` or a `.toolbar`. Use `.form-grid` for several fields side by side.
+2. Search and filters on one line: `ExpandableSearch` (a "Search" pill that opens into a round search button and a pill input with a clear ×), then `FilterPanel` (a round sliders button that opens the filters in a dialog over the dimmed page). Put the filter fields inside `FilterPanel`; use `.form-grid` for several fields side by side. Other forms go inside a `Card` or a `.toolbar`.
 3. Content in `Card`s or a `Table`. Section titles are `h2`; do not skip heading levels.
 
 Surfaces: the page background is `--color-bg`; content sits on white cards with `--radius-lg`, a 1px `--color-border` and `--shadow-sm`. A card inside a card has no shadow. Avoid boxes inside boxes: separate items within a card with a divider or spacing, not another bordered box.
@@ -195,10 +195,10 @@ Surfaces: the page background is `--color-bg`; content sits on white cards with 
 
 Every role's home uses `roles/shared/components/RoleHome.jsx`; do not build a home page any other way.
 
-- The order is fixed: welcome banner (`.home-hero`: role, "Welcome, name", date), then **Shortcuts** (`ShortcutGrid`), then **Details** (`DetailCard`s in `.home-grid`).
-- `.home-grid` packs cards into columns so cards of different heights leave no gaps. Do not switch it back to a row grid.
-- Inside a `DetailCard` use these patterns only: `StatGrid` for counts (big number, label under it), `dl.details-list` for label/value facts, `ul.detail-list-items` for short lists (name left, detail right). A link to the full page goes in the card's `footer`.
-- Pass `loading`, `error`, `isEmpty` and `emptyText` to `DetailCard`; it renders those states itself.
+- The layout is fixed and kept uncluttered: a **profile card** on the left and the **Shortcuts** card (`ShortcutGrid`) on the right, in `.home-layout`, which fills the window's width and height. Shortcuts sit two per row in equal rows, and a lone last shortcut is centred. Nothing else goes on a home page: no extra cards, lists or notification panels. Notifications live only in the header bell (there is no notifications page); the profile page opens from the name in the header (it has no sidebar item); full lists live on their own pages.
+- The profile card is a plain teal band (white avatar circle, the signed-in name as the page's `h1`, the role under it), then rows of that role's key facts (label left, value right). Pass them as `facts={[{ label, value }]}`; keep to the few facts that role checks most, and add a row only for something people need at a glance.
+- A row with an empty value is left out (its data did not load); use `show()` from `roles/shared/homeFormat.js` to print an em dash for a missing value. Values are short text, or a `Badge`/`WorkflowBadge` for a status. No links inside rows.
+- Pass `loading` (any request still loading), `errors` (their messages) and `onRetry` (reload the failed requests) to `RoleHome`; it renders those states itself.
 - A shortcut needs `to`, `label` and an `icon` that exists in `menuIconPaths`; keep descriptions to one short line. Shortcuts only show links under the signed-in role's own path.
 
 ### 10.5 Components and states

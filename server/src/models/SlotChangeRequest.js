@@ -9,6 +9,9 @@ const slotChangeRequestSchema = new mongoose.Schema(
     offering: { type: mongoose.Schema.Types.ObjectId, ref: 'CourseOffering' },
     currentSlot: mongoose.Schema.Types.ObjectId,
     replacementSlot: mongoose.Schema.Types.ObjectId,
+    // The one replacement session the student picked on their schedule, if they picked one.
+    requestedSlot: mongoose.Schema.Types.ObjectId,
+    requestedSlotSnapshot: mongoose.Schema.Types.Mixed,
     currentSlotSnapshot: mongoose.Schema.Types.Mixed,
     replacementSlotSnapshot: mongoose.Schema.Types.Mixed,
     courseCode: { type: String, required: true, trim: true, uppercase: true },

@@ -196,6 +196,30 @@ test('48 rejection records response without changing assignments', async () => {
   expect((await api('patch', `schedules/slot-change-requests/${row._id}/decision`, f.coordinator, { decision: 'Rejected', responseNote: 'No suitable slot' })).status).toBe(200);
   expect((await Draft.findById(f.draft._id)).courses[0].assignedSlots.map(String)).toEqual([String(f.offering.slots[0]._id)]);
 });
+test('40/47/48 a student requests one open session and staff may approve only that session', async () => {
+  await Offering.updateOne({ _id: f.offering._id }, { 'slots.2.assignedCount': 1 });
+  const [assigned] = (await api('get', 'schedules/slot-change-context', f.student)).body.courses[0].slots;
+  expect(assigned).toMatchObject({ groupNumber: 1, pendingRequest: false });
+  expect(assigned.options.map((s) => s.groupNumber)).toEqual([2]);
+  expect(assigned.options[0]).toMatchObject({ day: 'Monday', remainingSeats: 9 }); expect(assigned.options[0].clashes).toBeUndefined();
+  const body = { courseCode: f.course.code, currentSlotId: String(f.offering.slots[0]._id) };
+  for (const requestedSlotId of ['not-an-id', String(f.offering.slots[2]._id), String(f.offering.slots[0]._id)]) {
+    expect((await api('post', 'schedules/slot-change-requests', f.student, { ...body, requestedSlotId })).status).toBe(400);
+  }
+  expect(await SlotRequest.countDocuments()).toBe(0);
+  const r = await api('post', 'schedules/slot-change-requests', f.student, { ...body, requestedSlotId: String(f.offering.slots[1]._id) });
+  expect(r.status).toBe(201);
+  expect(r.body.request).toMatchObject({ status: 'Pending', toGroupNumber: null, requestedSlotSnapshot: { groupNumber: 2, day: 'Monday' } });
+  expect(r.body.request.replacementSlot).toBeUndefined();
+  expect((await api('get', 'schedules/slot-change-context', f.student)).body.courses[0].slots[0].pendingRequest).toBe(true);
+  await Offering.updateOne({ _id: f.offering._id }, { 'slots.2.assignedCount': 0 });
+  const detail = (await api('get', `schedules/slot-change-requests/${r.body.request._id}`, f.advisor)).body;
+  expect(detail.alternatives.map((s) => s.groupNumber)).toEqual([2]);
+  const decide = (slot) => api('patch', `schedules/slot-change-requests/${r.body.request._id}/decision`, f.advisor, { decision: 'Approved', replacementSlotId: String(slot._id) });
+  expect((await decide(f.offering.slots[2])).status).toBe(400);
+  expect((await decide(f.offering.slots[1])).status).toBe(200);
+  expect((await Draft.findById(f.draft._id)).courses[0].assignedSlots.map(String)).toEqual([String(f.offering.slots[1]._id)]);
+});
 test('34/35 offers and accepts only groups whose subjects exactly match', async () => {
   const extra = await Course.create({ code: 'CSEN 999', name: 'Extra', creditHours: 2, type: 'core' });
   const other = await Offering.create({ course: extra._id, term: f.term._id, published: true, slots: [

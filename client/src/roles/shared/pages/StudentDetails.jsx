@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { PageHeader, Card, DetailCard, Alert, Badge, Button, Field, StudentTypeBadge, WorkflowBadge, formatDateTime } from '../../../ui';
+import { PageHeader, Card, Alert, Badge, Button, Field, ConfirmDialog, StudentTypeBadge, WorkflowBadge, SheetSection, Fact, formatDateTime } from '../../../ui';
 import api, { getErrorMessage } from '../../../api';
 import { useToast } from '../../../feedback/ToastContext';
 import { useAuth } from '../../../context/AuthContext';
@@ -12,14 +12,8 @@ import { ROLE_PATHS } from '../../roleConfig';
 
 const show = (value) => (value === undefined || value === null || value === '' ? '—' : value);
 
-function Row({ label, children }) {
-  return (
-    <>
-      <dt>{label}</dt>
-      <dd>{children}</dd>
-    </>
-  );
-}
+const sentenceCase = (value) => (value ? value.charAt(0).toUpperCase() + value.slice(1) : value);
+
 
 export default function StudentDetails() {
   const { studentId } = useParams();
@@ -38,6 +32,8 @@ export default function StudentDetails() {
   const [assigning, setAssigning] = useState(false);
   const [projectSemester, setProjectSemester] = useState('Winter');
   const [addingProject, setAddingProject] = useState(false);
+  const [confirmingAccess, setConfirmingAccess] = useState(false);
+  const [savingAccess, setSavingAccess] = useState(false);
 
   useEffect(() => {
     setLoading(true);
@@ -116,6 +112,32 @@ export default function StudentDetails() {
   const standingTone = student?.academicStanding === 'Probation' ? 'warning' : 'success';
   const accountActive = student?.accountStatus === 'active';
 
+  // Req 10 - the Administrator switches the student's login access on or off, after a confirmation
+  // that says whether the student will be able to use their account.
+  const changeAccess = async () => {
+    setSavingAccess(true);
+    try {
+      const { data } = await api.patch(`/users/${student.id}/status`, { isActive: !accountActive });
+      setStudent((current) => ({ ...current, accountStatus: data.account.isActive ? 'active' : 'inactive' }));
+      toast.success(data.message);
+      setConfirmingAccess(false);
+    } catch (err) {
+      toast.error(getErrorMessage(err, 'Could not update the account status'));
+    } finally {
+      setSavingAccess(false);
+    }
+  };
+
+  // One primary action, chosen by what this role comes to the page to do.
+  let primaryAction = null;
+  if (student && user.role === 'Coordinator' && isAdvising) {
+    primaryAction = (
+      <Link className="btn btn-primary" to={`${base}/students/${student.id}/draft-schedule`}>
+        {student.scheduleStatus === 'Processed' ? 'View finalized schedule / reopen' : 'Build draft schedule'}
+      </Link>
+    );
+  }
+
   return (
     <>
       <PageHeader
@@ -124,12 +146,15 @@ export default function StudentDetails() {
         meta={student && (
           <>
             <StudentTypeBadge type={student.studentType} />
-            <Badge tone={accountActive ? 'success' : 'danger'}>{accountActive ? 'Active account' : 'Inactive account'}</Badge>
-            {student.academicStanding && <Badge tone={standingTone}>{student.academicStanding}</Badge>}
-            <WorkflowBadge status={student.workflowStatus} />
+            <Badge tone={accountActive ? 'success' : 'danger'}>{accountActive ? 'Active account' : 'Deactivated account'}</Badge>
           </>
         )}
-        actions={<Link className="btn btn-secondary" to={`${base}/students`}>Back to students</Link>}
+        actions={(
+          <div className="toolbar is-flush">
+            {primaryAction}
+            <Link className="btn btn-secondary" to={`${base}/students`}>Back to students</Link>
+          </div>
+        )}
       />
 
       {loading && <Alert>Loading student…</Alert>}
@@ -138,62 +163,109 @@ export default function StudentDetails() {
 
       {student && (
         <>
-          {/* Packed columns: cards of different heights leave no empty gaps (same layout as the home pages). */}
-          <div className="home-grid">
-            <DetailCard title="Personal">
-              <dl className="details-list">
-                <Row label="Full name">{student.fullName}</Row>
-                <Row label="GUC email">{student.email}</Row>
-                <Row label="Student ID">{show(student.studentId)}</Row>
-                <Row label="Student type"><StudentTypeBadge type={student.studentType} /></Row>
-                <Row label="Account">
-                  <Badge tone={accountActive ? 'success' : 'danger'}>{student.accountStatus}</Badge>
-                </Row>
+          {/* One surface for the facts about this student: sections are divided by rules, not boxed in separate cards. */}
+          <div className="card detail-sheet">
+            <SheetSection title="Status">
+              <dl className="fact-grid">
+                <Fact label="Workflow status"><WorkflowBadge status={student.workflowStatus} /></Fact>
+                <Fact label="Blocking step">{show(student.blockingStep)}</Fact>
+                <Fact label="Schedule status">{show(student.scheduleStatus)}</Fact>
+                {isAdvising && <Fact label="Advising reason">{show(student.advisingReason)}</Fact>}
+                <Fact label="Last updated">{formatDateTime(student.updatedAt)}</Fact>
               </dl>
-            </DetailCard>
+            </SheetSection>
 
-            <DetailCard title="Academic">
-              <dl className="details-list">
-                <Row label="Faculty">{show(student.faculty)}</Row>
-                <Row label="Major">{show(student.major)}</Row>
-                <Row label="Current semester">{show(student.currentSemester)}</Row>
-                <Row label="Study group">{show(student.studyGroup)}</Row>
-                <Row label="GPA (0.7 best, 5.0 worst)">{show(student.gpa?.toFixed(1))}</Row>
-                <Row label="Academic standing">
+            <SheetSection title="Academic record">
+              <dl className="fact-grid">
+                <Fact label="Faculty">{show(student.faculty)}</Fact>
+                <Fact label="Major">{show(student.major)}</Fact>
+                <Fact label="Current semester">{show(student.currentSemester)}</Fact>
+                <Fact label="Study group">{show(student.studyGroup)}</Fact>
+                <Fact label="GPA">
+                  {show(student.gpa?.toFixed(1))}
+                  <span className="fact-hint">0.7 best, 5.0 worst</span>
+                </Fact>
+                <Fact label="Academic standing">
                   {student.academicStanding ? <Badge tone={standingTone}>{student.academicStanding}</Badge> : '—'}
-                </Row>
-                <Row label="Enrollment">{show(student.enrollmentStatus)}</Row>
-                <Row label="Standard credit-hour allowance">{show(student.standardCreditHourAllowance)}</Row>
-                {(Number(student.gpa) >= 3.7 || student.academicStanding === 'Probation')
-                  && <Row label="Maximum credit hours on probation">{show(student.creditHourAllowance)}</Row>}
-                <Row label="Bachelor project eligible">{show(student.bachelorProjectEligible ? 'Yes' : 'No')}</Row>
-                {student.bachelorProjectSemester && <Row label="Bachelor project">Added for the {student.bachelorProjectSemester} term</Row>}
+                </Fact>
+                <Fact label="Enrollment">{show(sentenceCase(student.enrollmentStatus))}</Fact>
               </dl>
-            </DetailCard>
+            </SheetSection>
+
+            <SheetSection title="Credit hours">
+              <dl className="fact-grid">
+                <Fact label="Standard credit-hour allowance">{show(student.standardCreditHourAllowance)}</Fact>
+                {(Number(student.gpa) >= 3.7 || student.academicStanding === 'Probation')
+                  && <Fact label="Maximum credit hours on probation">{show(student.creditHourAllowance)}</Fact>}
+                <Fact label="Bachelor project eligible">{student.bachelorProjectEligible ? 'Yes' : 'No'}</Fact>
+                {student.bachelorProjectSemester && <Fact label="Bachelor project">Added for the {student.bachelorProjectSemester} term</Fact>}
+              </dl>
+            </SheetSection>
 
             {isAdvising && (
-              <DetailCard title="Advisor">
+              <SheetSection title="Advisor">
                 {student.advisor ? (
-                  <dl className="details-list">
-                    <Row label="Name">{student.advisor.fullName}</Row>
-                    <Row label="GUC email">{student.advisor.email}</Row>
+                  <dl className="fact-grid">
+                    <Fact label="Name">{student.advisor.fullName}</Fact>
+                    <Fact label="GUC email" className="is-span-2">{student.advisor.email}</Fact>
                   </dl>
                 ) : (
                   <p className="text-muted m-0">No advisor assigned</p>
                 )}
-              </DetailCard>
+              </SheetSection>
             )}
 
-            <DetailCard title="Workflow">
-              <dl className="details-list">
-                <Row label="Workflow status"><WorkflowBadge status={student.workflowStatus} /></Row>
-                <Row label="Advising reason">{show(student.advisingReason)}</Row>
-                <Row label="Schedule status">{show(student.scheduleStatus)}</Row>
-                <Row label="Blocking step">{show(student.blockingStep)}</Row>
-                <Row label="Last updated">{formatDateTime(student.updatedAt)}</Row>
-              </dl>
-            </DetailCard>
+            <SheetSection title="Related pages">
+              <nav className="toolbar is-flush" aria-label="Related pages">
+                <Link className="btn btn-secondary" to={`${base}/students/${student.id}/schedule`}>View current schedule</Link>
+                {isAdvising && <Link className="btn btn-secondary" to={`${base}/students/${student.id}/schedule-history`}>Schedule history</Link>}
+                {user.role === 'Coordinator' && (
+                  <>
+                    <Link className="btn btn-secondary" to={`${base}/students/${student.id}/history`}>Academic history</Link>
+                    <Link className="btn btn-secondary" to={`${base}/students/${student.id}/transcript`}>Transcript</Link>
+                    {hasGraduationPlan && (
+                      <Link className="btn btn-secondary" to={`${base}/students/${student.id}/graduation-plan`}>View graduation plan</Link>
+                    )}
+                  </>
+                )}
+                {user.role === 'Coordinator' && isAdvising && (
+                  <>
+                    <Link className="btn btn-secondary" to={`${base}/students/${student.id}/preferences`}>Scheduling preferences</Link>
+                    <Link className="btn btn-secondary" to={`${base}/students/${student.id}/mandatory-courses`}>Mandatory courses</Link>
+                  </>
+                )}
+              </nav>
+            </SheetSection>
+
+            {user.role === 'Administrator' && (
+              <SheetSection title="Access">
+                <div className="access-row">
+                  <button type="button" role="switch" aria-checked={accountActive} aria-label="Account access"
+                          className="access-switch" disabled={savingAccess} onClick={() => setConfirmingAccess(true)}>
+                    <span className="access-switch-track" aria-hidden="true"><span className="access-switch-thumb" /></span>
+                    <span>{accountActive ? 'Active' : 'Deactivated'}</span>
+                  </button>
+                  <p className="text-muted m-0">
+                    {accountActive ? `${student.fullName} can log in to their account.` : `${student.fullName} cannot log in to their account.`}
+                  </p>
+                </div>
+              </SheetSection>
+            )}
           </div>
+
+          <ConfirmDialog
+            open={confirmingAccess}
+            title={accountActive ? `Deactivate ${student.fullName}'s account?` : `Activate ${student.fullName}'s account?`}
+            message={accountActive
+              ? `${student.fullName} will no longer be able to log in to their account. Their academic, scheduling and audit history is kept, and you can activate the account again at any time.`
+              : `${student.fullName} will be able to log in to their account again.`}
+            confirmLabel={accountActive ? 'Yes, deactivate' : 'Yes, activate'}
+            confirmVariant={accountActive ? 'danger' : 'primary'}
+            busyLabel="Saving…"
+            busy={savingAccess}
+            onConfirm={changeAccess}
+            onCancel={() => setConfirmingAccess(false)}
+          />
 
           {user.role === 'Coordinator' && isNormal && (
             <Card title="Standard schedule group">
@@ -239,32 +311,6 @@ export default function StudentDetails() {
               )}
             </Card>
           )}
-
-          <Card title="Related pages">
-            <div className="toolbar is-flush">
-              <Link className="btn btn-secondary" to={`${base}/students/${student.id}/schedule`}>View current schedule</Link>
-              {isAdvising && <Link className="btn btn-secondary" to={`${base}/students/${student.id}/schedule-history`}>Schedule history</Link>}
-              {user.role === 'Administrator' && (
-                <Link className="btn btn-primary" to={`${base}/students/${student.id}/account`}>Manage account</Link>
-              )}
-              {user.role === 'Coordinator' && (
-                <>
-                  <Link className="btn btn-secondary" to={`${base}/students/${student.id}/history`}>Academic history</Link>
-                  <Link className="btn btn-secondary" to={`${base}/students/${student.id}/transcript`}>Transcript</Link>
-                  {hasGraduationPlan && (
-                    <Link className="btn btn-primary" to={`${base}/students/${student.id}/graduation-plan`}>View graduation plan</Link>
-                  )}
-                </>
-              )}
-              {user.role === 'Coordinator' && isAdvising && (
-                <>
-                  <Link className="btn btn-secondary" to={`${base}/students/${student.id}/preferences`}>Scheduling preferences</Link>
-                  <Link className="btn btn-secondary" to={`${base}/students/${student.id}/mandatory-courses`}>Mandatory courses</Link>
-                  <Link className="btn btn-primary" to={`${base}/students/${student.id}/draft-schedule`}>{student.scheduleStatus === 'Processed' ? 'View finalized schedule / reopen' : 'Build draft schedule'}</Link>
-                </>
-              )}
-            </div>
-          </Card>
         </>
       )}
     </>

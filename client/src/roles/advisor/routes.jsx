@@ -11,7 +11,6 @@ import Transcript from '../shared/pages/Transcript';
 import StudentPreferences from '../shared/pages/StudentPreferences';
 import MandatoryCourses from '../shared/pages/MandatoryCourses';
 import DraftSchedule from '../shared/pages/DraftSchedule';
-import Notifications from '../shared/pages/Notifications';
 import Profile from '../shared/pages/Profile';
 import MandatoryCourseRemovalForm from './pages/MandatoryCourseRemovalForm';
 import GraduationPlans from './pages/GraduationPlans';
@@ -40,7 +39,6 @@ export default function AdvisorRoutes() {
         <Route path="extra-hours-requests/:id" element={<ExtraHoursRequestDetails />} />
         <Route path="graduation-plans" element={<GraduationPlans />} />
         <Route path="students/:studentId/graduation-plan" element={<GraduationPlanView />} />
-        <Route path="notifications" element={<Notifications />} />
         <Route path="profile" element={<Profile />} />
         <Route path="*" element={<Navigate to="/advisor" replace />} />
       </Routes>

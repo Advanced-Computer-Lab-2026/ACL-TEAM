@@ -6,7 +6,16 @@ const searchBox = async (page, name) => {
   if (await toggle.count()) await toggle.click();
   return page.getByRole('searchbox', { name, exact: true });
 };
+// Filters live in a dialog opened from the round sliders button: open it, run the steps inside, close it.
+async function inFilters(page, steps) {
+  const dialog = page.getByRole('dialog', { name: 'Filters' });
+  await page.getByRole('button', { name: /^Filters/ }).click();
+  await steps(dialog);
+  await dialog.getByRole('button', { name: 'Close filters' }).click();
+}
 const row = (page, name) => page.getByRole('row').filter({ has: page.getByRole('link', { name, exact: true }) });
+const toggle = (page, name) => row(page, name).getByRole('button', { name: `Details for ${name}`, exact: true });
+const details = (page, name) => page.getByRole('region', { name: `Details for ${name}`, exact: true });
 async function login(page) {
   await page.goto('/login');
   await page.getByLabel('GUC email').fill('coordinator@guc.edu.eg');
@@ -91,11 +100,11 @@ test('general pending-work search matches students while the Advisor filter sele
   await search.fill('Samira Advisor');
   await expect(tasks).toHaveCount(0);
   await search.fill('');
-  await page.getByLabel('Advisor', { exact: true }).selectOption({ label: 'Samira Advisor' });
+  await inFilters(page, (f) => f.getByLabel('Advisor', { exact: true }).selectOption({ label: 'Samira Advisor' }));
   await expect(tasks).toHaveCount(1);
   await expect(tasks.first()).toContainText('Basma Plan Student');
 
-  await search.fill('not-found');
+  await (await searchBox(page, 'Search students')).fill('not-found');
   await expect(tasks).toHaveCount(0);
   await expect(page.getByText('No pending tasks match these filters. Use Awaiting action to see all pending tasks.')).toBeVisible();
 });
@@ -140,7 +149,7 @@ test('pending tasks support filtering, grouping, reload and relevant follow-up l
   await login(page);
   const data = await workflowSnapshot(page);
   await page.getByRole('button', { name: /^Awaiting action/ }).click();
-  await page.getByLabel('Request type', { exact: true }).selectOption('slot_change');
+  await inFilters(page, (f) => f.getByLabel('Request type', { exact: true }).selectOption('slot_change'));
   await expect(page.getByRole('table', { name: 'Pending tasks' }).locator('tbody tr')).toHaveCount(1);
   await expect(page.getByRole('status')).toContainText('1 of');
   await page.getByLabel('Group by', { exact: true }).selectOption('advisor');
@@ -152,17 +161,17 @@ test('pending tasks support filtering, grouping, reload and relevant follow-up l
   await page.getByRole('table', { name: 'Pending tasks' }).getByRole('link', { name: 'View student', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Gamal Changes', exact: true })).toBeVisible();
   await page.goBack();
-  await page.getByLabel('Request type', { exact: true }).selectOption('removal');
+  await inFilters(page, (f) => f.getByLabel('Request type', { exact: true }).selectOption('removal'));
   await page.getByRole('table', { name: 'Pending tasks' }).getByRole('link', { name: 'Open request', exact: true }).click();
   await expect(page).toHaveURL(/\/mandatory-course-removal-requests\//);
   await page.goBack();
   await page.getByRole('button', { name: /^Awaiting action/ }).click();
   const advisor = data.students.find((student) => student.fullName === 'Gamal Changes').advisor._id;
-  await page.getByLabel('Advisor', { exact: true }).selectOption(advisor);
+  await inFilters(page, (f) => f.getByLabel('Advisor', { exact: true }).selectOption(advisor));
   const expected = data.students.filter((student) => student.advisor?._id === advisor)
     .reduce((count, student) => count + student.pendingCount, 0);
   await expect(page.getByRole('table', { name: 'Pending tasks' }).locator('tbody tr')).toHaveCount(expected);
-  await page.getByLabel('Student type', { exact: true }).selectOption('Normal Student');
+  await inFilters(page, (f) => f.getByLabel('Student type', { exact: true }).selectOption('Normal Student'));
   await expect(page.getByRole('table', { name: 'Pending tasks' }).locator('tbody tr')).toHaveCount(1);
   await page.getByRole('button', { name: /^All students/ }).click();
   await expect(page.getByRole('heading', { name: 'Tasks awaiting action', exact: true })).toHaveCount(0);
@@ -199,12 +208,15 @@ test('Coordinator sees every student and all system-derived stages, with complet
   }
   await expect(page.locator('main')).not.toContainText('FORGED');
   await expect(page.locator('main')).not.toContainText('MANUAL OVERRIDE');
-  await row(page, 'Basma Completed Swap').locator('summary').click();
-  await expect(row(page, 'Basma Completed Swap')).toContainText('Completed');
-  await expect(row(page, 'Basma Completed Swap')).toContainText('Opened (history)');
-  await row(page, 'Gamal Changes').locator('summary').click();
-  await expect(row(page, 'Gamal Changes')).toContainText('Mandatory removal');
-  await expect(row(page, 'Gamal Changes').getByRole('link', { name: 'Open request' })).toBeVisible();
+  await toggle(page, 'Basma Completed Swap').click();
+  await expect(toggle(page, 'Basma Completed Swap')).toHaveAttribute('aria-expanded', 'true');
+  await expect(details(page, 'Basma Completed Swap')).toContainText('Completed');
+  await expect(details(page, 'Basma Completed Swap')).toContainText('Opened (history)');
+  await expect(details(page, 'Basma Completed Swap').getByRole('listitem').filter({ hasText: 'Group swap · Completed' })).toBeVisible();
+  await toggle(page, 'Gamal Changes').click();
+  await expect(details(page, 'Gamal Changes')).toContainText('Mandatory removal');
+  await expect(details(page, 'Gamal Changes').getByRole('listitem').filter({ hasText: 'Mandatory removal' })
+    .getByRole('link', { name: 'View details' })).toBeVisible();
   await page.screenshot({ path: 'test-results/pending-work/desktop-dashboard.png', fullPage: true });
 });
 
@@ -214,12 +226,12 @@ test('search, filters and all three groupings work and survive a reload', async 
   await page.getByLabel('Group by', { exact: true }).selectOption('advisor');
   await expect(page.getByRole('region', { name: 'Dr. Omar Hassan workflows' })).toBeVisible();
   await expect(page.getByRole('region', { name: 'Unassigned workflows' })).toBeVisible();
-  await page.getByLabel('Advisor', { exact: true }).selectOption(fixture.otherAdvisor);
+  await inFilters(page, (f) => f.getByLabel('Advisor', { exact: true }).selectOption(fixture.otherAdvisor));
   await expect(page.getByRole('link', { name: 'Eman Draft', exact: true })).toHaveCount(0);
   await page.getByRole('button', { name: 'Clear filters' }).click();
-  await page.getByLabel('Student type', { exact: true }).selectOption('Advising Student');
+  await inFilters(page, (f) => f.getByLabel('Student type', { exact: true }).selectOption('Advising Student'));
   await expect(page.getByRole('link', { name: 'Ali Open Swap', exact: true })).toHaveCount(0);
-  await page.getByLabel('Request type', { exact: true }).selectOption('slot_change');
+  await inFilters(page, (f) => f.getByLabel('Request type', { exact: true }).selectOption('slot_change'));
   await page.getByLabel('Group by', { exact: true }).selectOption('requestType');
   await expect(page.getByRole('region', { name: 'Slot change workflows' })).toBeVisible();
   await expect(page.getByRole('status')).toContainText('1 of 14 students');
@@ -280,9 +292,10 @@ test('mobile cards fit the viewport and grouping is operable with a keyboard', a
   await page.getByLabel('Group by', { exact: true }).focus();
   await page.keyboard.press('End'); await page.keyboard.press('Enter');
   await expect(page.getByRole('region', { name: 'Dr. Omar Hassan workflows' })).toBeVisible();
-  await row(page, 'Gamal Changes').locator('summary').focus();
+  await toggle(page, 'Gamal Changes').focus();
   await page.keyboard.press('Enter');
-  await expect(row(page, 'Gamal Changes').getByRole('link', { name: 'Open request' })).toBeVisible();
+  await expect(details(page, 'Gamal Changes').getByRole('listitem').filter({ hasText: 'Mandatory removal' })
+    .getByRole('link', { name: 'View details' })).toBeVisible();
   await page.screenshot({ path: 'test-results/pending-work/mobile-dashboard.png', fullPage: true });
   await page.setViewportSize({ width: 812, height: 375 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);

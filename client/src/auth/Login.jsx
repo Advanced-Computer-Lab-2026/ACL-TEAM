@@ -2,7 +2,8 @@ import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { ROLE_PATHS } from '../roles/roleConfig';
-import { Card, Field, Button, Alert, MenuIcon } from '../ui';
+import { Card, Field, Button, Alert } from '../ui';
+import AuthLayout from '../layouts/AuthLayout';
 
 // Req 1 - Member 1
 export default function Login() {
@@ -27,19 +28,19 @@ export default function Login() {
   };
 
   return (
-    <main className="auth-page">
-      <p className="auth-brand"><MenuIcon name="schedule" />Schedule Management</p>
+    <AuthLayout>
       <Card title="Log in" titleAs="h1">
+        <p className="auth-lead">Use your GUC email and password</p>
         <form onSubmit={handleSubmit}>
           {error && <Alert kind="error">{error}</Alert>}
           <Field label="GUC email" name="email" type="email" autoComplete="email" value={email}
                  onChange={(e) => setEmail(e.target.value)} required />
           <Field label="Password" name="password" type="password" autoComplete="current-password" value={password}
+                 labelAside={<Link to="/reset-password">Forgot your password?</Link>}
                  onChange={(e) => setPassword(e.target.value)} required />
-          <Button type="submit" disabled={loading}>{loading ? 'Logging in...' : 'Log in'}</Button>
+          <Button type="submit" disabled={loading}>{loading ? 'Logging in…' : 'Log in'}</Button>
         </form>
-        <p><Link to="/reset-password">Forgot your password?</Link></p>
       </Card>
-    </main>
+    </AuthLayout>
   );
 }
