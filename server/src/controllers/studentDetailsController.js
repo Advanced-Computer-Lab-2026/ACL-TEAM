@@ -169,6 +169,8 @@ exports.assignBachelorProject = async (req, res) => {
 
     const preferences = await SchedulingPreference.findOne({ student: student._id }).lean();
     const draft = await AdvisingScheduleDraft.findOne({ student: student._id });
+    const previousDraft = draft ? { status: draft.status, updatedAt: draft.updatedAt,
+      projectSemester: draft.bachelorProject?.semester } : null;
     const scheduleDraft = draft || new AdvisingScheduleDraft({
       student: student._id,
       advisor: student.advisor || req.user._id,
@@ -179,6 +181,9 @@ exports.assignBachelorProject = async (req, res) => {
     // A finalized schedule is changed only through Reopen schedule, which records a reason.
     if (scheduleDraft.status === 'Processed' || scheduleDraft.processedAt) {
       return res.status(409).json({ message: 'This schedule is processed. Reopen it before adding the bachelor project.' });
+    }
+    if (scheduleDraft.bachelorProject?.semester === semester) {
+      return res.status(409).json({ message: `The bachelor project is already added to this schedule for ${semester}.` });
     }
     const currentTerm = scheduleDraft.term ? await Term.findById(scheduleDraft.term).lean() : null;
     if (currentTerm && currentTerm.name !== semester && scheduleDraft.courses.length) {
@@ -203,14 +208,26 @@ exports.assignBachelorProject = async (req, res) => {
       approvalStatus: 'Pending',
       paymentStatus: 'Awaiting Payment Choice',
     };
-    await scheduleDraft.save();
+    const savedDraft = draft ? await AdvisingScheduleDraft.findOneAndUpdate(
+      { _id: draft._id, status: previousDraft.status, updatedAt: previousDraft.updatedAt,
+        'bachelorProject.semester': previousDraft.projectSemester || { $exists: false } },
+      { $set: { term: scheduleDraft.term, status: scheduleDraft.status, blockingStep: scheduleDraft.blockingStep,
+        bachelorProject: scheduleDraft.bachelorProject } },
+      { new: true, runValidators: true }
+    ) : await scheduleDraft.save();
+    if (!savedDraft) {
+      return res.status(409).json({ message: 'This schedule changed while adding the bachelor project. Refresh the page.' });
+    }
     await recordWorkflowAction(req, student, 'draft', 'Draft');
     return res.json({
       message: `Bachelor project added to the ${semester} draft schedule. Extra-hours approval and payment are pending.`
         + (overLimit ? ` The draft now has ${coreCount} core and ${humaCount} humanities courses; with the project at most two of each are allowed, so remove the extra courses.` : ''),
-      draft: scheduleDraft,
+      draft: savedDraft,
     });
   } catch (error) {
+    if (error.code === 11000) {
+      return res.status(409).json({ message: 'This schedule changed while adding the bachelor project. Refresh the page.' });
+    }
     console.error('Could not add the bachelor project:', error.message);
     res.status(500).json({ message: 'Could not add the bachelor project' });
   }
