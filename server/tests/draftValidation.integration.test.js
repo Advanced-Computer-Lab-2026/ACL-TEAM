@@ -175,6 +175,10 @@ test('81 blocks invalid drafts and unresolved project approval or payment choice
   await Draft.updateOne({ _id: draft._id }, { 'bachelorProject.approvalStatus': 'Approved' });
   expect((await processDraft()).status).toBe(409);
   await Draft.updateOne({ _id: draft._id }, { paymentChoice: 'Cash' });
+  expect((await processDraft()).status).toBe(409);
+  await require('../src/models/ExtraHoursRequest').create({ student: student._id, advisor: advisor._id, term: term._id,
+    items: [{ course: course._id, code: course.code, name: course.name, creditHours: course.creditHours }],
+    decision: { status: 'Approved' }, settlement: { status: 'Paid' } });
   expect((await processDraft()).status).toBe(200);
 });
 

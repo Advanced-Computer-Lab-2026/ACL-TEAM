@@ -8,6 +8,7 @@ const AdvisingScheduleDraft = require('../models/AdvisingScheduleDraft');
 const MandatoryCourseRemovalRequest = require('../models/MandatoryCourseRemovalRequest');
 const ROLES = require('../constants/roles');
 const validateAdvisingDraft = require('../utils/validateAdvisingDraft');
+const { bachelorCategory, bachelorProjectState } = require('../utils/bachelorProjectRules');
 const recordWorkflowAction = require('../utils/recordWorkflowAction');
 const { notifyAdvisingScheduleReview } = require('../services/notificationService');
 const { notifyAfterCommit, transaction, overlaps } = require('../utils/requestScheduleRules');
@@ -79,6 +80,13 @@ async function buildContext(student, draft, requestedTermId, session = null) {
   } else results.push(...await Promise.all(queries));
   const [courses, registrations, approvedRemovals, offerings, pendingSlotRequests, extraRequests] = results;
 
+  // Normalize older catalogue rows for the bachelor companion-course limits.
+  if (draft?.bachelorProject) {
+    for (const course of courses) {
+      if (bachelorCategory(course) === 'huma') course.type = 'huma';
+    }
+  }
+
   const courseByCode = new Map(courses.map((course) => [course.code, course]));
   const offeringByCourse = new Map(offerings.map((offering) => [String(offering.course), offering]));
   // Registrations materialized by processing this same draft are not prior study.
@@ -144,9 +152,11 @@ function toResponse(student, draft, context) {
         termLocked: Boolean(draft.term),
         mandatorySelected: Boolean(draft.mandatorySelectedAt),
         courses: draftCourses.map(({ courseCode, courseName, category, creditHours, mandatory }) =>
-          ({ courseCode, courseName, category, creditHours, mandatory: Boolean(mandatory), slots: slotsFor(courseCode, context) }))
+          ({ courseCode, courseName, category: draft.bachelorProject
+            ? bachelorCategory(context.courseByCode.get(courseCode) || { courseCode, courseName, category }) : category,
+          creditHours, mandatory: Boolean(mandatory), slots: slotsFor(courseCode, context) }))
           .map((course, index) => ({ ...course, assignedSlots: (draftCourses[index].assignedSlots || []).map(String) })),
-        bachelorProject: draft.bachelorProject || null,
+        bachelorProject: bachelorProjectState(draft, context.extraRequests, context.courseByCode),
         note: draft.note || '',
         savedAt: draft.savedAt || null,
         savedBy: draft.savedByName || null,
@@ -216,6 +226,9 @@ exports.selectMandatoryCourses = async (req, res) => {
     const draft = await loadEditableDraft(student);
     const context = await buildContext(student, draft, req.body.termId);
     if (!context.term) return res.status(409).json({ message: 'No academic term exists to schedule courses in' });
+    if (draft.bachelorProject && draft.bachelorProject.semester !== context.term.name) {
+      return res.status(409).json({ message: 'Select the same term as the bachelor project before adding courses.' });
+    }
 
     const mandatoryByCode = new Map(context.mandatory.map((course) => [course.code, course]));
     const selected = [...new Set(codes.map((code) => code.trim()))];
@@ -295,8 +308,8 @@ exports.addCourse = async (req, res) => {
 
     // Req 60 - with the bachelor project, at most two core and two humanities courses.
     if (draft.bachelorProject) {
-      const isHuma = eligible.category === 'huma';
-      const sameKind = draft.courses.filter((course) => (course.category === 'huma') === isHuma).length;
+      const isHuma = bachelorCategory(context.courseByCode.get(code)) === 'huma';
+      const sameKind = draft.courses.filter((course) => (bachelorCategory(course) === 'huma') === isHuma).length;
       if (sameKind >= 2) {
         return res.status(409).json({
           message: `With the bachelor project the schedule may include at most two ${isHuma ? 'humanities' : 'core'} courses`,

@@ -5,7 +5,7 @@ import api, { getErrorMessage } from '../../../api';
 import useApiData from '../../../hooks/useApiData';
 import { formatPaymentDateTime } from '../../shared/components/ExtraHoursRequestCards';
 import {
-  DECISION_TONE, SETTLEMENT_TONE, RECORD_TONE, egp, day, hoursText, settlementText, recordStatusText,
+  DECISION_TONE, SETTLEMENT_TONE, RECORD_TONE, egp, day, hoursText, settlementText, recordStatusText, pendingReversalOf,
 } from '../../shared/extraHoursFormat';
 
 // Req 95 - Advising Student: the extra-hours requests my Advisor made for me, with the
@@ -32,9 +32,10 @@ const requestColumns = [
   { key: 'decision', header: 'Coordinator decision', render: (r) => <Badge tone={DECISION_TONE[r.decision.status] || 'neutral'}>{r.decision.status}</Badge> },
   {
     key: 'settlement', header: 'Settlement status',
-    render: (r) => (r.settlement.status
+    render: (r) => (<>{r.settlement.status
       ? <Badge tone={SETTLEMENT_TONE[r.settlement.status] || 'neutral'}>{r.settlement.status}</Badge>
-      : <span className="text-muted text-small">{r.decision.status === 'Pending' ? 'After approval' : '—'}</span>),
+      : <span className="text-muted text-small">{r.decision.status === 'Pending' ? 'After approval' : '—'}</span>}
+      {pendingReversalOf(r) && <><br /><Badge tone="warning">{pendingReversalOf(r).action}</Badge></>}</>),
   },
   { key: 'submittedAt', header: 'Submitted', render: (r) => <span className="text-nowrap">{day(r.submittedAt)}</span> },
 ];

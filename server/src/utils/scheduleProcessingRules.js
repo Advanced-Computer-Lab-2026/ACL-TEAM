@@ -1,4 +1,5 @@
 const validate = require('./validateAdvisingDraft');
+const { bachelorCoverage } = require('./bachelorProjectRules');
 
 module.exports = function processingRules(draft, context) {
   const validation = validate(draft, context);
@@ -10,9 +11,10 @@ module.exports = function processingRules(draft, context) {
   if (context.pendingSlotRequests?.length) add('PENDING_SLOT_CHANGES', `Resolve or withdraw all ${context.pendingSlotRequests.length} pending slot-change requests before processing.`);
   const project = draft?.bachelorProject;
   if (draft?.settlementDecision === 'Rejected') add('SETTLEMENT_REJECTED', 'Resolve the rejected settlement before processing.');
-  if (project && project.paymentStatus !== 'Not Required' && project.paymentStatus !== 'Paid'
-    && !['Approved', 'Deferred'].includes(draft.settlementDecision) && !draft.paymentChoice) {
-    add('PAYMENT_CHOICE_REQUIRED', 'Choose how to pay the bachelor-project charges before processing.');
+  if (project) {
+    for (const course of bachelorCoverage(draft, context.extraRequests, context.courseByCode)) {
+      if (!course.settled) add('PAYMENT_CHOICE_REQUIRED', `Pay or defer all extra-hours charges for ${course.code} taken with the bachelor project before processing.`);
+    }
   }
   const codes = new Set((draft?.courses || []).map((c) => c.courseCode));
   const resolvedExtraPayment = (context.extraRequests || []).some((r) => r.decision?.status === 'Approved'

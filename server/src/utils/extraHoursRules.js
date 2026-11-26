@@ -1,4 +1,5 @@
 const { PRICE_PER_HOUR, MAX_TOTAL_HOURS, MAX_EXTRA_NOT_GRADUATING } = require('../constants/extraHours');
+const { bachelorCategory } = require('./bachelorProjectRules');
 
 // Req 83 - rules for an Advisor's extra-hours request. Pure functions: the controller
 // loads the data and these decide what may be requested.
@@ -117,7 +118,7 @@ function requestableCourses(context, draft, requests = []) {
       courseId: catalogCourse._id,
       code: course.code,
       name: course.name,
-      category: course.category || catalogCourse.type,
+      category: draft?.bachelorProject ? bachelorCategory(catalogCourse) : course.category || catalogCourse.type,
       creditHours: catalogCourse.creditHours,
       mandatory,
       repeated,
@@ -127,14 +128,14 @@ function requestableCourses(context, draft, requests = []) {
   };
 
   return [
-    ...(context.mandatory || []).filter((course) => course.offeredInTerm && !inDraft.has(course.code)).map((course) => toCourse(course, true)),
-    ...(context.eligible || []).filter((course) => !inDraft.has(course.code)).map((course) => toCourse(course, false)),
-  ].filter(Boolean);
+    ...(context.mandatory || []).filter((course) => course.offeredInTerm && (draft?.bachelorProject || !inDraft.has(course.code))).map((course) => toCourse(course, true)),
+    ...(context.eligible || []).filter((course) => draft?.bachelorProject || !inDraft.has(course.code)).map((course) => toCourse(course, false)),
+  ].filter((course) => course && (!draft?.bachelorProject || course.code !== draft.bachelorProject.courseCode));
 }
 
 // Checks the courses and hours sent by the Advisor. Returns the items to save, or the
 // problem with each course keyed by its code (`items` for the list as a whole).
-function validateItems(rawItems, courses) {
+function validateItems(rawItems, courses, fullCourseHours = false) {
   const errors = {};
   if (!Array.isArray(rawItems) || !rawItems.length) {
     return { items: [], errors: { items: 'Choose at least one course and the extra hours it needs' } };
@@ -166,6 +167,10 @@ function validateItems(rawItems, courses) {
       continue;
     }
     const hours = Number(raw.hours);
+    if (fullCourseHours && hours !== course.creditHours) {
+      errors[code] = `Courses taken with the bachelor project require approval and payment for all ${course.creditHours} credit hours of ${code}`;
+      continue;
+    }
     if (!Number.isInteger(hours) || hours < 1 || hours > course.creditHours) {
       errors[code] = `Request a whole number of hours from 1 to ${course.creditHours} for ${code}`;
       continue;

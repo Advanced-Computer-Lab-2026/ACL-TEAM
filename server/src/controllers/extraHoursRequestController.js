@@ -4,6 +4,7 @@ const Term = require('../models/Term');
 const AdvisingScheduleDraft = require('../models/AdvisingScheduleDraft');
 const ExtraHoursRequest = require('../models/ExtraHoursRequest');
 const FinancialRecord = require('../models/FinancialRecord');
+const FinancialReversalRequest = require('../models/FinancialReversalRequest');
 const ROLES = require('../constants/roles');
 const {
   PRICE_PER_HOUR, MAX_TOTAL_HOURS, MAX_EXTRA_NOT_GRADUATING, DECISIONS, SETTLEMENT_OPTIONS, SETTLEMENT_STATUSES,
@@ -14,6 +15,7 @@ const { buildGraduationPlan, futureTerms, GraduationPlanError } = require('../se
 const { calculateCreditHourAllowances } = require('../utils/advisingStudentSummary');
 const recordWorkflowAction = require('../utils/recordWorkflowAction');
 const approveBachelorProject = require('../utils/approveBachelorProject');
+const { bachelorSelectionError } = require('../utils/bachelorProjectRules');
 const { notifyExtraHoursDecision, notifyExtraHoursWithdrawn, notifyCoordinators } = require('../services/notificationService');
 const { isSettleable, nextInstallmentLabel } = require('./extraHoursSettlementController');
 const {
@@ -56,7 +58,20 @@ const person = (user) => (user && typeof user === 'object' && user._id
 
 // One request as the Advisor, the Coordinator (req 84) and the student (req 95) see it.
 // The Advisor's note on submission is written for the Coordinator, so students do not get it.
-function toRow(request, { forStudent = false } = {}) {
+async function pendingReversalsFor(requestIds) {
+  const byRequest = new Map();
+  if (!requestIds.length) return byRequest;
+  const pending = await FinancialReversalRequest.find({ request: { $in: requestIds }, status: 'Pending' })
+    .select('request kind reason student createdAt').populate('student', 'fullName email').sort({ createdAt: 1 }).lean();
+  for (const reversal of pending) {
+    const key = String(reversal.request);
+    if (!byRequest.has(key)) byRequest.set(key, []);
+    byRequest.get(key).push({ action: `${reversal.kind} requested`, by: reversal.student, note: reversal.reason, at: reversal.createdAt });
+  }
+  return byRequest;
+}
+
+function toRow(request, { forStudent = false, pendingReversals = [] } = {}) {
   const student = request.student && typeof request.student === 'object' && request.student._id ? request.student : null;
   const term = request.term && typeof request.term === 'object' && request.term._id ? request.term : null;
   return {
@@ -82,7 +97,7 @@ function toRow(request, { forStudent = false } = {}) {
     settlement: { option: request.settlement?.option || null, status: request.settlement?.status || null },
     hoursActive: Boolean(request.hoursActive),
     submittedAt: request.createdAt,
-    history: (request.history || []).map(({ action, by, note, at }) => ({
+    history: [...(request.history || []), ...pendingReversals].sort((a, b) => new Date(a.at) - new Date(b.at)).map(({ action, by, note, at }) => ({
       action, by: person(by), note: forStudent && action === 'Submitted' ? '' : note || '', at,
     })),
   };
@@ -166,7 +181,7 @@ async function loadRequestState(student) {
     courses: requestableCourses(context, draft, requests),
     base: {
       standardAllowance,
-      allowance: context.allowance,
+      allowance: draft?.bachelorProject ? 0 : context.allowance,
       onProbation: context.onProbation,
       graduatingWithinYear,
       currentHours: (draft?.courses || []).reduce((sum, course) => sum + (course.creditHours || 0), 0),
@@ -241,10 +256,12 @@ exports.create = async (req, res) => {
     if (!context.term) throw new HttpError(409, 'No academic term is set up for advising yet');
     if (base.onProbation) throw new HttpError(403, 'Probation students cannot receive extra hours');
 
-    const { items, errors } = validateItems(req.body?.items, courses);
+    const { items, errors } = validateItems(req.body?.items, courses, Boolean(draft.bachelorProject));
     if (Object.keys(errors).length) {
       throw new HttpError(400, errors.items || 'Please fix the highlighted courses', { errors });
     }
+    const selectionError = bachelorSelectionError(draft, context.extraRequests || [], items, context.courseByCode);
+    if (selectionError) throw new HttpError(400, selectionError);
     const requestedHours = items.reduce((sum, item) => sum + item.creditHours, 0);
     const check = checkEligibility({ ...base, requestedHours });
     if (!check.passed) throw new HttpError(400, check.problems[0], { eligibility: check });
@@ -336,6 +353,7 @@ exports.list = async (req, res) => {
       .sort({ createdAt: -1 })
       .limit(500)
       .lean();
+    const pendingByRequest = await pendingReversalsFor(requests.map((r) => r._id));
 
     // Filter choices (req 86). The Advisor list holds only Advisors who have made a request.
     const filterOptions = { decisions: DECISIONS, settlementOptions: SETTLEMENT_OPTIONS, settlementStatuses: SETTLEMENT_STATUSES };
@@ -345,7 +363,7 @@ exports.list = async (req, res) => {
       filterOptions.advisors = advisors.map((a) => ({ _id: a._id, fullName: a.fullName }));
     }
     const view = { forStudent: role === ROLES.ADVISING_STUDENT };
-    return res.json({ requests: requests.map((r) => toRow(r, view)), total: requests.length, filterOptions });
+    return res.json({ requests: requests.map((r) => toRow(r, { ...view, pendingReversals: pendingByRequest.get(String(r._id)) })), total: requests.length, filterOptions });
   } catch (err) {
     return fail(res, err, 'Could not load extra-hours requests');
   }
@@ -366,8 +384,9 @@ exports.get = async (req, res) => {
     if (hidden) return res.status(404).json({ message: 'Extra-hours request not found' });
 
     const records = await FinancialRecord.find({ request: found._id }).sort({ createdAt: 1 }).lean();
+    const pendingByRequest = await pendingReversalsFor([found._id]);
     const response = {
-      request: toRow(found, { forStudent: role === ROLES.ADVISING_STUDENT }),
+      request: toRow(found, { forStudent: role === ROLES.ADVISING_STUDENT, pendingReversals: pendingByRequest.get(String(found._id)) }),
       records: records.map(recordRow),
     };
     // Reqs 90-94: what the student can do now. Paying needs an explicit confirmation of one option.
@@ -402,6 +421,8 @@ async function approvalCheck(request, student) {
     requestedHours: request.requestedHours,
   });
   const problems = [...check.problems];
+  const selectionError = bachelorSelectionError(draft, others, request.items || [], context.courseByCode);
+  if (selectionError) problems.push(selectionError);
   if (!draftIsOpen(draft)) {
     problems.push(draft
       ? `The student's schedule is "${draft.status}", so courses cannot be added to it now.`
@@ -411,6 +432,10 @@ async function approvalCheck(request, student) {
   }
   const stillRequestable = new Set(requestableCourses(context, draft, others).map((course) => course.code));
   for (const item of request.items || []) {
+    const course = context.courseByCode.get(item.code);
+    if (draft?.bachelorProject && item.creditHours !== course?.creditHours) {
+      problems.push(`Request all credit hours of ${item.code} taken with the bachelor project.`);
+    }
     if (!stillRequestable.has(item.code)) {
       problems.push(`${item.code} is now in the draft schedule or can no longer be taken this term.`);
     }

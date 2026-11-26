@@ -1,6 +1,6 @@
-import { Card, Badge, Table } from '../../../ui';
+import { Card, Badge, Table, Alert } from '../../../ui';
 import {
-  DECISION_TONE, SETTLEMENT_TONE, RECORD_TONE, egp, dateTime, hoursText, historyTone, settlementText,
+  DECISION_TONE, SETTLEMENT_TONE, RECORD_TONE, egp, dateTime, hoursText, historyTone, settlementText, pendingReversalOf,
 } from '../extraHoursFormat';
 
 // The parts of one extra-hours request that every role sees: the Coordinator (req 84) and,
@@ -24,6 +24,7 @@ export function RequestStatusBadges({ request }) {
     <>
       <Badge tone={DECISION_TONE[request.decision.status] || 'neutral'}>{request.decision.status}</Badge>
       {request.settlement.status && <Badge tone={SETTLEMENT_TONE[request.settlement.status] || 'neutral'}>{request.settlement.status}</Badge>}
+      {pendingReversalOf(request) && <Badge tone="warning">{pendingReversalOf(request).action}</Badge>}
     </>
   );
 }
@@ -123,8 +124,10 @@ const NO_SETTLEMENT = { Pending: 'Starts after approval', Rejected: 'None, the r
 
 // Req 95 - the Coordinator decision, where the settlement stands and every step so far
 export function RequestHistoryCard({ request: r }) {
+  const pending = pendingReversalOf(r);
   return (
     <Card title="Status and decision history">
+      {pending && <Alert kind="warning"><strong>{pending.action} — awaiting Coordinator review.</strong><p className="mb-0">{pending.note}</p></Alert>}
       <dl className="details-list">
         <dt>Coordinator decision</dt>
         <dd><Badge tone={DECISION_TONE[r.decision.status] || 'neutral'}>{r.decision.status}</Badge></dd>

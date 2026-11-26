@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Card, Alert, Field, Button, Table, Badge, ExpandableSearch, FilterPanel } from '../../../ui';
 import api, { getErrorMessage } from '../../../api';
-import { DECISION_TONE, SETTLEMENT_TONE, egp, day, hoursText } from '../extraHoursFormat';
+import { DECISION_TONE, SETTLEMENT_TONE, egp, day, hoursText, pendingReversalOf } from '../extraHoursFormat';
 
 // Extra-hours requests with a student-ID search (req 85) and filters (req 86). The Coordinator
 // sees every request (req 84); the Advisor sees the requests they made (req 95). The server
@@ -45,6 +45,7 @@ const columnsFor = (basePath, showAdvisor) => [
           ? <Badge tone={SETTLEMENT_TONE[r.settlement.status] || 'neutral'}>{r.settlement.status}</Badge>
           : <span className="text-muted text-small">Settlement after approval</span>}
         {r.settlement.option && <><br /><span className="text-muted text-small text-nowrap">{r.settlement.option}</span></>}
+        {pendingReversalOf(r) && <><br /><Badge tone="warning">{pendingReversalOf(r).action}</Badge></>}
       </>
     ),
   },
