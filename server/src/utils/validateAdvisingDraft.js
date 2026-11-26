@@ -1,12 +1,13 @@
 const { creditHourSummary } = require('./draftScheduleRules');
 const { overlaps } = require('./requestScheduleRules');
+const { bachelorCategory, bachelorCoverage } = require('./bachelorProjectRules');
 
 // Requirements 79–80. Collect every issue rather than stopping at the first one.
 // Slot assignment reserves seats: a full slot is valid for an existing assignee.
 // Req 60 - humanities courses count as humanities; every other course counts as core.
 const bachelorCourseCounts = (courses = []) => ({
-  huma: courses.filter((course) => course.category === 'huma').length,
-  core: courses.filter((course) => course.category !== 'huma').length,
+  huma: courses.filter((course) => bachelorCategory(course) === 'huma').length,
+  core: courses.filter((course) => bachelorCategory(course) !== 'huma').length,
 });
 
 module.exports = function validateAdvisingDraft(draft, context) {
@@ -14,7 +15,7 @@ module.exports = function validateAdvisingDraft(draft, context) {
   const add = (code, message, courseCode) => issues.push({ code, message, ...(courseCode ? { courseCode } : {}) });
   if (!draft) return { valid: false, issues: [{ code: 'NO_DRAFT', message: 'Open a draft schedule first.' }] };
   if (!draft.term || !context.term || String(draft.term) !== String(context.term._id)) add('MISSING_TERM', 'Assign an existing academic term to the draft.');
-  if (!draft.courses?.length) add('NO_COURSES', 'Add the required courses to the schedule.');
+  if (!draft.courses?.length && !draft.bachelorProject) add('NO_COURSES', 'Add the required courses to the schedule.');
   const selected = new Set((draft.courses || []).map((c) => c.courseCode));
   for (const course of context.mandatory) {
     if (!selected.has(course.code)) add('MISSING_MANDATORY_COURSE', `Include mandatory course ${course.code}, or obtain an approved removal.`, course.code);
@@ -71,9 +72,13 @@ module.exports = function validateAdvisingDraft(draft, context) {
   const hours = creditHourSummary(hourCourses, context.allowance, context.onProbation ? 0 : draft.approvedExtraHours || 0);
   if (hours.limit == null) add('UNKNOWN_ALLOWANCE', 'The student has no configured credit-hour allowance.');
   else if (hours.selected > hours.limit) add('CREDIT_HOURS_EXCEEDED', `${hours.selected} selected credit hours exceed the allowed or approved limit of ${hours.limit}.`);
-  if (draft.bachelorProject && !['Approved', 'Not Required'].includes(draft.bachelorProject.approvalStatus)) add('PROJECT_APPROVAL_REQUIRED', 'Resolve the bachelor project extra-hours approval.');
   if (draft.bachelorProject) {
-    const { core, huma } = bachelorCourseCounts(draft.courses);
+    if (draft.bachelorProject.semester !== context.term?.name) add('PROJECT_TERM_MISMATCH', 'The bachelor project must use the same Winter or Spring term as the schedule.');
+    for (const course of bachelorCoverage(draft, context.extraRequests, context.courseByCode)) {
+      if (!course.approved) add('PROJECT_APPROVAL_REQUIRED', `Obtain extra-hours approval for all credit hours of ${course.code} taken with the bachelor project.`, course.code);
+    }
+    const { core, huma } = bachelorCourseCounts((draft.courses || []).map((entry) => ({ ...entry,
+      ...context.courseByCode.get(entry.courseCode) })));
     if (core > 2) add('BACHELOR_COURSE_LIMIT', `With the bachelor project at most two core courses are allowed (${core} selected). Remove courses or request a mandatory-course removal.`);
     if (huma > 2) add('BACHELOR_COURSE_LIMIT', `With the bachelor project at most two humanities courses are allowed (${huma} selected).`);
   }

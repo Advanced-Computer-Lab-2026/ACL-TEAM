@@ -15,11 +15,12 @@ export const egp = (n) => `${Number(n || 0).toLocaleString('en-US')} EGP`;
 export { formatDate as day, formatDateTime as dateTime } from '../../ui';
 export const hoursText = (n) => `${n} hour${n === 1 ? '' : 's'}`;
 export const CATEGORY_LABEL = { core: 'Core', elective: 'Elective', huma: 'Humanities' };
+export const pendingReversalOf = (request) => (request.history || []).find((entry) => ['Cancellation requested', 'Refund requested'].includes(entry.action));
 
 // Financial record statuses, toned like the Financial records page (reqs 98-100)
 export const RECORD_TONE = { Paid: 'success', Outstanding: 'warning', Pending: 'warning', Failed: 'danger', Refunded: 'neutral', Cancelled: 'neutral' };
 // A history entry is a decision, a settlement status or the submission
-export const historyTone = (action) => DECISION_TONE[action] || SETTLEMENT_TONE[action] || 'info';
+export const historyTone = (action) => ['Cancellation requested', 'Refund requested'].includes(action) ? 'warning' : DECISION_TONE[action] || SETTLEMENT_TONE[action] || 'info';
 // Settlement option as the student reads it (req 97)
 export const settlementText = (record) => {
   if (record.option === 'Next installment') return 'Deferred to Next Installment';

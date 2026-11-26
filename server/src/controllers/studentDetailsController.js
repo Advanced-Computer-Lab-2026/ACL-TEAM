@@ -4,6 +4,8 @@ const Course = require('../models/Course');
 const CourseRegistration = require('../models/CourseRegistration');
 const AdvisingScheduleDraft = require('../models/AdvisingScheduleDraft');
 const SchedulingPreference = require('../models/SchedulingPreference');
+const Term = require('../models/Term');
+const { pickAdvisingTerm } = require('../utils/draftScheduleRules');
 const ROLES = require('../constants/roles');
 const recordWorkflowAction = require('../utils/recordWorkflowAction');
 const approveBachelorProject = require('../utils/approveBachelorProject');
@@ -177,6 +179,15 @@ exports.assignBachelorProject = async (req, res) => {
     // A finalized schedule is changed only through Reopen schedule, which records a reason.
     if (scheduleDraft.status === 'Processed' || scheduleDraft.processedAt) {
       return res.status(409).json({ message: 'This schedule is processed. Reopen it before adding the bachelor project.' });
+    }
+    const currentTerm = scheduleDraft.term ? await Term.findById(scheduleDraft.term).lean() : null;
+    if (currentTerm && currentTerm.name !== semester && scheduleDraft.courses.length) {
+      return res.status(409).json({ message: 'The selected project season must match the schedule term. Remove the draft courses before changing its term.' });
+    }
+    if (!currentTerm || currentTerm.name !== semester) {
+      const terms = await Term.find({ name: semester }).lean();
+      const selectedTerm = pickAdvisingTerm(terms);
+      scheduleDraft.term = selectedTerm?._id || null;
     }
     // Req 60 - with the project, at most two core and two humanities courses. Courses already in
     // the draft do not block adding it; validation reports the excess until it is removed.

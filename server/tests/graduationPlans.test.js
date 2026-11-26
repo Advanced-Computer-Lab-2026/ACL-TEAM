@@ -2,6 +2,7 @@ const request = require('supertest');
 const jwt = require('jsonwebtoken');
 const User = require('../src/models/User');
 const Course = require('../src/models/Course');
+const AdvisingScheduleDraft = require('../src/models/AdvisingScheduleDraft');
 const GraduationPlan = require('../src/models/GraduationPlan');
 const ExitExamDecision = require('../src/models/ExitExamDecision');
 const ExitExamRequest = require('../src/models/ExitExamRequest');
@@ -91,6 +92,42 @@ beforeEach(() => {
     currentCourses: [],
     exitExamSubstitution: null,
   });
+});
+
+it('clears the old unassigned entry when regeneration schedules a course after a failed exit exam', async () => {
+  const course = {
+    code: 'CSEN 701', name: 'Embedded System Architecture', creditHours: 5,
+    offeringSeason: ['Winter'], prerequisites: [],
+  };
+  const existingPlan = {
+    advisor: ADVISOR_ID, status: 'Draft', terms: [],
+    unassignedCourses: [{ code: course.code, name: course.name, reason: 'Approved exit exam' }],
+    exitExamSubstitution: { courseCode: course.code, decision: 'Approved' },
+  };
+  User.findOne.mockImplementation(() => query({
+    _id: STUDENT_ID, advisor: ADVISOR_ID, role: 'Advising Student', faculty: 'Engineering', major: 'CS', currentSemester: 10,
+  }));
+  Course.find.mockImplementation(() => query([course]));
+  ExitExamRequest.findOne.mockImplementation(() => query({ courseCode: course.code, status: 'Approved' }));
+  ExitExamDecision.findOne.mockImplementation(() => query({ courseCode: course.code, decision: 'Failed' }));
+  loadHistory.mockResolvedValue({ remainingCourses: [course], failedCourses: [course], completedCourses: [], currentCourses: [] });
+  GraduationPlan.findOne.mockImplementation(() => query(existingPlan));
+  GraduationPlan.findOneAndUpdate.mockImplementation((_, update) => query({ ...existingPlan, ...update.$set }));
+  const draftLookup = jest.spyOn(AdvisingScheduleDraft, 'findOne').mockImplementation(() => query(null));
+
+  try {
+    const response = await request(app).post(`/api/graduation-plans/${STUDENT_ID}/generate`).set('Authorization', authHeader());
+    expect(response.status).toBe(200);
+    expect(response.body.saved).toBe(true);
+    const { plan } = response.body;
+    expect(plan.unassignedCourses).toEqual([]);
+    expect(plan.terms).toHaveLength(1);
+    expect(plan.terms[0]).toMatchObject({ name: 'Winter', creditHours: 5 });
+    expect(plan.terms[0].courses.map(({ code }) => code)).toEqual([course.code]);
+    expect(plan.totalCreditHours).toBe(5);
+  } finally {
+    draftLookup.mockRestore();
+  }
 });
 
 describe('advisor graduation-plan permissions', () => {

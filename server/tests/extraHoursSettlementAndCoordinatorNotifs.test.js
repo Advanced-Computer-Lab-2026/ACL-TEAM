@@ -72,6 +72,7 @@ const studentToken = () => `Bearer ${jwt.sign({ id: STUDENT_ID }, process.env.JW
 
 beforeEach(() => {
   jest.restoreAllMocks();
+  jest.spyOn(FinancialReversalRequest, 'find').mockImplementation(() => query([]));
   jest.spyOn(Notification, 'insertMany').mockResolvedValue([]);
 });
 

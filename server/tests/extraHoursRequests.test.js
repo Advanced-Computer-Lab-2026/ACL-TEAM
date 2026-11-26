@@ -6,6 +6,7 @@ const Term = require('../src/models/Term');
 const AdvisingScheduleDraft = require('../src/models/AdvisingScheduleDraft');
 const ExtraHoursRequest = require('../src/models/ExtraHoursRequest');
 const FinancialRecord = require('../src/models/FinancialRecord');
+const FinancialReversalRequest = require('../src/models/FinancialReversalRequest');
 const { buildContext } = require('../src/controllers/draftScheduleController');
 const { buildGraduationPlan, GraduationPlanError } = require('../src/services/graduationPlanService');
 const app = require('../src/app');
@@ -71,6 +72,7 @@ const tokenFor = (id) => `Bearer ${jwt.sign({ id, tokenVersion: 0 }, process.env
 beforeEach(() => {
   process.env.JWT_SECRET = 'test-secret';
   jest.restoreAllMocks();
+  jest.spyOn(FinancialReversalRequest, 'find').mockImplementation(() => chain([]));
   student = {
     _id: STUDENT_ID, studentId: '61-12345', fullName: 'Mariam Adel', email: 'mariam@student.guc.edu.eg',
     role: ROLES.ADVISING_STUDENT, advisor: ADVISOR_ID, faculty: 'MET', major: 'CS', currentSemester: 5, gpa: 3.0,
@@ -323,6 +325,25 @@ describe('GET /api/extra-hours-requests (reqs 84, 85)', () => {
   });
   const list = (query = '', as = COORD_ID) => request(app).get(`/api/extra-hours-requests${query}`).set('Authorization', tokenFor(as));
 
+  it('shows a pending cancellation in the original request history without changing its approval or settlement', async () => {
+    ExtraHoursRequest.find.mockImplementation(() => chain([stored(), stored({
+      _id: '64c000000000000000000002', decision: { status: 'Approved' },
+      settlement: { option: 'Next installment', status: 'Deferred to Next Installment' },
+    })]));
+    FinancialReversalRequest.find.mockImplementation(() => chain([{
+      request: '64c000000000000000000002', kind: 'Cancellation', status: 'Pending',
+      student, reason: 'Please cancel this deferred charge', createdAt: new Date('2026-11-12T10:00:00Z'),
+    }]));
+    const res = await list();
+    expect(res.statusCode).toBe(200);
+    const original = res.body.requests.find((r) => r._id === '64c000000000000000000002');
+    expect(original.decision.status).toBe('Approved');
+    expect(original.settlement.status).toBe('Deferred to Next Installment');
+    expect(original.history.at(-1)).toMatchObject({ action: 'Cancellation requested', note: 'Please cancel this deferred charge', by: { fullName: student.fullName } });
+    expect(res.body.requests[0].history.some((entry) => entry.action === 'Cancellation requested')).toBe(false);
+    expect(FinancialReversalRequest.find).toHaveBeenCalledWith({ request: { $in: ['64c000000000000000000001', '64c000000000000000000002'] }, status: 'Pending' });
+  });
+
   it('lists every request with student, Advisor, courses and hours, eligibility, itemized cost, decision, settlement and submission date', async () => {
     const res = await list();
     expect(res.statusCode).toBe(200);
@@ -490,6 +511,26 @@ describe('GET /api/extra-hours-requests (reqs 84, 85)', () => {
       expect((await open('64c000000000000000000001', 'S2')).statusCode).toBe(404);
       delete users[STUDENT_ID];
       delete users.S2;
+    });
+
+    it('shows pending refund details to authorized viewers and stops showing them once answered', async () => {
+      const reversal = { request: '64c000000000000000000001', kind: 'Refund', student,
+        reason: 'Course is no longer needed', createdAt: new Date('2026-11-12T10:00:00Z') };
+      FinancialReversalRequest.find.mockImplementation(() => chain([reversal]));
+      users[STUDENT_ID] = { ...student, isActive: true, tokenVersion: 0 };
+      for (const as of [COORD_ID, ADVISOR_ID, STUDENT_ID]) {
+        const res = await open('64c000000000000000000001', as);
+        expect(res.statusCode).toBe(200);
+        expect(res.body.request.history.at(-1)).toMatchObject({ action: 'Refund requested', note: reversal.reason });
+        expect(res.body.request.decision.status).toBe('Approved');
+      }
+      FinancialReversalRequest.find.mockImplementation(() => chain([]));
+      const answered = await open('64c000000000000000000001');
+      expect(answered.body.request.history.some((entry) => entry.action === 'Refund requested')).toBe(false);
+      FinancialReversalRequest.find.mockClear();
+      expect((await open('64c000000000000000000001', OTHER_ADVISOR_ID)).statusCode).toBe(404);
+      expect(FinancialReversalRequest.find).not.toHaveBeenCalled();
+      delete users[STUDENT_ID];
     });
 
     it('answers 404 for unknown ids and for requests made by another Advisor', async () => {

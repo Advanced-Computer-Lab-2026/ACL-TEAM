@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { Alert, Badge, Button, Card, PageHeader, formatDate, formatDateTime } from '../../../ui';
-import api from '../../../api';
+import { Alert, Badge, Button, Card, Field, ConfirmDialog, PageHeader, formatDate, formatDateTime } from '../../../ui';
+import api, { getErrorMessage } from '../../../api';
 import useApiData from '../../../hooks/useApiData';
+import { useToast, withToast } from '../../../feedback/ToastContext';
 import { useAuth } from '../../../context/AuthContext';
 import { ROLE_PATHS } from '../../roleConfig';
 
@@ -40,6 +41,54 @@ function termTitle(term) {
   return `${term.name} ${term.academicYear}`;
 }
 
+function CoordinatorPlanDecision({ studentId, onDecided }) {
+  const toast = useToast();
+  const [note, setNote] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [confirmingRejection, setConfirmingRejection] = useState(false);
+  const validNote = note.trim().length >= 3 && note.trim().length <= 1000;
+
+  const decide = async (status) => {
+    if (busy || !validNote) return;
+    setBusy(true);
+    setError('');
+    try {
+      const { data } = await withToast(toast, () => api.patch(`/graduation-plans/${encodeURIComponent(studentId)}`, {
+        graduationPlanDecision: { status, responseNote: note.trim() },
+      }), {
+        success: status === 'Accepted' ? 'Graduation plan accepted.' : 'Graduation plan rejected and returned to the Advisor as a private draft.',
+        error: 'Could not record the graduation-plan decision.',
+      });
+      onDecided(data.plan, note.trim());
+    } catch (requestError) {
+      setError(getErrorMessage(requestError, 'Could not record the graduation-plan decision.'));
+    } finally {
+      setBusy(false);
+      setConfirmingRejection(false);
+    }
+  };
+
+  return (
+    <Card title="Review graduation plan">
+      <p>Acceptance confirms that the remaining requirements can be completed within one year. Rejection returns the plan to its Advisor as a private draft.</p>
+      {error && <Alert kind="error">{error}</Alert>}
+      <Field as="textarea" name="graduation-plan-response" label="Response note" rows={4} required
+        minLength={3} maxLength={1000} value={note} disabled={busy}
+        hint="Write 3–1000 characters explaining your decision. The response is saved with the plan."
+        onChange={(event) => { setNote(event.target.value); setError(''); }} />
+      <div className="toolbar">
+        <Button onClick={() => decide('Accepted')} disabled={busy || !validNote}>Accept plan</Button>
+        <Button variant="danger" onClick={() => setConfirmingRejection(true)} disabled={busy || !validNote}>Reject plan</Button>
+      </div>
+      <ConfirmDialog open={confirmingRejection} title="Reject graduation plan?"
+        message="The plan will return to its creating Advisor as a private draft for changes."
+        confirmLabel="Reject plan" busyLabel="Saving decision…" busy={busy}
+        onConfirm={() => decide('Rejected')} onCancel={() => setConfirmingRejection(false)} />
+    </Card>
+  );
+}
+
 export default function GraduationPlanView() {
   const { studentId: routeStudentId } = useParams();
   const { user } = useAuth();
@@ -51,6 +100,7 @@ export default function GraduationPlanView() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [notAvailable, setNotAvailable] = useState(false);
+  const [decisionOutcome, setDecisionOutcome] = useState(null);
 
   useEffect(() => {
     let active = true;
@@ -58,6 +108,7 @@ export default function GraduationPlanView() {
     setError('');
     setNotAvailable(false);
     setResult(null);
+    setDecisionOutcome(null);
     api.get(`/graduation-plans/${encodeURIComponent(studentId)}/view`)
       .then(({ data }) => {
         if (active) setResult(data);
@@ -100,7 +151,9 @@ export default function GraduationPlanView() {
         <Alert>This private draft is visible only to its creating Advisor.</Alert>
       )}
       {plan?.status === 'Submitted' && (
-        <Alert kind="warning">This submitted plan is read-only while awaiting the Coordinator’s decision.</Alert>
+        <Alert kind="warning">{user.role === 'Coordinator'
+          ? 'Course assignments are read-only. Review the plan below, then accept it or return it to the Advisor with a response note.'
+          : 'This submitted plan is read-only while awaiting the Coordinator’s decision.'}</Alert>
       )}
       {plan?.status === 'Accepted' && (
         <Alert kind="success">The Coordinator accepted this plan, confirming the remaining requirements can be completed within one year.</Alert>
@@ -109,6 +162,12 @@ export default function GraduationPlanView() {
         <Alert kind="warning">
           The Coordinator returned this plan as a private draft. Response: {plan.coordinatorDecision.responseNote}
         </Alert>
+      )}
+      {decisionOutcome?.status === 'Rejected' && <Alert kind="success">
+        Graduation plan rejected and returned to the Advisor as a private draft. Response: {decisionOutcome.responseNote}
+      </Alert>}
+      {plan?.coordinatorDecision?.decision === 'Accepted' && plan.coordinatorDecision.responseNote && (
+        <Card title="Coordinator response"><p className="pre-wrap mb-0">{plan.coordinatorDecision.responseNote}</p></Card>
       )}
       {plan && (
         <>
@@ -154,6 +213,17 @@ export default function GraduationPlanView() {
             </section>
           )}
         </>
+      )}
+      {user.role === 'Coordinator' && plan?.status === 'Submitted' && (
+        <CoordinatorPlanDecision studentId={studentId} onDecided={(updatedPlan, responseNote) => {
+          if (updatedPlan.status === 'Draft') {
+            // Once rejected, the plan is private to its Advisor; remove its contents from this view.
+            setDecisionOutcome({ status: 'Rejected', responseNote });
+            setResult((current) => ({ ...current, plan: null }));
+          } else {
+            setResult((current) => ({ ...current, plan: updatedPlan }));
+          }
+        }} />
       )}
       {user.role === 'Advising Student' && <MyExitExamRequest />}
     </>

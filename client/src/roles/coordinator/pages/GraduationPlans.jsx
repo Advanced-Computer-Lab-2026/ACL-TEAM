@@ -6,7 +6,7 @@ import api, { getErrorMessage } from '../../../api';
 // Req 110 - Coordinator: view all submitted graduation plans and their statuses.
 // Req 111 - filter them by status, Advisor and submission date (private drafts never appear).
 // Req 112 - search them by student ID or the Advisor's name or GUC email.
-// Accepting or rejecting a plan (req 113) stays on the Pending work page.
+// Req 113: open a submitted plan to accept or reject it; Pending work also supports review.
 
 const EMPTY = { search: '', status: '', advisor: '', from: '', to: '' };
 const STATUS_TONE = { Submitted: 'warning', Accepted: 'success' };

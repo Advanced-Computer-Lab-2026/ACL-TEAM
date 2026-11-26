@@ -202,6 +202,7 @@ function buildGraduationPlan({
 
   return {
     terms: usedTerms,
+    unassignedCourses: [],
     assumptions,
     exitExamSubstitution: exitExamSubstitution || { courseCode: null, decision: null },
     totalCreditHours: usedTerms.reduce((sum, term) => sum + term.creditHours, 0),
