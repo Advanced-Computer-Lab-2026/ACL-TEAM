@@ -187,10 +187,30 @@ test('60 gateway failure and reversed charges do not settle companion courses', 
 
 test('60 both staff roles can add the project and other advisors cannot', async () => {
   const { coordinator } = await companionFixture();
+  await Draft.updateOne({ student: student._id }, { bachelorProject: null });
   expect((await api('post', `students/${student._id}/bachelor-project`, coordinator, { semester: 'Winter' })).status).toBe(200);
   expect((await api('post', `students/${student._id}/bachelor-project`, coordinator, { semester: 'Summer' })).status).toBe(400);
   const other = await User.create({ role: 'Advisor', fullName: 'Other', email: 'other@fixture.invalid', password: 'fixture-hash' });
   expect((await api('post', `students/${student._id}/bachelor-project`, other, { semester: 'Winter' })).status).toBe(404);
+});
+
+test('60 repeated add preserves the review status, project approval and payment', async () => {
+  await companionFixture();
+  await Draft.updateOne({ student: student._id }, { status: 'Ready for Student Review',
+    'bachelorProject.approvalStatus': 'Approved', 'bachelorProject.paymentStatus': 'Paid' });
+  const before = await Draft.findOne({ student: student._id }).lean();
+  const result = await add('Winter');
+  expect(result.status).toBe(409);
+  expect(result.body.message).toMatch(/already added/);
+  expect(await Draft.findOne({ student: student._id }).lean()).toEqual(before);
+});
+
+test.each([true, false])('60 concurrent additions do not reset the winning project (existing draft %s)', async (existing) => {
+  if (existing) await Draft.create({ student: student._id, advisor: advisor._id, courses: [] });
+  await Draft.init();
+  const results = await Promise.all([add('Winter'), add('Winter')]);
+  expect(results.map((result) => result.status).sort()).toEqual([200, 409]);
+  expect(await Draft.countDocuments({ student: student._id })).toBe(1);
 });
 
 test('60 rejects requests for a third core course before any charge is created', async () => {

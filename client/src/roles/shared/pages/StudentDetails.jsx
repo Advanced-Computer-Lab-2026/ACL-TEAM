@@ -233,7 +233,7 @@ export default function StudentDetails() {
                       <option value="Winter">Winter</option>
                       <option value="Spring">Spring</option>
                     </Field>
-                    <Button type="submit" disabled={addingProject}>{addingProject ? 'Adding…' : 'Add bachelor project'}</Button>
+                    <Button type="submit" disabled={addingProject || student.bachelorProjectSemester === projectSemester}>{addingProject ? 'Adding…' : 'Add bachelor project'}</Button>
                   </form>
                 </>
               )}

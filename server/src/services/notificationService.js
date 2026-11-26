@@ -233,7 +233,7 @@ async function notifyGraduationOrExitExamDecision(student, { decisionType = 'gra
   if (!student || student.role !== ROLES.ADVISING_STUDENT) return [];
   const normalizedType = String(decisionType).trim().toLowerCase();
   const isExitExam = normalizedType === 'exit_exam' || normalizedType === 'exit-exam' || normalizedType === 'exit_exam_decision';
-  const positive = ['approved', 'passed', 'cleared'].includes(String(decision).trim().toLowerCase());
+  const positive = ['accepted', 'approved', 'passed', 'cleared'].includes(String(decision).trim().toLowerCase());
   const cleanNote = String(note || '').trim();
 
   const label = isExitExam ? 'exit-exam' : 'graduation-plan';

@@ -247,7 +247,7 @@ export default function StudentDetails() {
               <option value="Spring">Spring</option>
             </Field>
             <Button variant="secondary" onClick={addBachelorProject}
-                    disabled={!student.bachelorProjectEligible || Boolean(busyAction)}
+                    disabled={!student.bachelorProjectEligible || student.bachelorProjectSemester === projectSemester || Boolean(busyAction)}
                     aria-describedby={student.bachelorProjectEligible ? undefined : "bachelor-project-reason"}>Add bachelor project</Button>
             <Link className="btn btn-secondary" to={`${LIST_PATH}/${id}/mandatory-course-removal`}>Request course removal</Link>
             <Link className="btn btn-secondary" to={`${LIST_PATH}/${id}/extra-hours-request`}>Request extra hours</Link>

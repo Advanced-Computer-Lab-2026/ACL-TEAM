@@ -494,6 +494,15 @@ async function decideExitExamRequest(req, res) {
       { new: true, runValidators: true }
     );
   }
+  try {
+    const student = await User.findById(request.student).select('_id role').lean();
+    await notifyGraduationOrExitExamDecision(student, {
+      decisionType: 'exit_exam', decision: status, note: responseNote,
+      recordStudentId: request.student,
+    });
+  } catch (error) {
+    console.error('Could not notify the student of the exit-exam decision:', error.message);
+  }
   return res.json({ message: `Exit-exam request ${status.toLowerCase()}.`, request });
 }
 
@@ -551,6 +560,15 @@ async function decideGraduationPlan(req, res) {
   ).lean();
   if (!updatedPlan) {
     return res.status(409).json({ message: 'This submitted graduation plan was already decided.' });
+  }
+  try {
+    const student = await User.findById(updatedPlan.student).select('_id role').lean();
+    await notifyGraduationOrExitExamDecision(student, {
+      decisionType: 'graduation_plan', decision: status, note: responseNote,
+      recordStudentId: updatedPlan.student,
+    });
+  } catch (error) {
+    console.error('Could not notify the student of the graduation-plan decision:', error.message);
   }
   return res.json({
     message: status === 'Accepted'
