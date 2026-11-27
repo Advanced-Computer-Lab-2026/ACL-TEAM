@@ -487,7 +487,6 @@ first. Good places to help: phone layouts, a lint setup, and more Playwright cov
 - [Stripe testing docs](https://docs.stripe.com/testing) and the
   [Google Calendar API guides](https://developers.google.com/calendar/api/guides/overview)
 - [Jest](https://jestjs.io) and [Playwright](https://playwright.dev) documentation
-- YouTube: Traversy Media, "MERN Stack Crash Course"; Net Ninja, "MERN Stack Tutorial"
 - The Zodiak typeface by Indian Type Foundry, via [Fontshare](https://www.fontshare.com)
 
 ## License
