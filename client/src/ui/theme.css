@@ -148,6 +148,8 @@ a { color: var(--color-primary); }
 .auth-page .card .alert { text-align: left; }
 .auth-page .field input { background: var(--color-bg); }
 .auth-page .field input:focus { background: var(--color-surface); }
+.auth-forgot-password { display: flex; justify-content: flex-end; align-items: center; min-height: 2.75rem; margin: 0 0 var(--space-2); font-size: var(--text-sm); }
+.auth-forgot-password a { display: inline-flex; align-items: center; min-height: 2.75rem; }
 .auth-page .card .btn[type="submit"] { width: 100%; margin-top: var(--space-2); }
 .auth-page .card form > :last-child { margin-bottom: 0; }
 .field-label-row { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--space-1) var(--space-2); }
@@ -272,6 +274,11 @@ button.search-expand-go:hover { border-color: var(--color-primary); background: 
 /* ---------- Form fields ---------- */
 .field { display: flex; flex-direction: column; gap: var(--space-1); margin-bottom: var(--space-3); max-width: 100%; }
 .field label { font-size: var(--text-sm); font-weight: var(--weight-medium); }
+.field-control { position: relative; min-width: 0; }
+.field-control > input { width: 100%; padding-inline-end: calc(2.75rem + var(--space-2)); }
+.field-input-action { position: absolute; inset-block-start: 0; inset-inline-end: 0; }
+.field-input-action > .btn { display: grid; place-items: center; width: 2.75rem; height: 2.75rem; min-height: 2.75rem; padding: 0; border: 0; background: transparent; color: var(--color-primary); box-shadow: none; touch-action: none; user-select: none; }
+.field-input-action > .btn:hover, .field-input-action > .btn:active { background: var(--color-primary-soft); }
 .field:has(> input[type="checkbox"]) { flex-direction: row-reverse; justify-content: flex-end; align-items: center; gap: var(--space-2); min-height: 2.75rem; }
 .field input, .field select, .field textarea, .table select { font: inherit; min-height: 2.75rem; padding: var(--space-2) var(--space-3); border: 1px solid var(--color-border-strong); border-radius: var(--radius); background: var(--color-surface); color: inherit; transition: border-color 160ms ease; }
 .field input:hover, .field select:hover, .field textarea:hover, .table select:hover:not(:disabled) { border-color: var(--color-primary); }
