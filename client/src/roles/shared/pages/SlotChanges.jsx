@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import api, { getErrorMessage } from '../../../api';
 import { useAuth } from '../../../context/AuthContext';
-import { Alert, Badge, Button, Card, ConfirmDialog, EmptyState, Field, MenuIcon, PageHeader, Table, ExpandableSearch, FilterPanel, formatDeadline, formatDateTime } from '../../../ui';
+import { Alert, Badge, Button, Card, ConfirmDialog, EmptyState, Field, MenuIcon, PageHeader, Table, ExpandableSearch, FilterPanel, formatDeadline, formatDateTime, PageLoader } from '../../../ui';
 import { useToast } from '../../../feedback/ToastContext';
 
 const STATUS_TONE = { Pending: 'warning', Approved: 'success', Rejected: 'danger' };
@@ -135,7 +135,7 @@ export default function SlotChanges() {
   return <>
     <PageHeader title="Slot-change requests" subtitle={student ? 'The slot changes you asked for on your schedule, and your advisor’s response' : 'Review requests and compare replacement sessions before deciding'} />
     {error && <Alert kind="error">{error}</Alert>}
-    {loading && <Alert>Loading requests…</Alert>}
+    {loading && <PageLoader>Loading requests…</PageLoader>}
     {student && context && <Card title="Request a slot change">
       {!context.canRequest ? <Alert>{context.unavailableReason}</Alert> : <p className="m-0">
         Open <Link to="/advising-student/schedule">My schedule</Link>, choose Request a slot change, then select the session you want to change.
@@ -155,7 +155,7 @@ export default function SlotChanges() {
           <Field name="request-from" label="Submitted from" type="date" value={filters.from} onChange={(e) => setFilters({ ...filters, from: e.target.value })} />
           <Field name="request-to" label="Submitted through" type="date" value={filters.to} onChange={(e) => setFilters({ ...filters, to: e.target.value })} />
         </div><Button type="submit" disabled={busy}>Apply filters</Button>{' '}
-        <Button variant="secondary" disabled={busy} onClick={async () => { setFilters(blankFilters); setDetail(null); setOpenId(null); setBusy(true); setError(''); try { await load(blankFilters); } catch (err) { setError(getErrorMessage(err, 'Could not refresh requests')); } finally { setBusy(false); } }}>Clear filters</Button>
+        <Button variant="danger" disabled={busy} onClick={async () => { setFilters(blankFilters); setDetail(null); setOpenId(null); setBusy(true); setError(''); try { await load(blankFilters); } catch (err) { setError(getErrorMessage(err, 'Could not refresh requests')); } finally { setBusy(false); } }}>Clear filters</Button>
       </form>
       </FilterPanel>
     </>}

@@ -87,12 +87,12 @@ export default function GoogleCalendarPanel({ hasTerm, fallbackScheduleReady }) 
             {statusError ? (
               <button type="button" className="btn btn-secondary google-calendar-connect" onClick={refreshStatus} disabled={busy}>Try checking again</button>
             ) : connected && !reconnect ? (
-              <button type="button" className="btn btn-primary google-calendar-connect" onClick={sync}
+              <button aria-busy={action === 'sync' || undefined} type="button" className="btn btn-primary google-calendar-connect" onClick={sync}
                 disabled={busy || unavailable || !canSync} aria-describedby={hintId}>
                 <CalendarIcon kind="sync" />{action === 'sync' ? 'Syncing schedule…' : 'Sync schedule'}
               </button>
             ) : (
-              <button type="button" className="btn btn-primary google-calendar-connect" onClick={connect}
+              <button aria-busy={loading || action === 'connect' || undefined} type="button" className="btn btn-primary google-calendar-connect" onClick={connect}
                 disabled={busy || unavailable}>
                 <span className="google-calendar-button-mark"><GoogleMark /></span>
                 {loading ? 'Checking connection…' : action === 'connect' ? 'Opening Google…' : reconnect ? 'Reconnect Google Calendar' : 'Connect Google Calendar'}

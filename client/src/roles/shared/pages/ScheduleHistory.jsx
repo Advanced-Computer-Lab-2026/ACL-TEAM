@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
-import { PageHeader, Field, Button, Badge, Alert, ExpandableSearch, FilterPanel } from '../../../ui';
+import { PageHeader, Field, Button, Badge, Alert, ExpandableSearch, FilterPanel, PageLoader } from '../../../ui';
 import api, { getErrorMessage } from '../../../api';
 import { useAuth } from '../../../context/AuthContext';
 import { ROLE_PATHS } from '../../roleConfig';
@@ -125,11 +125,11 @@ export default function ScheduleHistory() {
         </div>
         {dateError && <p className="field-error" id="history-range-error" role="alert">{dateError}</p>}
         <div className="toolbar is-flush">
-          <Button variant="secondary" disabled={exporting || !query} onClick={() => setParams({})}>Clear filters</Button>
+          <Button variant="danger" disabled={exporting || !query} onClick={() => setParams({})}>Clear filters</Button>
         </div>
         </FilterPanel>
       </div>
-      {loading && <Alert>Loading schedule history…</Alert>}
+      {loading && (data ? <Alert>Loading schedule history…</Alert> : <PageLoader>Loading schedule history…</PageLoader>)}
       {error && <Alert kind="error">{error} Use Refresh history to try again.</Alert>}
       {data && <>
         <div className="schedule-history-results-bar">

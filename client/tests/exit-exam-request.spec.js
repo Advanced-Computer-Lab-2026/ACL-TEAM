@@ -60,6 +60,7 @@ test('Coordinator reviews an exit-exam request with a response note', async ({ p
   });
 
   await page.goto('/coordinator/pending-work', { waitUntil: 'domcontentloaded' });
+  await page.getByRole('button', { name: 'Details for Ada Student' }).click();
   const responseNote = page.getByLabel('Response note for CSEN 201');
   await expect(page.getByRole('button', { name: 'Approve request' })).toBeDisabled();
   await expect(page.getByRole('button', { name: 'Reject request' })).toBeDisabled();
@@ -77,6 +78,7 @@ test('Coordinator reviews an exit-exam request with a response note', async ({ p
   request.status = 'Pending';
   request.responseNote = '';
   await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.getByRole('button', { name: 'Details for Ada Student' }).click();
   await page.getByLabel('Response note for CSEN 201').fill(
     'Reject and schedule the course in the upcoming Winter term.'
   );
@@ -143,7 +145,7 @@ test('Advisor submits an exit-exam request for the sole unassigned failed course
     return route.fulfill({ json: url.pathname.endsWith('/unread-count') ? { count: 0 } : null });
   });
 
-  await page.goto('/advisor/graduation-plans', { waitUntil: 'domcontentloaded' });
+  await page.goto('/advisor/students/student-advisor/graduation-plan', { waitUntil: 'domcontentloaded' });
   await page.getByLabel('Why CSEN 301 cannot be placed in the draft plan').fill(
     'The course is not offered in any term remaining in the generated plan.'
   );

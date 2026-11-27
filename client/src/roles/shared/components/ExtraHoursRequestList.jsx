@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Card, Alert, Field, Button, Table, Badge, ExpandableSearch, FilterPanel } from '../../../ui';
+import { Card, Alert, Field, Button, Table, Badge, ExpandableSearch, FilterPanel, PageLoader } from '../../../ui';
 import api, { getErrorMessage } from '../../../api';
 import { DECISION_TONE, SETTLEMENT_TONE, egp, day, hoursText, pendingReversalOf } from '../extraHoursFormat';
 
@@ -132,7 +132,7 @@ export default function ExtraHoursRequestList({ basePath, showAdvisor = true }) 
           </div>
           <div className="toolbar">
             <Button type="submit" disabled={loading}>Apply filters</Button>
-            <Button variant="secondary" onClick={clear} disabled={loading || (!active && filters === EMPTY)}>Clear filters</Button>
+            <Button variant="danger" onClick={clear} disabled={loading || (!active && filters === EMPTY)}>Clear filters</Button>
           </div>
         </form>
       </FilterPanel>
@@ -140,7 +140,7 @@ export default function ExtraHoursRequestList({ basePath, showAdvisor = true }) 
       <Card title="Requests">
         {error && <Alert kind="error">{error}</Alert>}
         {loading ? (
-          <Alert>Loading extra-hours requests…</Alert>
+          <PageLoader>Loading extra-hours requests…</PageLoader>
         ) : error ? null : (
           <>
             <p className="result-count text-muted">

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { PageHeader, Card, Field, Button, Table, Alert, formatDeadline, formatDateTime } from '../../../ui';
+import { PageHeader, Card, Field, Button, Table, Alert, formatDeadline, formatDateTime, PageLoader } from '../../../ui';
 import api, { getErrorMessage } from '../../../api';
 import { useToast } from '../../../feedback/ToastContext';
 import {
@@ -107,7 +107,7 @@ export default function SchedulePreferences() {
                   disabled={locked || r.index === 0} onClick={() => move(r.index, -1)}>Up</Button>
           <Button variant="secondary" aria-label={`Move ${describePreference(r)} down`}
                   disabled={locked || r.index === items.length - 1} onClick={() => move(r.index, 1)}>Down</Button>
-          <Button variant="secondary" aria-label={`Remove ${describePreference(r)}`}
+          <Button variant="danger" aria-label={`Remove ${describePreference(r)}`}
                   disabled={locked} onClick={() => remove(r.index)}>Remove</Button>
         </div>
       ),
@@ -122,7 +122,7 @@ export default function SchedulePreferences() {
       <PageHeader title="Scheduling preferences"
                   subtitle="Tell your advisor how you would like your schedule to look" />
 
-      {loading && <Alert>Loading your preferences…</Alert>}
+      {loading && <PageLoader>Loading your preferences…</PageLoader>}
       {notice && <Alert kind={notice.kind}>{notice.text}</Alert>}
 
       {!loading && (locked ? (
@@ -186,7 +186,7 @@ export default function SchedulePreferences() {
                  onChange={(e) => { setNote(e.target.value); setDirty(true); setNotice(null); }} />
         </div>
         <div className="toolbar is-flush">
-          <Button onClick={save} disabled={locked || saving || !dirty}>
+          <Button loading={saving} onClick={save} disabled={locked || saving || !dirty}>
             {saving ? 'Saving…' : 'Save preferences'}
           </Button>
           {savedAt && <span className="text-muted">Last saved {formatDateTime(savedAt)}</span>}

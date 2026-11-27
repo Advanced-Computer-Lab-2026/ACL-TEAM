@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { PageHeader, Alert, Card, Field, Button } from '../../../ui';
+import { PageHeader, Alert, Card, Field, Button, PageLoader } from '../../../ui';
 import api, { getErrorMessage } from '../../../api';
 import { useToast, withToast } from '../../../feedback/ToastContext';
 import {
@@ -74,7 +74,7 @@ function DecisionCard({ request, onDecided }) {
                error={fieldErrors.note} hint="The Advisor and the student both see this note."
                onChange={(event) => { setNote(event.target.value); clearError('note'); }} />
         <div className="toolbar">
-          <Button type="submit" disabled={saving}>{saving ? 'Saving…' : 'Save decision'}</Button>
+          <Button loading={saving} type="submit" disabled={saving}>{saving ? 'Saving…' : 'Save decision'}</Button>
         </div>
       </form>
     </Card>
@@ -97,7 +97,7 @@ export default function ExtraHoursRequestDetails() {
   }, [id]);
 
   const back = <Link className="btn btn-secondary" to="/coordinator/extra-hours-requests">Back to requests</Link>;
-  if (loading) return <><PageHeader title="Extra-hours request" actions={back} /><Alert>Loading the extra-hours request…</Alert></>;
+  if (loading) return <><PageHeader title="Extra-hours request" actions={back} /><PageLoader>Loading the extra-hours request…</PageLoader></>;
   if (!data) return <><PageHeader title="Extra-hours request" actions={back} /><Alert kind="error">{error}</Alert></>;
 
   const r = data.request;

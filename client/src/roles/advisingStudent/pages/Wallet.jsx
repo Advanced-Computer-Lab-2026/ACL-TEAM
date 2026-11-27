@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { PageHeader, Card, Table, Alert, Badge, Button, Field, formatDate } from '../../../ui';
+import { PageHeader, Card, Table, Alert, Badge, Button, Field, formatDate, PageLoader } from '../../../ui';
 import api, { getErrorMessage } from '../../../api';
 import { useToast, withToast } from '../../../feedback/ToastContext';
 import { SHOW_TEST_TOOLS } from '../../../devFlags';
@@ -99,7 +99,7 @@ export default function Wallet() {
     }
   };
 
-  if (loading && balance === null) return <><PageHeader title="Wallet" /><Alert>Loading wallet…</Alert></>;
+  if (loading && balance === null) return <><PageHeader title="Wallet" /><PageLoader>Loading wallet…</PageLoader></>;
   if (error) return <><PageHeader title="Wallet" /><Alert kind="error">{error}</Alert></>;
 
   const columns = [
@@ -164,7 +164,7 @@ export default function Wallet() {
               ))}
             </div>
             <div className="toolbar is-flush">
-              <Button type="submit" disabled={busy}>{busy ? 'Opening Stripe…' : 'Continue to card payment'}</Button>
+              <Button loading={busy} type="submit" disabled={busy}>{busy ? 'Opening Stripe…' : 'Continue to card payment'}</Button>
             </div>
             {SHOW_TEST_TOOLS && (
               <p className="text-muted text-small mb-0 mt-2">

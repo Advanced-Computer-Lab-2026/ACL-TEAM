@@ -14,7 +14,6 @@ import Transcript from '../shared/pages/Transcript';
 import StudentPreferences from '../shared/pages/StudentPreferences';
 import MandatoryCourses from '../shared/pages/MandatoryCourses';
 import DraftSchedule from '../shared/pages/DraftSchedule';
-import Profile from '../shared/pages/Profile';
 import MandatoryCourseRemovalRequests from './pages/MandatoryCourseRemovalRequests';
 import MandatoryCourseRemovalRequestDetails from './pages/MandatoryCourseRemovalRequestDetails';
 import FinancialRecords from '../shared/pages/FinancialRecords';
@@ -53,7 +52,6 @@ export default function CoordinatorRoutes() {
         <Route path="graduation-plans" element={<GraduationPlans />} />
         <Route path="extra-hours-requests" element={<ExtraHoursRequests />} />
         <Route path="extra-hours-requests/:id" element={<ExtraHoursRequestDetails />} />
-        <Route path="profile" element={<Profile />} />
         <Route path="*" element={<Navigate to="/coordinator" replace />} />
       </Routes>
     </DashboardLayout>

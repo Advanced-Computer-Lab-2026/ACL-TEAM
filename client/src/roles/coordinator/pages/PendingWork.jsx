@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import api, { getErrorMessage } from '../../../api';
-import { Alert, Badge, Button, ConfirmDialog, EmptyState, Field, MenuIcon, PageHeader, StatGrid, StudentTypeBadge, Table, WorkflowBadge, ExpandableSearch, FilterPanel, formatDate, formatDateTime } from '../../../ui';
+import { Alert, Badge, Button, ConfirmDialog, EmptyState, Field, FormDialog, MenuIcon, PageHeader, StatGrid, StudentTypeBadge, Table, WorkflowBadge, ExpandableSearch, FilterPanel, formatDate, formatDateTime } from '../../../ui';
 import { useToast, withToast } from '../../../feedback/ToastContext';
 
 const base = '/coordinator';
@@ -91,11 +91,17 @@ function RequestActions({ request, student, onDecide }) {
     <div className="pending-work-request-actions">
       {decide && <>
         <Button aria-label={`Approve ${subject}`} onClick={() => onDecide({ request, student, outcome: 'Approved' })}>Approve</Button>
-        <Button variant="secondary" aria-label={`Reject ${subject}`} onClick={() => onDecide({ request, student, outcome: 'Rejected' })}>Reject</Button>
+        <Button variant="danger" aria-label={`Reject ${subject}`} onClick={() => onDecide({ request, student, outcome: 'Rejected' })}>Reject</Button>
       </>}
       {to && <Link className="btn btn-secondary" to={to}>View details</Link>}
     </div>
   );
+}
+
+// An exit-exam request's own record knows a decision before the workflow summary is rebuilt.
+function RequestStatus({ request, exitExamRequest }) {
+  const status = (request.type === 'exit_exam' && exitExamRequest?.status) || request.status;
+  return <Badge tone={status === request.status && request.pending || status === 'Pending' ? 'warning' : 'neutral'}>{status}</Badge>;
 }
 
 function StudentDetail({ id, student, reviewActions, exitExamRequestsById, graduationPlansById, onDecide }) {
@@ -110,7 +116,7 @@ function StudentDetail({ id, student, reviewActions, exitExamRequestsById, gradu
           <ul className="pending-work-request-list">{requests.map((request, index) => (
             <li key={`${request.type}-${request.reference || index}`}>
               <div className="pending-work-request-head">
-                <strong>{request.label}</strong><Badge tone={request.pending ? 'warning' : 'neutral'}>{request.status}</Badge>
+                <strong>{request.label}</strong><RequestStatus request={request} exitExamRequest={exitExamRequestsById.get(String(request.reference))} />
                 {request.pending && decisionTypes.has(request.type) && <span className="pending-work-yours">Needs your decision</span>}
               </div>
               <p className="text-small">{request.description}</p>
@@ -126,6 +132,7 @@ function StudentDetail({ id, student, reviewActions, exitExamRequestsById, gradu
                 exitExamRequest={exitExamRequestsById.get(String(request.reference))}
                 graduationPlan={graduationPlansById.get(String(request.reference))}
                 actions={reviewActions}
+                showReason={!exitExamRequestsById.get(String(request.reference))?.reason || !request.description?.includes(exitExamRequestsById.get(String(request.reference)).reason)}
               />
             </li>
           ))}</ul>
@@ -143,7 +150,6 @@ function StudentDetail({ id, student, reviewActions, exitExamRequestsById, gradu
             </li>
           ))}</ol>
         ) : <p className="text-muted">No recorded actions yet.</p>}
-        <Link className="btn btn-secondary" to={`${base}/students/${student._id}`}>View student</Link>
       </div>
     </section>
   );
@@ -174,14 +180,17 @@ function AdvisorCell({ student }) {
   );
 }
 
-function RequestReview({ request, exitExamRequest, graduationPlan, actions }) {
-  if (!request.pending || request.type === 'exit_exam' && !exitExamRequest
-    || request.type === 'graduation_plan' && !graduationPlan) return null;
+const canReview = (request, exitExamRequest, graduationPlan) => request.pending
+  && (request.type === 'exit_exam' ? Boolean(exitExamRequest) && (exitExamRequest.status || 'Pending') === 'Pending' : request.type === 'graduation_plan' && Boolean(graduationPlan));
+
+// showReason: false where the request's description already quotes the reason.
+function RequestReview({ request, exitExamRequest, graduationPlan, actions, showReason = true }) {
+  if (!canReview(request, exitExamRequest, graduationPlan)) return null;
 
   if (request.type === 'exit_exam') {
     return (
       <div className="mt-3">
-        <p>{exitExamRequest.reason}</p>
+        {showReason && <p><strong>{exitExamRequest.courseCode}</strong> · {exitExamRequest.reason}</p>}
         <Field
           as="textarea"
           label={`Response note for ${exitExamRequest.courseCode}`}
@@ -197,7 +206,7 @@ function RequestReview({ request, exitExamRequest, graduationPlan, actions }) {
           hint="A response note is required for either decision."
         />
         <div className="toolbar">
-          <Button
+          <Button loading={actions.decidingExitExam === exitExamRequest._id}
             onClick={() => actions.decideExitExamRequest(exitExamRequest, 'Approved')}
             disabled={actions.decidingExitExam === exitExamRequest._id
               || String(actions.exitExamNotes[exitExamRequest._id] || '').trim().length < 3}
@@ -250,7 +259,7 @@ function RequestReview({ request, exitExamRequest, graduationPlan, actions }) {
           hint="Acceptance confirms that the remaining requirements can be completed within one year. A note is required for either decision."
         />
         <div className="toolbar">
-          <Button
+          <Button loading={actions.decidingGraduationPlan === graduationPlan._id}
             onClick={() => actions.decideGraduationPlan(graduationPlan, 'Accepted')}
             disabled={actions.decidingGraduationPlan === graduationPlan._id
               || String(actions.graduationPlanNotes[graduationPlan._id] || '').trim().length < 3}
@@ -273,26 +282,64 @@ function RequestReview({ request, exitExamRequest, graduationPlan, actions }) {
   return null;
 }
 
+// A task row shows the step that task waits on; the student's own blocking step can belong to another request.
+const taskSteps = {
+  slot_change: 'Coordinator must decide the slot-change request',
+  removal: 'Coordinator must decide the mandatory-course removal request',
+  approval: 'Coordinator must decide the extra-hours request',
+  exit_exam: 'Coordinator must decide the exit-exam request',
+  graduation_plan: 'Coordinator must review the graduation plan',
+};
+const waitingSteps = {
+  settlement: 'Student must choose a payment option',
+  review: 'Student must review the draft schedule',
+  processing: 'Advisor must process the schedule',
+  group_swap: 'Waiting for a matching swap partner',
+};
+const blockingStepOf = ({ student, request }) => {
+  if (request.pending) {
+    if (['Pending', 'Submitted'].includes(request.status) && taskSteps[request.type]) return taskSteps[request.type];
+    if (request.type === 'approval' && request.status === 'Rejected') return 'Advisor must revise the rejected extra-hours request';
+    if (request.type === 'draft' && request.description) return request.description;
+    if (waitingSteps[request.type]) return waitingSteps[request.type];
+  }
+  return student.blockingStep || request.description || 'Review this request';
+};
+
+// The review form (reason, planned terms, note, decision) opens in a dialog, so the column stays one short entry per task.
 function TaskRows({ tasks, reviewActions, exitExamRequestsById, graduationPlansById, showType, showLabel }) {
   const [limit, setLimit] = useState(20);
-  const blockingStepOf = ({ student, request }) => student.blockingStep || request.description || 'Review this request';
+  const [reviewingKey, setReviewingKey] = useState(null);
+  const recordsOf = ({ request }) => ({
+    exitExamRequest: exitExamRequestsById.get(String(request.reference)),
+    graduationPlan: graduationPlansById.get(String(request.reference)),
+  });
+  const reviewing = tasks.find((task) => task.key === reviewingKey);
+  const reviewRecords = reviewing && recordsOf(reviewing);
+  const reviewOpen = Boolean(reviewing && canReview(reviewing.request, reviewRecords.exitExamRequest, reviewRecords.graduationPlan));
+  const busy = Boolean(reviewOpen && (reviewActions.decidingExitExam || reviewActions.decidingGraduationPlan));
   const columns = [
     { key: 'student', header: 'Student', render: ({ student }) => <StudentIdentity student={student} showType={showType} /> },
     {
       key: 'task', header: 'Pending task',
-      render: (task) => (
-        <>
-          {showLabel && <strong className="pending-work-task-label">{task.request.label}</strong>}<Badge tone="warning">{task.request.status}</Badge>
-          {task.request.description && task.request.description !== blockingStepOf(task)
-            && <p className="text-small pending-work-task-description">{task.request.description}</p>}
-          <RequestReview
-            request={task.request}
-            exitExamRequest={exitExamRequestsById.get(String(task.request.reference))}
-            graduationPlan={graduationPlansById.get(String(task.request.reference))}
-            actions={reviewActions}
-          />
-        </>
-      ),
+      render: (task) => {
+        const { exitExamRequest, graduationPlan } = recordsOf(task);
+        const detail = task.request.type === 'graduation_plan' && graduationPlan
+          ? `${countLabel(graduationPlan.remainingCourseCount, 'remaining course')} · ${graduationPlan.totalCreditHours} planned credit hours`
+          : task.request.description;
+        return (
+          <>
+            {showLabel && <strong className="pending-work-task-label">{task.request.label}</strong>}<Badge tone="warning">{task.request.status}</Badge>
+            {detail && detail !== blockingStepOf(task) && <p className="text-small pending-work-task-description">{detail}</p>}
+            {canReview(task.request, exitExamRequest, graduationPlan) && (
+              <div className="pending-work-review">
+                <Button variant="secondary" aria-label={`Review ${task.request.label} for ${task.student.fullName}`}
+                  onClick={() => setReviewingKey(task.key)}>Review</Button>
+              </div>
+            )}
+          </>
+        );
+      },
     },
     { key: 'blockingStep', header: 'Blocking step', render: blockingStepOf },
     { key: 'advisor', header: 'Advisor', render: ({ student }) => <AdvisorCell student={student} /> },
@@ -300,7 +347,7 @@ function TaskRows({ tasks, reviewActions, exitExamRequestsById, graduationPlansB
       key: 'followUp', header: 'Follow up',
       render: ({ student, request }) => (request.type === 'removal' && request.reference
         ? <Link to={`${base}/mandatory-course-removal-requests/${request.reference}`}>Open request</Link>
-        : <Link to={`${base}/students/${student._id}`}>View student</Link>),
+        : '—'),
     },
   ];
   return (
@@ -310,6 +357,13 @@ function TaskRows({ tasks, reviewActions, exitExamRequestsById, graduationPlansB
       {tasks.length > limit && <div className="pending-work-more"><Button variant="secondary" onClick={() => setLimit((number) => number + 20)}>
         Show more tasks ({tasks.length - limit} remaining)
       </Button></div>}
+      <FormDialog open={reviewOpen} busy={busy} onClose={() => setReviewingKey(null)}
+        title={reviewing ? `${reviewing.request.label}: ${reviewing.student.fullName}` : ''}>
+        {reviewOpen && (
+          <RequestReview request={reviewing.request} exitExamRequest={reviewRecords.exitExamRequest}
+            graduationPlan={reviewRecords.graduationPlan} actions={{ ...reviewActions, termHeading: 'h3' }} />
+        )}
+      </FormDialog>
     </>
   );
 }
@@ -588,7 +642,7 @@ export default function PendingWork() {
   return (
     <div className="pending-work-page">
       <PageHeader title="Pending work" subtitle="Each student's workflow status, blocking step and open requests"
-        actions={<Button variant="secondary" aria-disabled={refreshing || undefined} onClick={refresh}>{refreshing ? 'Refreshing…' : 'Refresh dashboard'}</Button>} />
+        actions={<Button loading={refreshing} variant="secondary" aria-disabled={refreshing || undefined} onClick={refresh}>{refreshing ? 'Refreshing…' : 'Refresh dashboard'}</Button>} />
       <StatGrid label="Workflow overview" selected={view} onSelect={selectView} controls="pending-work-results"
         items={stats.map((stat) => ({ key: stat.mode, label: stat.label, value: stat.count, detail: stat.detail, icon: stat.icon, tone: stat.tone }))} />
       <section ref={filtersSection} className="pending-work-filters" aria-label="Filter pending work">
@@ -611,7 +665,7 @@ export default function PendingWork() {
             onChange={(event) => change('overdue', event.target.checked ? '1' : '')} />
         </div>
         </FilterPanel>
-        <Button variant="secondary" onClick={() => setParams({}, { replace: true })}>Clear filters</Button></div>
+        <Button variant="danger" onClick={() => setParams({}, { replace: true })}>Clear filters</Button></div>
         {chips.length > 0 && (
           <ul className="filter-chips" aria-label="Active filters">{chips.map((chip, index) => (
             <li key={chip.key}>

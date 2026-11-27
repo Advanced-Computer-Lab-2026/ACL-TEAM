@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { PageHeader, Card, Alert, Field, Button, Table, Badge, ExpandableSearch, FilterPanel, StatGrid, formatDate } from '../../../ui';
+import { PageHeader, Card, Alert, Field, Button, Table, Badge, ExpandableSearch, FilterPanel, StatGrid, formatDate, PageLoader } from '../../../ui';
 import api, { getErrorMessage } from '../../../api';
 import { useAuth } from '../../../context/AuthContext';
 import { useToast } from '../../../feedback/ToastContext';
@@ -167,7 +167,7 @@ export default function FinancialRecords() {
           </div>
           <div className="toolbar">
             <Button type="submit" disabled={loading}>Apply filters</Button>
-            <Button variant="secondary" onClick={clear} disabled={loading}>Clear filters</Button>
+            <Button variant="danger" onClick={clear} disabled={loading}>Clear filters</Button>
           </div>
         </form>
       </FilterPanel>
@@ -207,21 +207,21 @@ export default function FinancialRecords() {
               )}
             </p>
             {!loading && records.length > 0 && (
-              <Button variant="secondary" onClick={exportCsv} disabled={exporting}>
+              <Button loading={exporting} variant="secondary" onClick={exportCsv} disabled={exporting}>
                 {exporting ? 'Exporting…' : 'Export CSV'}
               </Button>
             )}
           </div>
         )}
         {loading ? (
-          <Alert>Loading financial records…</Alert>
+          (records.length ? <Alert>Loading financial records…</Alert> : <PageLoader>Loading financial records…</PageLoader>)
         ) : !error && (
           <Table columns={columns} rows={records} onRowClick={open} rowLabel={rowLabel}
                  label="Financial records" className="finrec-table"
                  empty={active ? (
                    <div className="finrec-empty">
                      No financial records match the current search and filters.
-                     <Button variant="secondary" onClick={clear}>Clear search and filters</Button>
+                     <Button variant="danger" onClick={clear}>Clear search and filters</Button>
                    </div>
                  ) : 'No extra-hours financial records yet.'} />
         )}

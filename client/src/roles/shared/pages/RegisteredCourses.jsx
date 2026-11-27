@@ -1,5 +1,5 @@
 import { Fragment, useState, useEffect, useRef } from 'react';
-import { PageHeader, Card, Table, Alert, Button, EmptyState } from '../../../ui';
+import { PageHeader, Card, Table, Alert, Button, EmptyState, PageLoader } from '../../../ui';
 import api from '../../../api';
 
 // Req 32, 33 - Normal Student, Advising Student
@@ -53,7 +53,7 @@ export default function RegisteredCourses() {
   }, [selectedId]);
 
   if (error) return <><PageHeader title="Registered courses" /><Alert kind="error">{error}</Alert></>;
-  if (!data) return <><PageHeader title="Registered courses" /><Alert>Loading registered courses…</Alert></>;
+  if (!data) return <><PageHeader title="Registered courses" /><PageLoader>Loading registered courses…</PageLoader></>;
 
   const toggleCourse = (id) => setSelectedId((current) => current === id ? null : id);
 

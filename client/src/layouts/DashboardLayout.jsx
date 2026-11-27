@@ -1,10 +1,14 @@
-import { useRef, useState } from 'react';
-import { Link, NavLink, useNavigate } from 'react-router-dom';
+import { useLayoutEffect, useRef, useState } from 'react';
+import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import { ConfirmDialog, MenuIcon } from '../ui';
+import { ConfirmDialog, MenuIcon, ThemeToggle } from '../ui';
 import { ROLE_PATHS } from '../roles/roleConfig';
 import { NotificationsProvider } from '../notifications/NotificationsContext';
 import NotificationBell from '../notifications/NotificationBell';
+import ProfileMenu from './ProfileMenu';
+
+// Students have a Profile page; staff see their profile in a popup from the header.
+const STUDENT_ROLES = ['Normal Student', 'Advising Student'];
 import AdvisingReminderPopup from '../notifications/AdvisingReminderPopup';
 import '../ui/theme.css';
 
@@ -35,6 +39,47 @@ function DashboardShell({ roleLabel, nav, children }) {
   const matchesSearch = (label) => label.toLowerCase().startsWith(searchPrefix);
   const filteredNav = nav.filter((item) => matchesSearch(item.label));
   const showLogout = matchesSearch('Log out');
+  const { pathname } = useLocation();
+  const navRef = useRef(null);
+  const pillRef = useRef(null);
+  const lastPillTop = useRef(null);
+  const mainRef = useRef(null);
+  const firstPage = useRef(true);
+
+  // The active highlight is one pill over the links, holding a dark-text copy of the menu so whatever it covers
+  // reads as selected. On a page change it stretches to the new item: the edge in the direction of travel moves
+  // first and the other edge catches up (theme.css, .nav-pill).
+  useLayoutEffect(() => {
+    const nav = navRef.current;
+    const pill = pillRef.current;
+    if (!nav || !pill) return undefined;
+    const place = () => {
+      const links = [...nav.querySelectorAll(':scope > .nav-link')];
+      const active = links.find((link) => link.classList.contains('active'));
+      if (!active) { pill.dataset.hidden = ''; lastPillTop.current = null; return; }
+      const top = active.offsetTop;
+      if (lastPillTop.current === null) delete pill.dataset.direction; // first place, or back from no active item: no travel
+      else if (top !== lastPillTop.current) pill.dataset.direction = top > lastPillTop.current ? 'down' : 'up';
+      lastPillTop.current = top;
+      pill.style.setProperty('--pill-box', `${Math.max(...links.map((link) => link.offsetTop + link.offsetHeight))}px`);
+      pill.style.setProperty('--pill-top', `${top}px`);
+      pill.style.setProperty('--pill-end', `${top + active.offsetHeight}px`);
+      delete pill.dataset.hidden;
+    };
+    place();
+    const observer = new ResizeObserver(place);
+    observer.observe(nav);
+    return () => observer.disconnect();
+  }, [pathname, searchPrefix]);
+
+  // On a page change the new page's blocks fade in one after another (main[data-entering] in theme.css).
+  useLayoutEffect(() => {
+    if (firstPage.current) { firstPage.current = false; return undefined; }
+    const main = mainRef.current;
+    main.setAttribute('data-entering', '');
+    const timer = setTimeout(() => main.removeAttribute('data-entering'), 700);
+    return () => { clearTimeout(timer); main.removeAttribute('data-entering'); };
+  }, [pathname]);
 
   const toggleSidebarPin = () => {
     setIsSidebarPinned((pinned) => !pinned);
@@ -120,7 +165,15 @@ function DashboardShell({ roleLabel, nav, children }) {
             searchInput.current?.focus();
           }}><MenuIcon name="close" /></button>}
         </div>
-        <nav id="sidebar-menu" aria-label="Main">
+        <nav id="sidebar-menu" aria-label="Main" ref={navRef}>
+          <span className="nav-pill" ref={pillRef} aria-hidden="true" data-hidden="">
+            {filteredNav.map((item) => (
+              <span key={item.to} className="nav-pill-item">
+                <span className="sidebar-item-icon"><MenuIcon name={item.icon || (item.end ? 'home' : item.to.split('/').pop())} /></span>
+                <span className="sidebar-label nav-label">{item.label}</span>
+              </span>
+            ))}
+          </span>
           {filteredNav.map((item) => (
             <NavLink key={item.to} to={item.to} end={item.end} aria-label={item.label} title={item.label}
                      className={({ isActive }) => 'nav-link' + (isActive ? ' active' : '')}>
@@ -145,14 +198,19 @@ function DashboardShell({ roleLabel, nav, children }) {
         <header className="app-header">
           <span className="app-header-role">{roleLabel}</span>
           <div className="app-header-actions">
+            <ThemeToggle />
             <NotificationBell />
-            <Link className="app-header-user" to={`${home}/profile`} title="View your profile">
-              <MenuIcon name="profile" />
-              <span>{user?.fullName}</span>
-            </Link>
+            {STUDENT_ROLES.includes(user?.role) ? (
+              <Link className="app-header-user" to={`${home}/profile`} title="View your profile">
+                <MenuIcon name="profile" />
+                <span>{user?.fullName}</span>
+              </Link>
+            ) : (
+              <ProfileMenu user={user} />
+            )}
           </div>
         </header>
-        <main>{children}</main>
+        <main ref={mainRef}>{children}</main>
       </div>
       {!isLogoutDialogOpen && <AdvisingReminderPopup base={home} />}
       <ConfirmDialog open={isLogoutDialogOpen} title="Log out?" message="Are you sure you want to log out?"

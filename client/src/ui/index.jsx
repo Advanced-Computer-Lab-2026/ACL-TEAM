@@ -1,6 +1,7 @@
 // The shared component kit. Import from here, e.g.:
 //   import { PageHeader, Card, Button, Field, Table, Alert, Badge, EmptyState } from '../../../ui';
 import { Fragment, useEffect, useId, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { ROLE_PATHS } from '../roles/roleConfig';
@@ -35,7 +36,63 @@ const menuIconPaths = {
   check: ['m4 12 5 5L20 6'],
   eye: ['M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z', 'M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6'],
   chevron: ['m6 9 6 6 6-6'],
+  sun: ['M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41'],
+  moon: ['M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z'],
 };
+
+// Night-mode switch for the header, adapted from Magic UI's Animated Theme Toggler (MIT): the new theme
+// spreads from the button in a growing circle. The choice is saved in localStorage; until then the site
+// follows the computer's setting, which index.html applies before the first paint.
+const isDarkTheme = () => document.documentElement.getAttribute('data-theme') === 'dark';
+
+export function ThemeToggle() {
+  const buttonRef = useRef(null);
+  const [dark, setDark] = useState(isDarkTheme);
+  const [switched, setSwitched] = useState(false);
+
+  // Follow the computer's setting while nothing is saved.
+  useEffect(() => {
+    const media = window.matchMedia('(prefers-color-scheme: dark)');
+    const follow = (event) => {
+      if (localStorage.getItem('theme')) return;
+      document.documentElement.setAttribute('data-theme', event.matches ? 'dark' : 'light');
+      setDark(event.matches);
+    };
+    media.addEventListener('change', follow);
+    return () => media.removeEventListener('change', follow);
+  }, []);
+
+  const toggle = async () => {
+    const next = !dark;
+    const apply = () => {
+      flushSync(() => { setDark(next); setSwitched(true); });
+      document.documentElement.setAttribute('data-theme', next ? 'dark' : 'light');
+      localStorage.setItem('theme', next ? 'dark' : 'light');
+    };
+    if (!document.startViewTransition || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      apply();
+      return;
+    }
+    await document.startViewTransition(apply).ready;
+    const { left, top, width, height } = buttonRef.current.getBoundingClientRect();
+    const x = left + width / 2;
+    const y = top + height / 2;
+    const radius = Math.hypot(Math.max(x, window.innerWidth - x), Math.max(y, window.innerHeight - y));
+    document.documentElement.animate(
+      { clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${radius}px at ${x}px ${y}px)`] },
+      { duration: 700, easing: 'ease-in-out', pseudoElement: '::view-transition-new(root)' },
+    );
+  };
+
+  return (
+    <button ref={buttonRef} type="button" className="theme-toggle" aria-label="Night mode" aria-pressed={dark}
+            title={dark ? 'Switch to light mode' : 'Switch to night mode'} onClick={toggle}>
+      <span key={dark ? 'sun' : 'moon'} className={`theme-toggle-icon${switched ? ' is-new' : ''}`}>
+        <MenuIcon name={dark ? 'sun' : 'moon'} />
+      </span>
+    </button>
+  );
+}
 
 export function MenuIcon({ name }) {
   return (
@@ -54,7 +111,7 @@ export function PageHeader({ title, subtitle, meta, actions }) {
         {subtitle && <p>{subtitle}</p>}
         {meta && <div className="badge-row">{meta}</div>}
       </div>
-      {actions && <div>{actions}</div>}
+      {actions && <div className="page-header-actions">{actions}</div>}
     </div>
   );
 }
@@ -170,6 +227,43 @@ export function FilterPanel({ activeCount = 0, children }) {
   );
 }
 
+// A form in a dialog over the dimmed page, looking like the filters dialog. open shows it; onClose runs on
+// Esc or the × button (the form's own Cancel should call it too). It cannot be closed while busy, and a
+// click on the dimmed page does not close it, so typed values are not lost by accident. Focus goes back to
+// the button that opened it. wide: for forms with a long row of fields, such as a timetable slot.
+export function FormDialog({ open, title, onClose, busy = false, wide = false, children }) {
+  const dialogRef = useRef(null);
+  const openerRef = useRef(null);
+  const titleId = useId();
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    if (open && !dialog.open) {
+      openerRef.current = document.activeElement;
+      dialog.showModal();
+    } else if (!open && dialog.open) {
+      dialog.close();
+    }
+  }, [open]);
+  return (
+    <dialog ref={dialogRef} className={wide ? 'form-dialog is-wide' : 'form-dialog'} aria-labelledby={titleId}
+            onCancel={(event) => { event.preventDefault(); if (!busy) onClose(); }}
+            onClose={() => openerRef.current?.focus()}>
+      {open && (
+        <div className="form-dialog-inner">
+          <div className="form-dialog-header">
+            <h2 id={titleId}>{title}</h2>
+            <button type="button" className="form-dialog-close" aria-label="Close" onClick={onClose} disabled={busy}>
+              <MenuIcon name="close" />
+            </button>
+          </div>
+          {children}
+        </div>
+      )}
+    </dialog>
+  );
+}
+
 // titleAs: heading tag for the title; use 'h1' when the card is the page's main heading.
 export function Card({ title, titleAs: Heading = 'h2', children }) {
   return (
@@ -181,8 +275,24 @@ export function Card({ title, titleAs: Heading = 'h2', children }) {
 }
 
 // variant: primary | secondary | danger
-export function Button({ variant = 'primary', type = 'button', ...props }) {
-  return <button type={type} className={`btn btn-${variant}`} {...props} />;
+// loading: the button turns into the pill loader (.btn[aria-busy]) while its request runs; the label stays as its accessible name.
+export function Button({ variant = 'primary', type = 'button', loading = false, ...props }) {
+  return <button type={type} className={`btn btn-${variant}`} aria-busy={loading || undefined} {...props} />;
+}
+
+// From Uiverse.io by vinodjangid07 - https://uiverse.io/vinodjangid07/curvy-lionfish-94
+// MIT License, Copyright (c) vinodjangid07 (Vinod Jangid)
+// Adapted to the site's secondary button: on hover the label fades and the pencil slides to the centre.
+// Keyboard focus keeps the label visible. Pass an aria-label naming what is edited, e.g. "Edit Winter 2026/2027".
+export function EditButton({ children = 'Edit', type = 'button', ...props }) {
+  return (
+    <button type={type} className="btn btn-secondary btn-edit" {...props}>
+      <span className="btn-edit-label">{children}</span>
+      <svg className="btn-edit-icon" viewBox="0 0 512 512" aria-hidden="true" focusable="false">
+        <path d="M410.3 231l11.3-11.3-33.9-33.9-62.1-62.1L291.7 89.8l-11.3 11.3-22.6 22.6L58.6 322.9c-10.4 10.4-18 23.3-22.2 37.4L1 480.7c-2.5 8.4-.2 17.5 6.1 23.7s15.3 8.5 23.7 6.1l120.3-35.4c14.1-4.2 27-11.8 37.4-22.2L387.7 253.7 410.3 231zM160 399.4l-9.1 22.7c-4 3.1-8.5 5.4-13.3 6.9L59.4 452l23-78.1c1.4-4.9 3.8-9.4 6.9-13.3l22.7-9.1v32c0 8.8 7.2 16 16 16h32zM362.7 18.7L348.3 33.2 325.7 55.8 314.3 67.1l33.9 33.9 62.1 62.1 33.9 33.9 11.3-11.3 22.6-22.6 14.5-14.5c25-25 25-65.5 0-90.5L453.3 18.7c-25-25-65.5-25-90.5 0zm-47.4 168l-144 144c-6.2 6.2-16.4 6.2-22.6 0s-6.2-16.4 0-22.6l144-144c6.2-6.2 16.4-6.2 22.6 0s6.2 16.4 0 22.6z" />
+      </svg>
+    </button>
+  );
 }
 
 // as: 'input' (default) | 'select' | 'textarea'. For select, pass <option>s as children.
@@ -207,6 +317,32 @@ export function Field({ label, labelAside, inputAction, error, hint, as: Tag = '
 // kind: info | success | warning | error
 export function Alert({ kind = 'info', children }) {
   return <div className={`alert alert-${kind}`} role={kind === 'error' ? 'alert' : 'status'}>{children}</div>;
+}
+
+// From Uiverse.io by Nawsome - https://uiverse.io/Nawsome/curly-goose-54
+// MIT License, Copyright (c) Nawsome
+// A book turning its pages, for a page whose main content is still loading (smaller loads inside a page
+// that is already showing keep <Alert>Loading …</Alert>). The cover uses the site's teal. children is the
+// message, e.g. "Loading transcript…"; screen readers hear it as a status.
+const BOOK_PAGE_PATH = 'M90,0 L90,120 L11,120 C4.92486775,120 0,115.075132 0,109 L0,11 C0,4.92486775 4.92486775,0 11,0 L90,0 Z M71.5,81 L18.5,81 C17.1192881,81 16,82.1192881 16,83.5 C16,84.8254834 17.0315359,85.9100387 18.3356243,85.9946823 L18.5,86 L71.5,86 C72.8807119,86 74,84.8807119 74,83.5 C74,82.1745166 72.9684641,81.0899613 71.6643757,81.0053177 L71.5,81 Z M71.5,57 L18.5,57 C17.1192881,57 16,58.1192881 16,59.5 C16,60.8254834 17.0315359,61.9100387 18.3356243,61.9946823 L18.5,62 L71.5,62 C72.8807119,62 74,60.8807119 74,59.5 C74,58.1192881 72.8807119,57 71.5,57 Z M71.5,33 L18.5,33 C17.1192881,33 16,34.1192881 16,35.5 C16,36.8254834 17.0315359,37.9100387 18.3356243,37.9946823 L18.5,38 L71.5,38 C72.8807119,38 74,36.8807119 74,35.5 C74,34.1192881 72.8807119,33 71.5,33 Z';
+
+export function PageLoader({ children = 'Loading…' }) {
+  return (
+    <div className="page-loader" role="status">
+      <div className="book-loader" aria-hidden="true">
+        <div className="book-loader-cover">
+          <ul>
+            {[1, 2, 3, 4, 5, 6].map((page) => (
+              <li key={page}>
+                <svg fill="currentColor" viewBox="0 0 90 120" focusable="false"><path d={BOOK_PAGE_PATH} /></svg>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </div>
+      <span className="page-loader-text">{children}</span>
+    </div>
+  );
 }
 
 // tone: neutral | info | success | warning | danger
@@ -268,6 +404,22 @@ export function StudentName({ to, name, email, ariaLabel, children }) {
   );
 }
 
+// Text with a small card above it on hover or keyboard focus, for a detail that would crowd a table,
+// such as the price per hour behind a total. note is a string or a list of lines. Screen readers hear
+// the card as the text's description.
+export function HoverNote({ note, children }) {
+  const noteId = useId();
+  const lines = Array.isArray(note) ? note : [note];
+  return (
+    <span className="hover-note">
+      <span className="hover-note-text" tabIndex={0} aria-describedby={noteId}>{children}</span>
+      <span id={noteId} role="tooltip" className="hover-note-card">
+        {lines.map((line) => <span key={line} className="hover-note-line">{line}{' '}</span>)}
+      </span>
+    </span>
+  );
+}
+
 // A workflow status pill with what is blocking the student, if anything, as a quiet line under it.
 export function WorkflowStatusCell({ status, blockingStep }) {
   return (
@@ -288,6 +440,7 @@ export function StudentTypeBadge({ type, short }) {
 // Modal confirmation for destructive actions (use instead of window.confirm).
 // Closes on Esc, backdrop click or Cancel unless busy. Focus moves to Cancel on open.
 // confirmVariant: 'danger' (default); use 'primary' for weighty but non-destructive steps such as paying.
+// One button is always red: Cancel is teal beside a red (negative) action, and red beside a teal one.
 //   <ConfirmDialog open={!!target} title="Delete course?" message="..." confirmLabel="Delete"
 //                  busy={deleting} onConfirm={doDelete} onCancel={() => setTarget(null)} />
 export function ConfirmDialog({
@@ -335,10 +488,10 @@ export function ConfirmDialog({
         {message && <p>{message}</p>}
         {children}
         <div className="confirm-dialog-actions">
-          <button type="button" className="btn btn-secondary" ref={cancelRef} onClick={onCancel} disabled={busy}>
+          <button type="button" className={confirmVariant === 'danger' ? 'btn btn-secondary' : 'btn btn-danger'} ref={cancelRef} onClick={onCancel} disabled={busy}>
             {cancelLabel}
           </button>
-          <Button variant={confirmVariant} onClick={onConfirm} disabled={busy}>{busy ? busyLabel : confirmLabel}</Button>
+          <Button variant={confirmVariant} onClick={onConfirm} disabled={busy} loading={busy}>{busy ? busyLabel : confirmLabel}</Button>
         </div>
       </section>
     </div>
@@ -391,8 +544,8 @@ export function ReopenScheduleDialog({ open, reason, onReasonChange, busy, error
           value={reason} disabled={busy} onChange={event => onReasonChange(event.target.value)} />
         {error && <Alert kind="error">{error}</Alert>}
         <div className="confirm-dialog-actions">
-          <Button variant="secondary" disabled={busy} onClick={onCancel}>Cancel</Button>
-          <Button type="submit" disabled={busy || !reason.trim()}>{busy ? 'Reopening…' : 'Confirm reopening'}</Button>
+          <Button variant="danger" disabled={busy} onClick={onCancel}>Cancel</Button>
+          <Button loading={busy} type="submit" disabled={busy || !reason.trim()}>{busy ? 'Reopening…' : 'Confirm reopening'}</Button>
         </div>
       </form>
     </dialog>

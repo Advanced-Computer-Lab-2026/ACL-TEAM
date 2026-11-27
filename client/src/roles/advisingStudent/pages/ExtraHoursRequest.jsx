@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
-import { PageHeader, Alert } from '../../../ui';
+import { PageHeader, Alert, PageLoader } from '../../../ui';
 import api, { getErrorMessage } from '../../../api';
 import { useToast } from '../../../feedback/ToastContext';
 import {
@@ -48,7 +48,7 @@ export default function ExtraHoursRequest() {
   }, [searchParams, setSearchParams, id, toast, load]);
 
   const back = <Link className="btn btn-secondary" to="/advising-student/extra-hours">Back to extra hours</Link>;
-  if (state.loading) return <><PageHeader title="Extra-hours request" actions={back} /><Alert>Loading the extra-hours request…</Alert></>;
+  if (state.loading) return <><PageHeader title="Extra-hours request" actions={back} /><PageLoader>Loading the extra-hours request…</PageLoader></>;
   if (state.error) return <><PageHeader title="Extra-hours request" actions={back} /><Alert kind="error">{state.error}</Alert></>;
 
   const { request: r, records, settlement } = state.data;

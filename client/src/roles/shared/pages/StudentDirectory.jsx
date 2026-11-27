@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { PageHeader, Field, Button, Table, Alert, Badge, StudentTypeBadge, StudentName, WorkflowStatusCell, ExpandableSearch, FilterPanel } from '../../../ui';
+import { PageHeader, Field, Button, Table, Alert, Badge, StudentTypeBadge, StudentName, WorkflowStatusCell, ExpandableSearch, FilterPanel, PageLoader } from '../../../ui';
 import api from '../../../api';
 import { useAuth } from '../../../context/AuthContext';
 import { ROLE_PATHS } from '../../roleConfig';
@@ -110,7 +110,7 @@ export default function StudentDirectory() {
           ))}
         </div>
         <div className="toolbar is-flush">
-          <Button variant="secondary" onClick={() => setFilters(EMPTY_FILTERS)} disabled={!hasFilters}>
+          <Button variant="danger" onClick={() => setFilters(EMPTY_FILTERS)} disabled={!hasFilters}>
             Clear filters
           </Button>
         </div>
@@ -133,13 +133,13 @@ export default function StudentDirectory() {
       </div>
 
       {loading && !students.length ? (
-        <Alert>Loading students…</Alert>
+        <PageLoader>Loading students…</PageLoader>
       ) : error && !students.length ? null : (
         <Table columns={columns} rows={students} onRowClick={open} className="table-oneline"
                empty={hasFilters ? (
                  <>
                    <p className="mt-0">No students match your search or filters.</p>
-                   <Button variant="secondary" onClick={() => setFilters(EMPTY_FILTERS)}>Clear filters</Button>
+                   <Button variant="danger" onClick={() => setFilters(EMPTY_FILTERS)}>Clear filters</Button>
                  </>
                ) : 'There are no students yet.'} />
       )}

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { PageHeader, Alert, Button, ConfirmDialog } from '../../../ui';
+import { PageHeader, Alert, Button, ConfirmDialog, PageLoader } from '../../../ui';
 import api, { getErrorMessage } from '../../../api';
 import useApiData from '../../../hooks/useApiData';
 import { useToast } from '../../../feedback/ToastContext';
@@ -23,7 +23,7 @@ export default function ExtraHoursRequestDetails() {
   const [withdrawing, setWithdrawing] = useState(false);
 
   const back = <Link className="btn btn-secondary" to="/advisor/extra-hours-requests">Back to requests</Link>;
-  if (loading) return <><PageHeader title="Extra-hours request" actions={back} /><Alert>Loading the extra-hours request…</Alert></>;
+  if (loading) return <><PageHeader title="Extra-hours request" actions={back} /><PageLoader>Loading the extra-hours request…</PageLoader></>;
   if (error) return <><PageHeader title="Extra-hours request" actions={back} /><Alert kind="error">{error}</Alert></>;
 
   const r = updated || data.request;
@@ -58,7 +58,7 @@ export default function ExtraHoursRequestDetails() {
         )}
       />
       <div className="card-grid">
-        <RequestOverviewCard request={r} />
+        <RequestOverviewCard request={r} showAdvisor={false} />
         <RequestEligibilityCard request={r} />
       </div>
       <RequestCostCard request={r} />

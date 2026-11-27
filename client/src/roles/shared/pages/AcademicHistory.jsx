@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { PageHeader, Card, Table, Badge, Alert } from '../../../ui';
+import { PageHeader, Card, Table, Badge, Alert, PageLoader } from '../../../ui';
 import api from '../../../api';
 import { useAuth } from '../../../context/AuthContext';
 import { ROLE_PATHS } from '../../roleConfig';
@@ -102,7 +102,7 @@ export default function AcademicHistory() {
         actions={<Link className="btn btn-secondary" to={backLink}>Back</Link>}
       />
 
-      {loading && <Alert>Loading academic history...</Alert>}
+      {loading && <PageLoader>Loading academic history...</PageLoader>}
       {error && <Alert kind="error">{error}</Alert>}
 
       {history && (

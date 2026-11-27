@@ -71,7 +71,7 @@ export default function Login() {
                  </Button>}
                  onChange={(e) => setPassword(e.target.value)} required />
           <p className="auth-forgot-password"><Link to="/reset-password">Forgot your password?</Link></p>
-          <Button type="submit" disabled={loading}>{loading ? 'Logging in…' : 'Log in'}</Button>
+          <Button loading={loading} type="submit" disabled={loading}>{loading ? 'Logging in…' : 'Log in'}</Button>
         </form>
       </Card>
     </AuthLayout>

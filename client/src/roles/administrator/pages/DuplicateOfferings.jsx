@@ -112,10 +112,10 @@ export default function DuplicateOfferings({ terms, defaultTargetId, onCopied, o
 
       {!preview && !result && (
         <div className="toolbar">
-          <Button onClick={() => run(true)} disabled={busy || !values.sourceAcademicYear || !values.targetTerm}>
+          <Button loading={busy} onClick={() => run(true)} disabled={busy || !values.sourceAcademicYear || !values.targetTerm}>
             {busy ? 'Checking…' : 'Preview copy'}
           </Button>
-          <Button variant="secondary" onClick={onClose} disabled={busy}>Cancel</Button>
+          <Button variant="danger" onClick={onClose} disabled={busy}>Cancel</Button>
         </div>
       )}
 
@@ -129,11 +129,11 @@ export default function DuplicateOfferings({ terms, defaultTargetId, onCopied, o
           </Alert>
           <Report report={preview} />
           <div className="toolbar mt-3">
-            <Button onClick={() => run(false)} disabled={busy || !toCopy}>
+            <Button loading={busy} onClick={() => run(false)} disabled={busy || !toCopy}>
               {busy ? 'Copying…' : `Copy ${toCopy} offering${toCopy === 1 ? '' : 's'} as drafts`}
             </Button>
             <Button variant="secondary" onClick={() => setPreview(null)} disabled={busy}>Change selection</Button>
-            <Button variant="secondary" onClick={onClose} disabled={busy}>Cancel</Button>
+            <Button variant="danger" onClick={onClose} disabled={busy}>Cancel</Button>
           </div>
         </>
       )}

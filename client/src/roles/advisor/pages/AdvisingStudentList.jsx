@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { Alert, Button, Card, Field, PageHeader, Table, ExpandableSearch, FilterPanel, StudentName, WorkflowStatusCell } from '../../../ui';
+import { Alert, Button, Card, Field, PageHeader, Table, ExpandableSearch, FilterPanel, StudentName, WorkflowStatusCell, PageLoader } from '../../../ui';
 import api from '../../../api';
 
 const emptyFilters = {
@@ -156,14 +156,14 @@ export default function AdvisingStudentList() {
             </div>
             <div className="toolbar">
               <Button type="submit">Apply filters</Button>
-              <Button variant="secondary" onClick={clearFilters}>Clear filters</Button>
+              <Button variant="danger" onClick={clearFilters}>Clear filters</Button>
             </div>
           </form>
       </FilterPanel>
       <Card title={`Students (${students.length})`}>
         {error && <Alert kind="error">{error}</Alert>}
         {loading
-          ? <Alert>Loading students...</Alert>
+          ? (students.length ? <Alert>Loading students...</Alert> : <PageLoader>Loading students...</PageLoader>)
           : !error && (
             <Table
               columns={columns}

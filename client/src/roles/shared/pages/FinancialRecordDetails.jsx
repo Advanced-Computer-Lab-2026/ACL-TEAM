@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { PageHeader, Card, Alert, Field, Button, Table, Badge, ConfirmDialog, formatDateTime } from '../../../ui';
+import { PageHeader, Card, Alert, Field, Button, Table, Badge, ConfirmDialog, formatDateTime, PageLoader } from '../../../ui';
 import api, { getErrorMessage } from '../../../api';
 import { useAuth } from '../../../context/AuthContext';
 import { useToast } from '../../../feedback/ToastContext';
@@ -85,7 +85,7 @@ export default function FinancialRecordDetails() {
 
   const back = <Link className="btn btn-secondary" to={base}>Back to financial records</Link>;
 
-  if (loading && !data) return <><PageHeader title="Financial record" actions={back} /><Alert>Loading the financial record…</Alert></>;
+  if (loading && !data) return <><PageHeader title="Financial record" actions={back} /><PageLoader>Loading the financial record…</PageLoader></>;
   if (error && !data) return <><PageHeader title="Financial record" actions={back} /><Alert kind="error">{error}</Alert></>;
 
   const { record, request, related, reversalRequests, reversible } = data;
@@ -207,7 +207,7 @@ export default function FinancialRecordDetails() {
             <Button variant={pending ? 'primary' : 'danger'} onClick={() => ask('reverse')} disabled={busy}>
               {pending ? `Approve and ${isRefund ? 'refund' : 'cancel'}` : isRefund ? 'Refund to wallet' : 'Cancel the charge'}
             </Button>
-            {pending && <Button variant="secondary" onClick={() => ask('reject')} disabled={busy}>Reject the request</Button>}
+            {pending && <Button variant="danger" onClick={() => ask('reject')} disabled={busy}>Reject the request</Button>}
           </div>
         </Card>
       )}

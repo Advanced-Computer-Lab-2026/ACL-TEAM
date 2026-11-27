@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { PageHeader, Card, Alert, Button, Field } from '../../../ui';
+import { PageHeader, Card, Alert, Button, Field, PageLoader } from '../../../ui';
 import api from '../../../api';
 
 export default function MandatoryCourseRemovalForm() {
@@ -59,7 +59,7 @@ export default function MandatoryCourseRemovalForm() {
   return (
     <>
       <PageHeader title="Request mandatory-course removal" subtitle="Select an uncompleted mandatory course and submit the reason for removal." actions={<Link className="btn btn-secondary" to={`/advisor/students/${studentId}`}>Back to student</Link>} />
-      {loading && <Alert>Loading mandatory courses…</Alert>}
+      {loading && <PageLoader>Loading mandatory courses…</PageLoader>}
       {error && <Alert kind="error">{error}</Alert>}
       {success && <Alert kind="success">{success}</Alert>}
       {!loading && courses.length > 0 && (
@@ -88,7 +88,7 @@ export default function MandatoryCourseRemovalForm() {
             )}
             <Field as="textarea" label="Reason and supporting information" name="reason" rows="5" value={reason} onChange={(event) => setReason(event.target.value)} placeholder="Explain why this course should be removed and include any supporting details." required />
             <div className="toolbar">
-              <Button type="submit" disabled={saving || !selectedCourse || !reasonType || !reason.trim()}>{saving ? 'Submitting…' : 'Submit request'}</Button>
+              <Button loading={saving} type="submit" disabled={saving || !selectedCourse || !reasonType || !reason.trim()}>{saving ? 'Submitting…' : 'Submit request'}</Button>
             </div>
           </form>
         </Card>

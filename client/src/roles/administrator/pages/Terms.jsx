@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { PageHeader, Card, Button, Field, Table, Alert, Badge } from '../../../ui';
+import { PageHeader, Button, Field, Table, Alert, Badge, EditButton, PageLoader, FormDialog } from '../../../ui';
 import api, { getErrorMessage } from '../../../api';
 import { useToast } from '../../../feedback/ToastContext';
 
@@ -27,6 +27,8 @@ const formatDeadline = (iso) =>
   new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 
 const termLabel = (t) => `${t.name} ${t.academicYear}`;
+// Only terms that have not started yet can be edited.
+const isUpcoming = (t) => new Date() < new Date(t.termStart);
 
 function termStatus(t) {
   const now = new Date();
@@ -82,7 +84,6 @@ export default function Terms() {
       setForm(values);
     }
     setEditing(term);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const closeForm = () => setEditing(null);
@@ -131,8 +132,7 @@ export default function Terms() {
     {
       key: 'actions', header: '',
       render: (t) => (
-        <Button variant="secondary" onClick={() => openForm(t)} disabled={saving}
-                aria-label={`Edit ${termLabel(t)}`}>Edit</Button>
+        isUpcoming(t) && <EditButton onClick={() => openForm(t)} aria-label={`Edit ${termLabel(t)}`} />
       ),
     },
   ];
@@ -142,12 +142,11 @@ export default function Terms() {
       <PageHeader
         title="Academic terms"
         subtitle="Create terms and set their registration and advising-season dates. Actions are blocked after their deadline."
-        actions={!editing && <Button onClick={() => openForm('new')}>New term</Button>}
+        actions={<Button onClick={() => openForm('new')}>New term</Button>}
       />
 
-
-      {editing && (
-        <Card title={editing === 'new' ? 'Create academic term' : `Update ${termLabel(editing)}`}>
+      <FormDialog open={Boolean(editing)} busy={saving} onClose={closeForm}
+                  title={editing === 'new' ? 'Create academic term' : editing ? `Update ${termLabel(editing)}` : ''}>
           <form onSubmit={onSubmit} noValidate>
 
             <div className="toolbar align-start">
@@ -181,18 +180,17 @@ export default function Terms() {
             </div>
 
             <div className="toolbar">
-              <Button type="submit" disabled={saving}>
+              <Button loading={saving} type="submit" disabled={saving}>
                 {saving ? 'Saving…' : editing === 'new' ? 'Create term' : 'Save changes'}
               </Button>
-              <Button variant="secondary" onClick={closeForm} disabled={saving}>Cancel</Button>
+              <Button variant="danger" onClick={closeForm} disabled={saving}>Cancel</Button>
             </div>
           </form>
-        </Card>
-      )}
+      </FormDialog>
 
       {loadError && <Alert kind="error">{loadError}</Alert>}
       {loading ? (
-        <Alert>Loading academic terms…</Alert>
+        <PageLoader>Loading academic terms…</PageLoader>
       ) : loadError && !terms.length ? null : (
         <Table columns={columns} rows={terms}
                empty="No academic terms yet. Use “New term” to create the first one." />

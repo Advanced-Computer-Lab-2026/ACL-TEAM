@@ -1,9 +1,12 @@
 import { useState, useEffect, useCallback } from 'react';
-import { PageHeader, DetailCard, Alert, Badge, Button, WorkflowBadge, formatDate } from '../../../ui';
+import { PageHeader, Alert, Badge, Button, WorkflowBadge, PageLoader } from '../../../ui';
 import api from '../../../api';
+import ProfileCard from '../components/ProfileCard';
 
-// Req 4 - all roles
+// Req 4 - students (staff see their profile in the header popup, layouts/ProfileMenu.jsx)
 // Read-only: the server only offers GET /users/profile.
+// Laid out like the home page's profile card: a teal band (name, role, status) over the account rows,
+// with one card beside it for the academic, advisor and wallet sections.
 
 function Row({ label, children }) {
   return (
@@ -13,6 +16,8 @@ function Row({ label, children }) {
     </>
   );
 }
+
+const capitalize = (text) => text.charAt(0).toUpperCase() + text.slice(1);
 
 export default function Profile() {
   const [profile, setProfile] = useState(null);
@@ -32,7 +37,7 @@ export default function Profile() {
   useEffect(() => { load(); }, [load]);
 
   if (loading && !profile) {
-    return <><PageHeader title="Profile" /><Alert>Loading profile…</Alert></>;
+    return <><PageHeader title="Profile" /><PageLoader>Loading profile…</PageLoader></>;
   }
   if (error) {
     return (
@@ -46,44 +51,29 @@ export default function Profile() {
 
   const isStudent =
     profile.role === 'Normal Student' || profile.role === 'Advising Student';
+  const hasWorkflow = isStudent && (profile.advisor || profile.workflowStatus || profile.blockingStep);
+  const hasWallet = profile.role === 'Advising Student' && profile.walletBalance != null;
 
   return (
-    <>
-      <PageHeader
-        title={profile.fullName}
-        subtitle={profile.email}
-        meta={(
-          <>
-            <Badge tone="info">{profile.role}</Badge>
-            <Badge tone={profile.isActive ? 'success' : 'danger'}>
-              {profile.isActive ? 'Active' : 'Inactive'}
-            </Badge>
-          </>
-        )}
-      />
+    <div className={`profile-page${isStudent ? ' has-studies' : ''}`}>
+      <section className="card profile-card">
+        <ProfileCard profile={profile} title="Account information" />
+      </section>
 
-      <div className="card-grid">
-        <DetailCard title="Account information">
-          <dl className="details-list">
-            <Row label="Full name">{profile.fullName}</Row>
-            <Row label="Email">{profile.email}</Row>
-            <Row label="Role"><Badge>{profile.role}</Badge></Row>
-            <Row label="Status">
-              <Badge tone={profile.isActive ? 'success' : 'danger'}>
-                {profile.isActive ? 'Active' : 'Inactive'}
-              </Badge>
-            </Row>
-            <Row label="Member since">{formatDate(profile.createdAt)}</Row>
-          </dl>
-        </DetailCard>
-
-        {isStudent && (
-          <DetailCard title="Academic information">
+      {isStudent && (
+        <section className="card profile-studies">
+          <div className="card-section">
+            <h2>Academic information</h2>
             <dl className="details-list">
               {profile.studentId && <Row label="Student ID">{profile.studentId}</Row>}
               {profile.faculty && <Row label="Faculty">{profile.faculty}</Row>}
               {profile.major && <Row label="Major">{profile.major}</Row>}
-              {profile.gpa != null && <Row label="GPA (0.7 best, 5.0 worst)">{profile.gpa.toFixed(1)}</Row>}
+              {profile.gpa != null && (
+                <Row label="GPA">
+                  {profile.gpa.toFixed(1)}
+                  <span className="profile-note">0.7 best · 5.0 worst</span>
+                </Row>
+              )}
               {profile.studyGroup && <Row label="Study group">{profile.studyGroup}</Row>}
               {profile.currentSemester != null && <Row label="Current semester">{profile.currentSemester}</Row>}
               {profile.academicStanding && (
@@ -96,38 +86,41 @@ export default function Profile() {
               {profile.enrollmentStatus && (
                 <Row label="Enrollment">
                   <Badge tone={profile.enrollmentStatus === 'active' ? 'success' : 'warning'}>
-                    {profile.enrollmentStatus}
+                    {capitalize(profile.enrollmentStatus)}
                   </Badge>
                 </Row>
               )}
             </dl>
-          </DetailCard>
-        )}
+          </div>
 
-        {isStudent && (profile.advisor || profile.workflowStatus || profile.blockingStep) && (
-          <DetailCard title="Advisor and workflow">
-            <dl className="details-list">
-              {profile.advisor && (
-                <Row label="Advisor">{profile.advisor.fullName} ({profile.advisor.email})</Row>
-              )}
-              {profile.workflowStatus && (
-                <Row label="Workflow status"><WorkflowBadge status={profile.workflowStatus} /></Row>
-              )}
-              {profile.blockingStep && <Row label="Blocking step">{profile.blockingStep}</Row>}
-            </dl>
-          </DetailCard>
-        )}
+          {hasWorkflow && (
+            <div className="card-section">
+              <h2>Advisor and workflow</h2>
+              <dl className="details-list">
+                {profile.advisor && (
+                  <Row label="Advisor">
+                    {profile.advisor.fullName}
+                    <span className="profile-note">{profile.advisor.email}</span>
+                  </Row>
+                )}
+                {profile.workflowStatus && (
+                  <Row label="Workflow status"><WorkflowBadge status={profile.workflowStatus} /></Row>
+                )}
+                {profile.blockingStep && <Row label="Blocking step">{profile.blockingStep}</Row>}
+              </dl>
+            </div>
+          )}
 
-        {profile.role === 'Advising Student' && profile.walletBalance != null && (
-          <DetailCard title="Wallet">
-            <dl className="details-list">
-              <Row label="Balance">
-                <span className="text-emphasis">{profile.walletBalance.toLocaleString()} EGP</span>
-              </Row>
-            </dl>
-          </DetailCard>
-        )}
-      </div>
-    </>
+          {hasWallet && (
+            <div className="card-section">
+              <h2>Wallet</h2>
+              <dl className="details-list">
+                <Row label="Balance">{profile.walletBalance.toLocaleString()} EGP</Row>
+              </dl>
+            </div>
+          )}
+        </section>
+      )}
+    </div>
   );
 }

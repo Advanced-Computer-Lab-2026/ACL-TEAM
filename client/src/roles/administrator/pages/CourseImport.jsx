@@ -164,13 +164,13 @@ export default function CourseImport({ existingCodes, onImport, onClose }) {
       {error && <div className="alert alert-error" role="alert">{error}</div>}
 
       <div className="toolbar">
-        <Button onClick={handleImport} disabled={!canImport}>
+        <Button loading={busy} onClick={handleImport} disabled={!canImport}>
           {busy ? 'Importing…' : canImport ? `Import ${result.courses.length} courses` : 'Import'}
         </Button>
         <Button variant="secondary" onClick={downloadTemplate}>
           Download template
         </Button>
-        <Button variant="secondary" onClick={onClose} disabled={busy}>
+        <Button variant="danger" onClick={onClose} disabled={busy}>
           Cancel
         </Button>
       </div>

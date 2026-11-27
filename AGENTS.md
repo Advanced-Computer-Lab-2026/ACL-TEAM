@@ -106,7 +106,7 @@ Apply these when scanning or improving any page. Prefer fixing real problems ove
 - Every interactive element has hover, focus, active, and disabled states.
 - Forms: clear labels, inline validation messages, helpful error text, visible loading and success states.
 - Add empty, loading, and error states where data is fetched.
-- Animations are subtle (roughly 150–300ms) and never block interaction.
+- Animations are subtle (roughly 150–300ms; page transitions up to about 500ms, see 10.6) and never block interaction.
 
 **Content & copy**
 - Do not change meaning, branding, or legal text. Light microcopy fixes (clarity, typos) are fine; flag anything larger.
@@ -176,7 +176,7 @@ The site has one visual system. New or changed UI must look like it was always p
 Defined in `:root` of `theme.css`.
 
 - **Color:** `--color-bg` (page), `--color-surface` (cards), `--color-ink` (text), `--color-muted` (secondary text), `--color-border` (dividers, card edges), `--color-border-strong` (edges of inputs and secondary buttons; needs 3:1), `--color-primary` / `-hover` / `-soft`, `--color-sidebar`, and `--color-danger`, `--color-success`, `--color-warning` each with a `-soft` pair. On the dark sidebar use `--color-on-dark`, `-soft`, `-muted`.
-- **Type:** font `--font` (IBM Plex Sans). Sizes only from `--text-xs` (12px, the minimum) `-sm` `-md` `-base` `-lg` `-xl` `-2xl` `-stat`. Weights only `--weight-regular`, `-medium`, `-semibold`, `-bold`.
+- **Type:** font `--font` (Zodiak, from Fontshare). Sizes only from `--text-xs` (12px, the minimum) `-sm` `-md` `-base` `-lg` `-xl` `-2xl` `-stat`. Weights only `--weight-regular`, `-medium`, `-semibold`, `-bold`.
 - **Space:** `--space-1` 4px, `-2` 8px, `-3` 16px, `-4` 24px, `-5` 40px.
 - **Shape and depth:** `--radius-sm`, `--radius` (controls), `--radius-lg` (cards, tables, tiles), `--radius-pill`; `--shadow-sm` (resting), `--shadow-md` (hover, floating). No other shadows.
 - **Width:** `--content-max` caps the page; text paragraphs stay under about 70 characters.
@@ -203,7 +203,7 @@ Every role's home uses `roles/shared/components/RoleHome.jsx`; do not build a ho
 
 ### 10.5 Components and states
 
-- **Buttons:** one primary action per view (`Button`), the rest `variant="secondary"`; `variant="danger"` only for destructive actions, confirmed with `ConfirmDialog`. Use `<Button>`, not a raw `<button className="btn">`. Links that look like buttons are `<Link className="btn btn-secondary">`.
+- **Buttons:** every button is teal, except negative ones, which are red. One primary action per view (`Button`), the rest `variant="secondary"` (also teal). Cancel, Close, Remove, Delete, Reject, Withdraw, Clear filters and other negative actions are `variant="danger"`; destructive ones are confirmed with `ConfirmDialog`. In a `ConfirmDialog` one button is always red: Cancel is teal beside a red action, and red beside a teal one (`confirmVariant="primary"`). Use `<Button>`, not a raw `<button className="btn">`. Links that look like buttons are `<Link className="btn btn-secondary">`.
 - **Forms:** always `Field` (label, input, hint and error are wired together for screen readers). Validation errors go in the field's `error`, not in a toast.
 - **Tables:** use `Table`. Wide tables scroll inside their own frame; the page itself must never scroll sideways. With `onRowClick`, rows are keyboard-focusable and open on Enter; still give the row a real link where possible.
 - **Status:** `Badge` tones mean the same thing everywhere: success = done or good, warning = waiting or needs attention, danger = rejected or blocked, info = neutral category.
@@ -219,7 +219,7 @@ Every role's home uses `roles/shared/components/RoleHome.jsx`; do not build a ho
 - Focus must stay visible: the default ring is `--color-primary`; on the sidebar it is `--color-on-dark`. Never set `outline: none` without a replacement.
 - Text contrast at least 4.5:1; control borders and icons at least 3:1. Check any new color pair before using it.
 - Auth pages use `<main className="auth-page">` with a `Card titleAs="h1"`. Dialogs trap focus and close on Esc (`ConfirmDialog` already does).
-- Motion is 160–260ms, color or shadow only, with no scaling or shifting of layout on hover. `prefers-reduced-motion` is already honoured globally.
+- Motion is 160–260ms, color or shadow only, with no scaling or shifting of layout on hover. Two page-transition effects run longer: the new page's entrance (320ms fade with an 8px rise, its sections staggered by up to 180ms) and the sidebar's active-item pill, which stretches to the new item over 260–420ms. `prefers-reduced-motion` is already honoured globally.
 
 ### 10.7 Do not change while designing
 

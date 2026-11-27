@@ -48,6 +48,17 @@ const draft = {
   ],
 };
 
+// What the API does with a saved draft: each course moves to its chosen term, or to unassigned.
+const applyAssignments = (plan, assignments) => {
+  const courses = [...plan.terms.flatMap((term) => term.courses), ...(plan.unassignedCourses || [])];
+  const termOf = Object.fromEntries(assignments.map((item) => [item.courseCode, item.termKey]));
+  for (const term of plan.terms) {
+    term.courses = courses.filter((course) => termOf[course.code] === `${term.academicYear}:${term.name}`);
+    term.creditHours = term.courses.reduce((total, course) => total + course.creditHours, 0);
+  }
+  plan.unassignedCourses = courses.filter((course) => !termOf[course.code]);
+};
+
 const student = (id, fullName, studentId) => ({
   id,
   fullName,
@@ -123,7 +134,7 @@ test('shows an Advising Student that their graduation plan is not yet available'
   await expect(page.getByText('CSEN 101')).toHaveCount(0);
 });
 
-test('generates plans per student and edits drafts without violating prerequisite order', async ({ page }) => {
+test('creates plans per student and edits drafts without violating prerequisite order', async ({ page }) => {
   const entries = [
     { student: student('student-one', 'Ada Student', '70-00001'), plan: structuredClone(draft), failedCourses: [] },
     { student: student('student-two', 'Ben Student', '70-00002'), plan: null, failedCourses: [] },
@@ -148,7 +159,10 @@ test('generates plans per student and edits drafts without violating prerequisit
     }
     if (path.endsWith('/graduation-plans/student-one') && route.request().method() === 'PUT') {
       const body = route.request().postDataJSON();
-      if (body.assignments) savedAssignments = body.assignments;
+      if (body.assignments) {
+        savedAssignments = body.assignments;
+        applyAssignments(entries[0].plan, body.assignments);
+      }
       if (body.status === 'Submitted') entries[0].plan.status = 'Submitted';
       return route.fulfill({ json: { message: 'Graduation plan updated.', plan: entries[0].plan } });
     }
@@ -158,30 +172,35 @@ test('generates plans per student and edits drafts without violating prerequisit
   });
 
   await page.goto('/advisor/graduation-plans', { waitUntil: 'domcontentloaded' });
-  await expect(page.getByRole('button', { name: 'Regenerate draft' })).toBeVisible();
-  await page.getByRole('button', { name: 'Generate plan', exact: true }).click();
+  await expect(page.getByRole('link', { name: 'Open the graduation plan for Ben Student' })).toHaveAttribute('href', '/advisor/students/student-two/graduation-plan');
+
+  await page.goto('/advisor/students/student-two/graduation-plan', { waitUntil: 'domcontentloaded' });
+  await page.getByRole('button', { name: 'Create plan', exact: true }).click();
   await expect.poll(() => generationTarget).toContain('/graduation-plans/student-two/generate');
-  await expect(page.getByText('Graduation plan generated as a private draft.')).toBeVisible();
+  await expect(page.getByText('Graduation plan created as a private draft.')).toBeVisible();
 
-  await page.getByRole('button', { name: 'Edit draft' }).first().click();
-  const prerequisiteTerm = page.getByLabel('Planned term for CSEN 101 — Intro');
-  const dependentTerm = page.getByLabel('Planned term for CSEN 201 — Advanced');
-  await expect(prerequisiteTerm.locator('option[value="2027/2028:Winter"]')).toBeDisabled();
-  await expect(dependentTerm.locator('option[value="2026/2027:Spring"]')).toBeDisabled();
+  await page.goto('/advisor/students/student-one/graduation-plan', { waitUntil: 'domcontentloaded' });
+  const prerequisiteLater = page.getByRole('radio', { name: 'CSEN 101 in Winter 2027/2028' });
+  await expect(page.getByRole('radio', { name: 'CSEN 101 in Spring 2026/2027' })).toBeChecked();
+  await expect(prerequisiteLater).toBeDisabled();
+  await expect(page.getByRole('radio', { name: 'CSEN 201 in Spring 2026/2027' })).toBeDisabled();
+  await expect(page.getByText('Needs CSEN 101 first')).toBeVisible();
 
-  await dependentTerm.selectOption('2027/2028:Spring');
-  await expect(prerequisiteTerm.locator('option[value="2027/2028:Winter"]')).toBeEnabled();
-  await prerequisiteTerm.selectOption('2027/2028:Winter');
-  await page.getByRole('button', { name: 'Save draft changes' }).click();
-  await expect(page.getByText('Graduation-plan draft updated.')).toBeVisible();
-  expect(savedAssignments).toEqual([
+  // No edit mode: each choice saves straight away.
+  await page.getByRole('radio', { name: 'CSEN 201 in Spring 2027/2028' }).check();
+  await expect(page.getByText('Graduation-plan draft updated.').first()).toBeVisible();
+  await expect(prerequisiteLater).toBeEnabled();
+  await prerequisiteLater.check();
+  await expect.poll(() => [...(savedAssignments || [])].sort((a, b) => a.courseCode.localeCompare(b.courseCode))).toEqual([
     { courseCode: 'CSEN 101', termKey: '2027/2028:Winter' },
     { courseCode: 'CSEN 201', termKey: '2027/2028:Spring' },
   ]);
-  await page.getByRole('button', { name: 'Submit final plan' }).first().click();
+  await expect(page.getByText('Every course is placed')).toBeVisible();
+  await expect(prerequisiteLater).toBeChecked();
+  await page.getByRole('button', { name: 'Submit final plan' }).click();
   await page.getByRole('button', { name: 'Submit plan', exact: true }).click();
   await expect(page.getByText('This plan is read-only while awaiting the Coordinator’s decision.')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Submit final plan' })).toHaveCount(1);
+  await expect(page.getByRole('button', { name: 'Submit final plan' })).toHaveCount(0);
 
   for (const width of [375, 768, 1024, 1440]) {
     await page.setViewportSize({ width, height: 900 });
@@ -237,6 +256,7 @@ test('allows an Advisor to assign a rejected exit-exam course to a valid term', 
     },
   };
   let savedAssignments;
+  let refuseNextSave = true;
 
   await page.addInitScript(() => {
     localStorage.setItem('user', JSON.stringify({ role: 'Advisor', fullName: 'Test Advisor' }));
@@ -248,7 +268,12 @@ test('allows an Advisor to assign a rejected exit-exam course to a valid term', 
       return route.fulfill({ json: { students: [entry] } });
     }
     if (url.pathname.endsWith(`/graduation-plans/${entry.student.id}`) && route.request().method() === 'PUT') {
+      if (refuseNextSave) {
+        refuseNextSave = false;
+        return route.fulfill({ status: 400, json: { message: 'CSEN 301 cannot be placed in Winter 2028/2029.' } });
+      }
       savedAssignments = route.request().postDataJSON().assignments;
+      applyAssignments(entry.plan, savedAssignments);
       return route.fulfill({ json: { message: 'Graduation plan updated.', plan: entry.plan } });
     }
     return route.fulfill({
@@ -256,14 +281,21 @@ test('allows an Advisor to assign a rejected exit-exam course to a valid term', 
     });
   });
 
-  await page.goto('/advisor/graduation-plans', { waitUntil: 'domcontentloaded' });
+  await page.goto('/advisor/students/student-rejected-exam/graduation-plan', { waitUntil: 'domcontentloaded' });
   await expect(page.getByText('Coordinator response: Place the course in the upcoming Winter term.')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Request exit exam' })).toHaveCount(0);
-  await page.getByRole('button', { name: 'Edit draft' }).click();
-  await page.getByLabel('Planned term for CSEN 301 — Algorithms').selectOption('2028/2029:Winter');
-  await page.getByRole('button', { name: 'Save draft changes' }).click();
+  const winter = page.getByRole('radio', { name: 'CSEN 301 in Winter 2028/2029' });
+  await expect(page.getByRole('radio', { name: 'CSEN 301 not placed' })).toBeChecked();
 
+  // A save the API refuses puts the course back where it was saved.
+  await winter.check();
+  await expect(page.getByText('CSEN 301 cannot be placed in Winter 2028/2029.')).toBeVisible();
+  await expect(page.getByRole('radio', { name: 'CSEN 301 not placed' })).toBeChecked();
+  expect(savedAssignments).toBeUndefined();
+
+  await winter.check();
   await expect(page.getByText('Graduation-plan draft updated.')).toBeVisible();
+  await expect(winter).toBeChecked();
   expect(savedAssignments).toContainEqual({
     courseCode: 'CSEN 301',
     termKey: '2028/2029:Winter',

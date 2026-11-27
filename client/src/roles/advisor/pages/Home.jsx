@@ -1,13 +1,14 @@
 import api from '../../../api';
 import useApiData from '../../../hooks/useApiData';
-import { useAuth } from '../../../context/AuthContext';
 import RoleHome from '../../shared/components/RoleHome';
 
 const base = '/advisor';
+// One shortcut per sidebar page, with the sidebar's names and icons.
 const shortcuts = [
-  { to: `${base}/students?advisor=mine`, label: 'My assigned students', description: 'Students you advise, with their workflow status', icon: 'students' },
-  { to: `${base}/students`, label: 'All students', description: 'Search and filter every advising student', icon: 'students' },
-  { to: `${base}/profile`, label: 'Profile', icon: 'profile' },
+  { to: `${base}/students`, label: 'Advising students', description: 'Search and filter every advising student', icon: 'students' },
+  { to: `${base}/slot-changes`, label: 'Slot-change requests', description: 'Decide on students\' session changes', icon: 'swap' },
+  { to: `${base}/extra-hours-requests`, label: 'Extra-hours requests', description: 'Follow the extra hours you requested', icon: 'transcript' },
+  { to: `${base}/graduation-plans`, label: 'Graduation plans', description: 'Build and submit your students\' plans', icon: 'advisor' },
 ];
 
 const loadStudents = () => Promise.all([
@@ -18,23 +19,39 @@ const loadStudents = () => Promise.all([
   all: all.data.students,
 }));
 
+// What is waiting, from the same lists the Slot-change, Extra-hours and Graduation plans pages show.
+const loadWork = () => Promise.all([
+  api.get('/schedules/slot-change-requests'),
+  api.get('/extra-hours-requests'),
+  api.get('/graduation-plans/mine'),
+]).then(([slotChanges, extraHours, plans]) => ({
+  slotChanges: slotChanges.data.requests.filter((r) => r.status === 'Pending').length,
+  extraHours: extraHours.data.requests.filter((r) => r.decision?.status === 'Pending').length,
+  draftPlans: (plans.data.students || []).filter(({ plan }) => plan && (plan.status || 'Draft') === 'Draft').length,
+}));
+
 // Advisor home (Req 50-53, 119)
 export default function Home() {
-  const { user } = useAuth();
-  const { data, loading, error, reload } = useApiData(loadStudents, 'Could not load student accounts');
+  const students = useApiData(loadStudents, 'Could not load student accounts');
+  const work = useApiData(loadWork, 'Could not load your waiting requests');
+  const count = (value) => (value === undefined ? undefined : String(value));
 
   // The blocking step is derived from the student's records, like every other page shows it.
   const facts = [
-    { label: 'GUC email', value: user?.email },
-    { label: 'My assigned students', value: data && String(data.mine.length) },
-    { label: 'All advising students', value: data && String(data.all.length) },
-    { label: 'Pending request or blocked step', value: data && String(data.all.filter((s) => s.blockingStep).length) },
+    { label: 'My assigned students', value: count(students.data?.mine.length) },
+    { label: 'All advising students', value: count(students.data?.all.length) },
+    { label: 'My students with a pending request or blocked step', value: count(students.data?.mine.filter((s) => s.blockingStep).length) },
+    { label: 'Slot-change requests waiting for a decision', value: count(work.data?.slotChanges) },
+    { label: 'Extra-hours requests waiting for a decision', value: count(work.data?.extraHours) },
+    { label: 'Graduation plans still in draft', value: count(work.data?.draftPlans) },
   ];
 
   return (
     <RoleHome
       subtitle="Advisor" shortcuts={shortcuts} facts={facts}
-      loading={loading} errors={error ? [error] : []} onRetry={reload}
+      loading={students.loading || work.loading}
+      errors={[students.error, work.error].filter(Boolean)}
+      onRetry={() => { if (students.error) students.reload(); if (work.error) work.reload(); }}
     />
   );
 }

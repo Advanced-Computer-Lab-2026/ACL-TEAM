@@ -166,7 +166,7 @@ async function activateExtraHours(request) {
     const course = byId.get(String(item.course));
     if (!course) continue;
     await AdvisingScheduleDraft.updateOne(
-      { _id: draft._id, 'courses.courseCode': { $ne: item.code.toUpperCase() } },
+      { _id: draft._id, 'courses.courseCode': { $ne: item.code } },
       {
         $push: {
           courses: {

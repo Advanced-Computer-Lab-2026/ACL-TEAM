@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { PageHeader, Card, Alert, EmptyState } from '../../../ui';
+import { PageHeader, Card, Alert, EmptyState, PageLoader } from '../../../ui';
 import api from '../../../api';
 
 // Req 15 - Advising Student: view the name and GUC email of my assigned advisor
@@ -19,7 +19,7 @@ export default function MyAdvisor() {
     <>
       <PageHeader title="My advisor" subtitle="Your assigned academic advisor" />
 
-      {loading && <Alert>Loading your advisor…</Alert>}
+      {loading && <PageLoader>Loading your advisor…</PageLoader>}
       {error && <Alert kind="error">{error}</Alert>}
 
       {!loading && !error && (advisor ? (

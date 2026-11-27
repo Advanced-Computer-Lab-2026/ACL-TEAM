@@ -123,7 +123,7 @@ export default function AccountStatus() {
             ) : account.isActive ? (
               <Button variant="danger" onClick={() => setConfirming(true)}>Deactivate account</Button>
             ) : (
-              <Button onClick={changeStatus} disabled={saving}>{saving ? 'Saving…' : 'Activate account'}</Button>
+              <Button loading={saving} onClick={changeStatus} disabled={saving}>{saving ? 'Saving…' : 'Activate account'}</Button>
             )}
           </SheetSection>
         </div>

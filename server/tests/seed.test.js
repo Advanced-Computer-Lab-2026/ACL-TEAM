@@ -65,9 +65,9 @@ beforeAll(async () => {
 afterAll(() => jest.restoreAllMocks());
 
 it('creates valid demo accounts, graded history, current enrollments and standard schedules', () => {
-  expect(students()).toHaveLength(15);
-  expect(students().filter((student) => student.role === 'Advising Student')).toHaveLength(9);
-  expect(students().filter((student) => student.role === 'Normal Student')).toHaveLength(6);
+  expect(students()).toHaveLength(33);
+  expect(students().filter((student) => student.role === 'Advising Student')).toHaveLength(22);
+  expect(students().filter((student) => student.role === 'Normal Student')).toHaveLength(11);
   // Reqs 36, 37 - every normal-student cohort has two students in different groups with the same subjects.
   for (const [first, partner] of [['64-30001', '64-30003'], ['64-30002', '64-30004'], ['64-20004', '64-30005']]) {
     const [a, b] = [first, partner].map((studentId) => students().find((student) => student.studentId === studentId));
@@ -78,14 +78,21 @@ it('creates valid demo accounts, graded history, current enrollments and standar
   }
   for (const student of students()) {
     expect(resultsOf(student).length).toBeGreaterThan(0);
-    expect(currentOf(student).length).toBeGreaterThan(0);
+    // Advising students get current courses only when an advisor processes their schedule.
+    expect(currentOf(student).length > 0).toBe(student.role === 'Normal Student');
     if (student.role === 'Normal Student') {
       expect(student.scheduleStatus).toBe('Processed');
       expect(byId(Group, student.standardScheduleGroup).published).toBe(true);
     }
   }
-  for (const student of students().filter((item) => item.studentId.startsWith('64-200'))) {
+  for (const student of students().filter((item) => item.studentId.startsWith('64-200') && item.studentId !== '64-20022')) {
     expect(byId(User, student.advisor)?.role).toBe('Advisor');
+  }
+  // Req 119 - one advising student waits for the Coordinator to assign an advisor.
+  expect(students().find((student) => student.studentId === '64-20022').advisor).toBeNull();
+  for (const advisor of rows(User).filter((user) => user.role === 'Advisor')) {
+    expect(students().filter((student) => String(student.advisor) === String(advisor._id)
+      && student.role === 'Advising Student').length).toBeGreaterThanOrEqual(4);
   }
   for (const student of students().filter((item) => item.studentId.startsWith('64-300'))) {
     expect(student.advisor).toBeUndefined();
@@ -119,7 +126,7 @@ it('provides different grade patterns, unresolved failures, an absence and succe
         other.academicResult === 'passed' && courseOf(other).code === courseOf(result).code))).toBe(true);
     }
   }
-  expect(gradePatterns.size).toBe(15);
+  expect(gradePatterns.size).toBe(students().length);
   expect(rows(Registration).some((result) => result.academicResult === 'unattended')).toBe(true);
   const ziad = students().find((student) => student.studentId === '64-30002');
   const attempts = resultsOf(ziad).filter((result) => courseOf(result).code === 'EDPT 201');
@@ -133,7 +140,7 @@ it('gives fourth-year Mariam three completed years plus her current fourth year'
   expect(currentOf(mariam).every((result) => termOf(result).academicYear === '2026/2027')).toBe(true);
   for (const student of students()) {
     const attendedYears = new Set([...resultsOf(student), ...currentOf(student)]
-      .map((result) => termOf(result).academicYear));
+      .map((result) => termOf(result).academicYear).concat('2026/2027'));
     expect(attendedYears.size).toBe(Math.ceil(student.currentSemester / 2));
   }
 });
@@ -191,11 +198,20 @@ it('avoids duplicate terms, offerings and registrations and keeps slot counts co
   }
 });
 
-it('preserves the hardcoded wallet balance', () => {
-  expect(students().find((student) => student.studentId === '64-20007').walletBalance).toBe(2200);
+it('starts every wallet at zero; opening balances are added with the scenarios as top-ups', () => {
+  expect(students().every((student) => student.walletBalance === 0)).toBe(true);
 });
 
-it('seeds eligible swap groups for Rana, consecutive probation & pending slot request for Omar/Laila, and wallet transactions for Karim', () => {
+it('finds a clash-free timetable or reports none', () => {
+  const { clashFreeSlots } = require('../src/seedScenarios');
+  const slot = (id, groupNumber, day, startTime, endTime, type = 'Lecture') => ({ id, groupNumber, day, startTime, endTime, type, remainingCapacity: 5 });
+  const a = { courseCode: 'A', slots: [slot('a1', 1, 'Sunday', '08:15', '09:45'), slot('a2', 2, 'Monday', '08:15', '09:45')] };
+  const b = { courseCode: 'B', slots: [slot('b1', 1, 'Sunday', '08:15', '09:45')] };
+  expect(clashFreeSlots([a, b])).toEqual([{ courseCode: 'A', slotIds: ['a2'] }, { courseCode: 'B', slotIds: ['b1'] }]);
+  expect(clashFreeSlots([b, { ...b, courseCode: 'C' }])).toBeNull();
+});
+
+it('seeds eligible swap groups for Rana and consecutive probation for Omar, and skips the API scenarios without a database', () => {
   // 1. Eligible schedule swaps for Rana Khaled
   const rana = students().find((s) => s.email === 'rana.khaled@student.guc.edu.eg');
   const ranaEligibleSwapGroups = rows(Group).filter((g) =>
@@ -210,19 +226,11 @@ it('seeds eligible swap groups for Rana, consecutive probation & pending slot re
   expect(omar.consecutiveProbationSemesters).toBeGreaterThanOrEqual(2);
   expect(omar.probationWarningLastSentCycle).toBeNull();
 
-  // 3. Dr. Laila Mansour linked to Omar Hassan + pending SlotChangeRequest + unread notification
+  // 3. Dr. Laila Mansour linked to Omar Hassan. Requests, drafts and payments are made through the
+  // API only against a real database, so none exist when the models are mocked.
   const laila = rows(User).find((u) => u.email === 'laila.mansour@guc.edu.eg');
   expect(String(omar.advisor)).toBe(String(laila._id));
-  const omarSlotRequests = rows(SlotChangeRequest).filter((r) => String(r.student) === String(omar._id));
-  expect(omarSlotRequests).toHaveLength(1);
-  expect(omarSlotRequests[0].status).toBe('Pending');
-  expect(String(omarSlotRequests[0].advisor)).toBe(String(laila._id));
-  const lailaUnreadSlotNotifs = rows(Notification).filter((n) =>
-    String(n.user) === String(laila._id) && !n.read && n.category === 'slot_change_submitted');
-  expect(lailaUnreadSlotNotifs.length).toBeGreaterThanOrEqual(1);
-
-  // 4. Wallet transactions for Karim Mostafa
-  const karim = students().find((s) => s.email === 'karim.mostafa@student.guc.edu.eg');
-  const karimTxs = rows(WalletTransaction).filter((tx) => String(tx.student) === String(karim._id));
-  expect(karimTxs.map((tx) => tx.type)).toEqual(expect.arrayContaining(['refund', 'payment', 'deferred_charge']));
+  for (const model of [SlotChangeRequest, WalletTransaction, ExtraHoursRequest, FinancialRecord, FinancialReversalRequest, Notification]) {
+    expect(rows(model)).toHaveLength(0);
+  }
 });

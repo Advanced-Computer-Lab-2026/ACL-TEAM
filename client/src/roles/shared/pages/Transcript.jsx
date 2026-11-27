@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
-import { useParams } from 'react-router-dom';
-import { PageHeader, EmptyState, Card, Field, Button, Alert, Table } from '../../../ui';
+import { Link, useParams } from 'react-router-dom';
+import { PageHeader, EmptyState, Card, Field, Button, Alert, Table, PageLoader } from '../../../ui';
 import { useAuth } from '../../../context/AuthContext';
 import api from '../../../api';
+import { ROLE_PATHS } from '../../roleConfig';
 
 const errMsg = (err, fallback) => err.response?.data?.message || fallback;
 const resultLabels = { passed: 'Passed', failed: 'Failed', unattended: 'Unattended', in_progress: 'In progress' };
@@ -123,10 +124,19 @@ export default function Transcript() {
       <PageHeader
         title="Transcript"
         subtitle={student ? `${student.fullName} (${student.studentId}) · ${student.major}` : undefined}
-        actions={transcript && (
-          <Button onClick={downloadPdf} disabled={downloading}>
-            {downloading ? 'Preparing…' : 'Download PDF'}
-          </Button>
+        actions={(transcript || paramKey) && (
+          <div className="toolbar is-flush">
+            {transcript && (
+              <Button loading={downloading} onClick={downloadPdf} disabled={downloading}>
+                {downloading ? 'Preparing…' : 'Download PDF'}
+              </Button>
+            )}
+            {paramKey && (
+              <Link className="btn btn-secondary" to={`${ROLE_PATHS[user.role]}/students/${encodeURIComponent(paramKey)}`}>
+                Back to student details
+              </Link>
+            )}
+          </div>
         )}
       />
 
@@ -145,7 +155,7 @@ export default function Transcript() {
       )}
 
       {error && <Alert kind="error">{error}</Alert>}
-      {loading && <Alert>Loading transcript…</Alert>}
+      {loading && (student ? <Alert>Loading transcript…</Alert> : <PageLoader>Loading transcript…</PageLoader>)}
 
       {years.length > 0 && (
         <Card>

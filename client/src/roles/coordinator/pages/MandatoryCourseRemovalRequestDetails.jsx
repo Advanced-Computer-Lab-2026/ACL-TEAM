@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { PageHeader, Card, Alert, Badge, Button, Field, formatDateTime } from '../../../ui';
+import { PageHeader, Card, Alert, Badge, Button, Field, formatDateTime, PageLoader } from '../../../ui';
 import { useToast, withToast } from '../../../feedback/ToastContext';
 import api from '../../../api';
 
@@ -65,7 +65,7 @@ export default function MandatoryCourseRemovalRequestDetails() {
         subtitle={request ? `${request.student?.fullName || 'Student'} · ${courseCode}` : undefined}
         meta={request && <Badge tone={STATUS_TONE[request.status]}>{request.status}</Badge>}
         actions={<Link className="btn btn-secondary" to="/coordinator/mandatory-course-removal-requests">Back to list</Link>} />
-      {loading && <Alert>Loading request…</Alert>}
+      {loading && <PageLoader>Loading request…</PageLoader>}
       {error && <Alert kind="error">{error}</Alert>}
       {request && (
         <div className="removal-layout">
@@ -104,7 +104,7 @@ export default function MandatoryCourseRemovalRequestDetails() {
               </fieldset>
               <Field as="textarea" label="Response note" name="responseNote" rows="4" value={responseNote} onChange={(event) => setResponseNote(event.target.value)} hint="The advisor and the student see this note" />
               <div className="toolbar is-flush">
-                <Button type="submit" disabled={saving}>{saving ? 'Saving…' : 'Save decision'}</Button>
+                <Button loading={saving} type="submit" disabled={saving}>{saving ? 'Saving…' : 'Save decision'}</Button>
               </div>
             </form>
           </Card>

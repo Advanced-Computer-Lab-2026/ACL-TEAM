@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { PageHeader, Card, Table, Badge, Alert } from '../../../ui';
+import { PageHeader, Card, Table, Badge, Alert, PageLoader } from '../../../ui';
 import api from '../../../api';
 import { useAuth } from '../../../context/AuthContext';
 import { ROLE_PATHS } from '../../roleConfig';
@@ -54,7 +54,7 @@ export default function MandatoryCourses() {
         actions={<Link className="btn btn-secondary" to={`${base}/students/${studentId}`}>Back to student</Link>}
       />
 
-      {loading && <Alert>Loading mandatory-course candidates...</Alert>}
+      {loading && <PageLoader>Loading mandatory-course candidates...</PageLoader>}
       {error && <Alert kind="error">{error}</Alert>}
 
       {result && (
