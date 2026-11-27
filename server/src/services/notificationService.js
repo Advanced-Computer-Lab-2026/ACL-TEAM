@@ -220,6 +220,15 @@ async function notifyPaymentSettlement(student, { eventType = 'payment', amount 
     });
   }
 
+  if (normalized === 'top_up') {
+    return sendToStudent(student, {
+      message: `${formattedAmount || 'Funds'}${refText} ${formattedAmount ? 'was' : 'were'} added to your wallet through the payment gateway.${balanceText}`,
+      type: 'success',
+      category: NOTIFICATION_CATEGORIES.PAYMENT,
+      recordStudentId,
+    });
+  }
+
   return sendToStudent(student, {
     message: `Your payment${formattedAmount ? ` of ${formattedAmount}` : ''}${refText} was recorded.${balanceText}`,
     type: 'success',

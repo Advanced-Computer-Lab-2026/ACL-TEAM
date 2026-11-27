@@ -9,6 +9,15 @@ jest.mock('../src/utils/advisingStudentSummary', () => ({
   ...jest.requireActual('../src/utils/advisingStudentSummary'),
   isBachelorProjectEligible: () => true,
 }));
+// Stripe is never called in tests: checkouts get a fake session, and each test says how Stripe reports it.
+const mockStripeOutcome = { value: 'success' };
+jest.mock('../src/services/stripeCheckout', () => ({
+  ...jest.requireActual('../src/services/stripeCheckout'),
+  isConfigured: () => true,
+  createCheckout: jest.fn(async ({ reference }) => ({ id: `cs_test_${reference}`, url: `https://checkout.stripe.com/c/pay/cs_test_${reference}` })),
+  resolveCheckout: jest.fn(async () => mockStripeOutcome.value),
+}));
+
 const app = require('../src/app');
 const User = require('../src/models/User');
 const Course = require('../src/models/Course');
@@ -134,8 +143,9 @@ test.each(['wallet', 'installment', 'gateway'])('60 companion course is charged 
   const settled = await api('post', `extra-hours-requests/${requestId}/settle/${method}`, student, { confirm: true });
   expect(settled.status).toBe(201);
   if (method === 'gateway') {
+    mockStripeOutcome.value = 'success';
     expect((await api('post', `extra-hours-requests/${requestId}/settle/gateway/complete`, student,
-      { recordId: settled.body.record._id, outcome: 'success' })).status).toBe(200);
+      { recordId: settled.body.record._id })).status).toBe(200);
   }
   schedule = await api('get', draftPath, advisor);
   expect(schedule.body.processing.canProcess).toBe(true);
@@ -172,8 +182,9 @@ test('60 gateway failure and reversed charges do not settle companion courses', 
   expect((await api('post', `extra-hours-requests/${id}/decision`, coordinator, { decision: 'Approved', note: 'Approved companion' })).status).toBe(200);
   const checkout = await api('post', `extra-hours-requests/${id}/settle/gateway`, student, {});
   expect(checkout.status).toBe(201);
+  mockStripeOutcome.value = 'failure';
   expect((await api('post', `extra-hours-requests/${id}/settle/gateway/complete`, student,
-    { recordId: checkout.body.record._id, outcome: 'failure' })).status).toBe(200);
+    { recordId: checkout.body.record._id })).status).toBe(200);
   let schedule = await api('get', `students/${student._id}/draft-schedule`, advisor);
   expect(schedule.body.processing.canProcess).toBe(false);
   expect((await Draft.findOne({ student: student._id })).approvedExtraHours).toBe(0);

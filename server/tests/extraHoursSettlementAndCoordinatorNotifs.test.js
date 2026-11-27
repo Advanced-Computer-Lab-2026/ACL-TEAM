@@ -3,6 +3,15 @@ const jwt = require('jsonwebtoken');
 
 process.env.JWT_SECRET = process.env.JWT_SECRET || 'test-secret-extra-hours';
 
+// Stripe is never called in tests: checkouts get a fake session, and each test says how Stripe reports it.
+const mockStripeOutcome = { value: 'success' };
+jest.mock('../src/services/stripeCheckout', () => ({
+  ...jest.requireActual('../src/services/stripeCheckout'),
+  isConfigured: () => true,
+  createCheckout: jest.fn(async ({ reference }) => ({ id: `cs_test_${reference}`, url: `https://checkout.stripe.com/c/pay/cs_test_${reference}` })),
+  resolveCheckout: jest.fn(async () => mockStripeOutcome.value),
+}));
+
 const app = require('../src/app');
 const User = require('../src/models/User');
 const Course = require('../src/models/Course');
@@ -171,7 +180,7 @@ describe('Extra-hours settlement, receipts, history & Coordinator notifications'
     expect(doublePay.statusCode).toBe(409);
   });
 
-  it('3 & 5. Sandbox gateway rejects card data, keeps unpaid on failure/cancel, and allows retry to succeed', async () => {
+  it('3 & 5. Stripe gateway rejects card data, keeps unpaid on failure/cancel, and allows retry to succeed', async () => {
     const reqDoc = baseApprovedRequest();
     jest.spyOn(User, 'findById').mockImplementation(() => query(studentUser));
     jest.spyOn(ExtraHoursRequest, 'findOne').mockImplementation(() => query(reqDoc));
@@ -181,6 +190,7 @@ describe('Extra-hours settlement, receipts, history & Coordinator notifications'
       _id: RECORD_ID,
       reference: 'TXN-SBX1',
       ...doc,
+      save: jest.fn().mockResolvedValue(undefined),
     }));
     jest.spyOn(ExtraHoursRequest, 'updateOne').mockImplementation(async (_filter, update) => {
       if (update?.$set?.['settlement.status']) {
@@ -203,9 +213,14 @@ describe('Extra-hours settlement, receipts, history & Coordinator notifications'
       .set('Authorization', studentToken())
       .send({});
     expect(startRes.statusCode).toBe(201);
+    expect(startRes.body.checkout.url).toMatch(/^https:\/\/checkout\.stripe\.com\//);
     expect(reqDoc.hoursActive).toBe(false);
 
-    // Simulate failure -> remains unpaid & retryable
+    // Stripe reports a failure -> remains unpaid & retryable, even if the browser claims success
+    jest.spyOn(FinancialRecord, 'findOne').mockImplementation(() => query({
+      _id: RECORD_ID, request: REQUEST_ID, student: STUDENT_ID, method: 'Gateway', status: 'Pending', amount: 1600, gatewayReference: 'cs_test_record1',
+    }));
+    mockStripeOutcome.value = 'failure';
     jest.spyOn(FinancialRecord, 'findOneAndUpdate').mockResolvedValueOnce({
       _id: RECORD_ID,
       request: REQUEST_ID,
@@ -218,7 +233,7 @@ describe('Extra-hours settlement, receipts, history & Coordinator notifications'
     const failRes = await request(app)
       .post(`/api/extra-hours-requests/${REQUEST_ID}/settle/gateway/complete`)
       .set('Authorization', studentToken())
-      .send({ recordId: RECORD_ID, outcome: 'failure' });
+      .send({ recordId: RECORD_ID, outcome: 'success' });
     expect(failRes.statusCode).toBe(200);
     expect(reqDoc.hoursActive).toBe(false);
     expect(reqDoc.settlement.status).toBe('Failed');
@@ -238,11 +253,12 @@ describe('Extra-hours settlement, receipts, history & Coordinator notifications'
     jest.spyOn(AdvisingScheduleDraft, 'findOne').mockImplementation(() => query({ _id: DRAFT_ID, status: 'Draft', processedAt: null }));
     jest.spyOn(AdvisingScheduleDraft, 'updateOne').mockResolvedValue({ modifiedCount: 1 });
     jest.spyOn(Course, 'find').mockImplementation(() => query([{ _id: COURSE_ID, code: 'CSEN 901', name: 'Advanced AI', type: 'core', creditHours: 2 }]));
+    mockStripeOutcome.value = 'success';
 
     const successRes = await request(app)
       .post(`/api/extra-hours-requests/${REQUEST_ID}/settle/gateway/complete`)
       .set('Authorization', studentToken())
-      .send({ recordId: RECORD_ID, outcome: 'success' });
+      .send({ recordId: RECORD_ID });
     expect(successRes.statusCode).toBe(200);
     expect(successRes.body.activation.applied).toBe(true);
   });
