@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { PageHeader, Card, Alert, Field, Button, Table, Badge, ExpandableSearch, FilterPanel, formatDate } from '../../../ui';
+import { PageHeader, Alert, Field, Button, Table, Badge, ExpandableSearch, FilterPanel, formatDate } from '../../../ui';
 import api from '../../../api';
 
 const STATUS_TONE = { Pending: 'warning', Approved: 'success', Rejected: 'danger' };
@@ -10,7 +10,7 @@ const requestPath = (request) => `/coordinator/mandatory-course-removal-requests
 const columns = [
   { key: 'student', header: 'Student', render: (request) => <><Link to={requestPath(request)} onClick={(event) => event.stopPropagation()}>{request.student?.fullName || 'Open request'}</Link>{request.student && <><br /><span className="text-muted text-small text-nowrap">{request.student.studentId}</span></>}</> },
   { key: 'advisor', header: 'Advisor', render: (request) => request.advisor ? <>{request.advisor.fullName}</> : '—' },
-  { key: 'courseCode', header: 'Course', render: (request) => request.course ? `${request.course.code} · ${request.course.name}` : request.courseCode },
+  { key: 'courseCode', header: 'Course', render: (request) => request.course ? <><strong className="text-nowrap">{request.course.code}</strong><br /><span className="text-muted text-small">{request.course.name}</span></> : request.courseCode },
   { key: 'status', header: 'Status', render: (request) => <Badge tone={STATUS_TONE[request.status]}>{request.status}</Badge> },
   { key: 'submittedAt', header: 'Submitted', render: (request) => formatDate(request.submittedAt) },
 ];
@@ -68,7 +68,7 @@ export default function MandatoryCourseRemovalRequests() {
 
   return (
     <>
-      <PageHeader title="Mandatory-course removal requests" subtitle="Review and decide on requested removals." />
+      <PageHeader title="Mandatory-course removal requests" subtitle="Requests from advisors to drop a mandatory course from a student’s plan" />
       <ExpandableSearch label="Search" name="search" value={search} onChange={(event) => setSearch(event.target.value)}
                         onSubmit={() => load()} onClear={clearSearch} placeholder="Student ID, course code, advisor name" />
       <FilterPanel activeCount={[advisor, status, dateFrom, dateTo].filter(Boolean).length}>
@@ -91,10 +91,12 @@ export default function MandatoryCourseRemovalRequests() {
           </div>
         </form>
       </FilterPanel>
-      <Card title={`Requests (${requests.length})`}>
-        {error && <Alert kind="error">{error}</Alert>}
-        {loading ? <Alert>Loading requests…</Alert> : error && !requests.length ? null : <Table columns={columns} rows={requests} onRowClick={(request) => navigate(requestPath(request))} empty="No mandatory-course removal requests match the current filters." />}
-      </Card>
+      {error && <Alert kind="error">{error}</Alert>}
+      {loading ? <Alert>Loading requests…</Alert> : error && !requests.length ? null : <>
+        {requests.length > 0 && <p className="result-count" role="status"><strong>{requests.length} {requests.length === 1 ? 'request' : 'requests'}</strong>
+          <span className="text-muted">· {requests.filter((request) => request.status === 'Pending').length} pending</span></p>}
+        <Table columns={columns} rows={requests} onRowClick={(request) => navigate(requestPath(request))} empty="No mandatory-course removal requests match the current filters." />
+      </>}
     </>
   );
 }

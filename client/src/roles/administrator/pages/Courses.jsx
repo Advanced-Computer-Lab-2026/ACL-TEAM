@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
-import { PageHeader, Card, Button, Field, Table, Alert, Badge, ConfirmDialog } from '../../../ui';
+import { PageHeader, Card, Button, Field, Table, Alert, Badge, ConfirmDialog, EmptyState, ExpandableSearch, FilterPanel } from '../../../ui';
 import api, { getErrorMessage } from '../../../api';
 import { useToast } from '../../../feedback/ToastContext';
 import CourseImport from './CourseImport';
@@ -13,9 +13,23 @@ const EMPTY = {
   recommendedSemester: '', offeringSeason: 'Winter', prerequisites: '',
 };
 
+const TYPE_LABELS = { core: 'Core', elective: 'Elective', huma: 'HUMA' };
+const NO_FILTERS = { type: '', major: '', semester: '' };
+
 const commaList = (value) => value.split(',').map((item) => item.trim()).filter(Boolean);
 const displayList = (items) => (items?.length ? items.join(', ') : '—');
 const courseLabel = (course) => `${course.code} — ${course.name}`;
+
+// The semesters a course is recommended in, per major when the majors differ.
+const semestersOf = (course) => {
+  const byMajor = course.recommendedSemesterByMajor;
+  if (!byMajor) return course.recommendedSemester == null ? [] : [{ major: null, semester: course.recommendedSemester }];
+  return Object.entries(byMajor).filter(([, semester]) => semester != null).map(([major, semester]) => ({ major, semester }));
+};
+const uniqueSemesters = (course) => [...new Set(semestersOf(course).map((e) => e.semester))];
+// The heading already names the semester, so a row only spells it out when its majors take it in different ones.
+const majorSplit = (course) => (uniqueSemesters(course).length > 1
+  ? semestersOf(course).map((e) => `${e.major} ${e.semester}`).join(', ') : null);
 
 const formFromCourse = (course) => ({
   code: course.code || '',
@@ -67,15 +81,60 @@ export default function Courses() {
 
   const existingCodes = useMemo(() => new Set(courses.map((c) => c.code)), [courses]);
 
-  const openForm = (course) => {
+  // Search and filters
+  const [search, setSearch] = useState('');
+  const [filters, setFilters] = useState(NO_FILTERS);
+  const setFilter = (key) => (event) => setFilters((current) => ({ ...current, [key]: event.target.value }));
+  const activeFilters = Object.values(filters).filter(Boolean).length;
+  const semesters = useMemo(() => [...new Set(courses.flatMap((c) => semestersOf(c).map((e) => e.semester)))]
+    .sort((a, b) => a - b), [courses]);
+  // Most courses belong to one faculty, so the table names a faculty only when it differs.
+  const mainFaculty = useMemo(() => {
+    const counts = new Map();
+    for (const c of courses) counts.set(c.faculty, (counts.get(c.faculty) || 0) + 1);
+    return [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0];
+  }, [courses]);
+  const query = search.trim().toLowerCase();
+  const visible = courses.filter((c) => {
+    if (filters.type && c.type !== filters.type) return false;
+    if (filters.major && !(c.majors || []).includes(filters.major)) return false;
+    if (filters.semester && !semestersOf(c).some((e) => String(e.semester) === filters.semester)) return false;
+    return !query || [c.code, c.name, ...(c.prerequisites || [])].some((text) => text?.toLowerCase().includes(query));
+  });
+  // One table per recommended semester, in order; courses without one come last.
+  const bySemester = [...new Set(visible.flatMap((c) => (uniqueSemesters(c).length ? uniqueSemesters(c) : [null])))]
+    .filter((semester) => !filters.semester || String(semester) === filters.semester)
+    .sort((a, b) => (a ?? Infinity) - (b ?? Infinity))
+    .map((semester) => ({
+      semester,
+      title: semester ? `Semester ${semester}` : 'No recommended semester',
+      rows: visible.filter((c) => (semester ? uniqueSemesters(c).includes(semester) : !uniqueSemesters(c).length))
+        .sort((a, b) => a.code.localeCompare(b.code)),
+    }));
+
+  // A course can be listed under two semesters, so remember which row opened the form and return focus there.
+  const openFrom = useRef(null);
+  const returnFocusTo = useRef(null);
+  useEffect(() => {
+    if (editing || !returnFocusTo.current) return;
+    const { label, semester } = returnFocusTo.current;
+    document.querySelector(`[data-semester="${semester ?? ''}"] tr[aria-label="${CSS.escape(`Edit ${label}`)}"]`)?.focus();
+    returnFocusTo.current = null;
+  }, [editing]);
+
+  const openForm = (course, semester) => {
     setImporting(false);
     setFieldErrors({});
     setForm(course === 'new' ? { ...EMPTY } : formFromCourse(course));
+    openFrom.current = course === 'new' ? null : { label: courseLabel(course), semester };
     setEditing(course);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const closeForm = () => setEditing(null);
+  const closeForm = () => {
+    returnFocusTo.current = openFrom.current;
+    setEditing(null);
+  };
   const closeDeleteDialog = useCallback(() => setPendingDelete(null), []);
 
   const openImport = () => {
@@ -107,7 +166,7 @@ export default function Courses() {
         ? await api.post('/courses', body)
         : await api.put(`/courses/${editing._id}`, body);
       toast.success(`Course '${courseLabel(data)}' ${isNew ? 'created' : 'updated'}`);
-      setEditing(null);
+      closeForm();
       await loadCourses();
     } catch (err) {
       setFieldErrors(err.response?.data?.errors || {});
@@ -136,6 +195,7 @@ export default function Courses() {
     setDeletingId(course._id);
     try {
       await api.delete(`/courses/${course._id}`);
+      setEditing(null);
       await loadCourses();
       toast.success(`Course '${course.code}' deleted`);
     } catch (err) {
@@ -151,42 +211,26 @@ export default function Courses() {
            error={fieldErrors[name]} hint={hint} required={required} {...extra} />
   );
 
+  // One line per course: the code leads, the way a course handbook lists it.
   const columns = [
+    { key: 'code', header: 'Code', render: (course) => <strong className="course-code">{course.code}</strong> },
+    { key: 'name', header: 'Course' },
+    { key: 'type', header: 'Type', render: (course) => <Badge>{TYPE_LABELS[course.type] || course.type}</Badge> },
     {
-      key: 'course', header: 'Course',
-      render: (course) => <><strong>{course.code}</strong><br />{course.name}</>,
+      key: 'majors', header: 'Majors',
+      render: (course) => (course.faculty && course.faculty !== mainFaculty ? `${course.faculty} · ` : '') + displayList(course.majors),
+    },
+    { key: 'creditHours', header: 'Credit hours', align: 'end' },
+    {
+      key: 'offered', header: 'Offered',
+      render: (course) => [course.offeringSeason?.length ? course.offeringSeason.join(', ') : null, majorSplit(course)]
+        .filter(Boolean).join(' · ') || '—',
     },
     {
-      key: 'classification', header: 'Classification',
-      render: (course) => <><Badge>{course.type}</Badge><br />{course.faculty} · {displayList(course.majors)}</>,
-    },
-    {
-      key: 'hours', header: 'Hours',
-      render: (course) => (
-        <>{course.creditHours} credits<br />L {course.lectureHours} · T {course.tutorialHours} · Lab {course.labHours}</>
-      ),
-    },
-    {
-      key: 'schedule', header: 'Recommended',
-      render: (course) => (
-        <>{course.recommendedSemesterByMajor
-          ? `CS ${course.recommendedSemesterByMajor.CS ?? '—'} · DMET ${course.recommendedSemesterByMajor.DMET ?? '—'}`
-          : `Semester ${course.recommendedSemester ?? '—'}`}<br />{displayList(course.offeringSeason)}</>
-      ),
-    },
-    { key: 'prerequisites', header: 'Prerequisites', render: (course) => displayList(course.prerequisites) },
-    {
-      key: 'actions', header: '',
-      render: (course) => (
-        <div className="toolbar is-flush">
-          <Button variant="secondary" onClick={() => openForm(course)} disabled={saving || deletingId === course._id}
-                  aria-label={`Edit ${courseLabel(course)}`}>Edit</Button>
-          <Button variant="danger" onClick={() => setPendingDelete(course)} disabled={saving || deletingId === course._id}
-                  aria-label={`Delete ${courseLabel(course)}`}>
-            {deletingId === course._id ? 'Deleting…' : 'Delete'}
-          </Button>
-        </div>
-      ),
+      key: 'prerequisites', header: 'Prerequisites',
+      render: (course) => (course.prerequisites?.length
+        ? course.prerequisites.map((code, index) => <span key={code}>{index > 0 && ', '}<span className="course-code">{code}</span></span>)
+        : '—'),
     },
   ];
 
@@ -194,7 +238,7 @@ export default function Courses() {
     <>
       <PageHeader
         title="Course catalogue"
-        subtitle="Create courses, import them from a CSV file, review the curriculum, and keep course information up to date."
+        subtitle="Every course's hours, majors, semester and prerequisites"
         actions={!editing && !importing && (
           <>
             <Button variant="secondary" onClick={openImport}>Import from CSV</Button>
@@ -216,11 +260,11 @@ export default function Courses() {
         <Card title={editing === 'new' ? 'Create course' : `Update ${courseLabel(editing)}`}>
           <form onSubmit={onSubmit} noValidate>
 
+            {/* One grid per section, so the fields of every section line up in the same columns. */}
             <h3 className="section-title">Course identity</h3>
-            <div className="toolbar align-start">
-              {field('code', 'Course code', 'text', 'Example: CSEN 704', true)}
-              {field('name', 'Course name', 'text', undefined, true)}
-              {field('faculty', 'Faculty', 'text', undefined, true)}
+            <div className="form-grid course-form-grid">
+              {field('code', 'Course code', 'text', 'Example: CSEN 704', true, { autoFocus: true })}
+              <div className="course-form-wide">{field('name', 'Course name', 'text', undefined, true)}</div>
               <Field as="select" name="type" label="Course type" value={form.type}
                      onChange={onChange} error={fieldErrors.type} required>
                 <option value="core">Core</option>
@@ -230,7 +274,7 @@ export default function Courses() {
             </div>
 
             <h3 className="section-title">Hours</h3>
-            <div className="toolbar align-start">
+            <div className="form-grid course-form-grid">
               {field('creditHours', 'Credit hours', 'number', undefined, true, { min: '0', step: '0.5' })}
               {field('lectureHours', 'Lecture hours', 'number', undefined, false, { min: '0', step: '0.5' })}
               {field('tutorialHours', 'Tutorial hours', 'number', undefined, false, { min: '0', step: '0.5' })}
@@ -238,7 +282,8 @@ export default function Courses() {
             </div>
 
             <h3 className="section-title">Curriculum placement</h3>
-            <div className="toolbar align-start">
+            <div className="form-grid course-form-grid">
+              {field('faculty', 'Faculty', 'text', undefined, true)}
               <Field as="select" name="majors" label="Majors" value={form.majors}
                      onChange={onChange} error={fieldErrors.majors}>
                 <option value="">Not specified</option>
@@ -249,15 +294,24 @@ export default function Courses() {
               {field('recommendedSemester', 'Recommended semester', 'number', 'Optional; semesters 1–10', false,
                 { min: '1', max: '10', step: '1' })}
               {field('offeringSeason', 'Offering seasons', 'text', 'Comma-separated: Winter, Spring, Summer')}
+              <div className="course-form-wide">
+                {field('prerequisites', 'Prerequisites', 'text', 'Comma-separated course codes, e.g. CSEN 202, CSEN 301')}
+              </div>
             </div>
 
-            {field('prerequisites', 'Prerequisites', 'text', 'Comma-separated course codes, e.g. CSEN 202, CSEN 301')}
-
-            <div className="toolbar">
-              <Button type="submit" disabled={saving}>
+            <div className="toolbar is-flush course-form-actions">
+              <Button type="submit" disabled={saving || Boolean(deletingId)}>
                 {saving ? 'Saving…' : editing === 'new' ? 'Create course' : 'Save changes'}
               </Button>
-              <Button variant="secondary" onClick={closeForm} disabled={saving}>Cancel</Button>
+              <Button variant="secondary" onClick={closeForm} disabled={saving || Boolean(deletingId)}>Cancel</Button>
+              {editing !== 'new' && (
+                <div className="course-form-delete">
+                  <Button variant="danger" onClick={() => setPendingDelete(editing)}
+                          disabled={saving || Boolean(deletingId)} aria-label={`Delete ${courseLabel(editing)}`}>
+                    {deletingId ? 'Deleting…' : 'Delete'}
+                  </Button>
+                </div>
+              )}
             </div>
           </form>
         </Card>
@@ -266,9 +320,48 @@ export default function Courses() {
       {loadError && <Alert kind="error">{loadError}</Alert>}
       {loading ? (
         <Alert>Loading course catalogue…</Alert>
-      ) : loadError && !courses.length ? null : (
-        <Table columns={columns} rows={courses}
-               empty="No courses yet. Use “New course” to create the first one, or import a CSV file." />
+      ) : (loadError && !courses.length) || editing ? null : !courses.length ? (
+        <EmptyState>No courses yet. Use “New course” to create the first one, or import a CSV file.</EmptyState>
+      ) : (
+        <>
+          <ExpandableSearch label="Search" name="course-search" value={search} onChange={(e) => setSearch(e.target.value)}
+                            onClear={() => setSearch('')} placeholder="Course code, name or prerequisite" autoComplete="off" />
+          <FilterPanel activeCount={activeFilters}>
+            <div className="toolbar">
+              <Field as="select" name="course-type" label="Type" value={filters.type} onChange={setFilter('type')}>
+                <option value="">All</option>
+                {Object.entries(TYPE_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+              </Field>
+              <Field as="select" name="course-major" label="Major" value={filters.major} onChange={setFilter('major')}>
+                <option value="">All</option>
+                <option value="CS">CS</option>
+                <option value="DMET">DMET</option>
+              </Field>
+              <Field as="select" name="course-semester" label="Recommended semester" value={filters.semester} onChange={setFilter('semester')}>
+                <option value="">All</option>
+                {semesters.map((s) => <option key={s} value={String(s)}>Semester {s}</option>)}
+              </Field>
+            </div>
+            <div className="toolbar is-flush">
+              <Button variant="secondary" onClick={() => setFilters(NO_FILTERS)} disabled={!activeFilters}>Clear filters</Button>
+            </div>
+          </FilterPanel>
+
+          <p className="result-count" aria-live="polite">
+            <strong>
+              {visible.length === courses.length ? '' : `${visible.length} of `}{courses.length} course{courses.length === 1 ? '' : 's'}
+            </strong>
+          </p>
+          {bySemester.length ? bySemester.map(({ semester, title, rows }) => (
+            <section key={semester ?? 'none'} className="course-semester" data-semester={semester ?? ''} aria-label={title}>
+              <h2 className="section-title">
+                {title} <span className="text-muted">· {rows.length} course{rows.length === 1 ? '' : 's'}</span>
+              </h2>
+              <Table label={`${title} courses`} columns={columns} rows={rows} rowKey={(c) => c._id} tableClassName="courses-table"
+                     onRowClick={(course) => openForm(course, semester)} rowLabel={(course) => `Edit ${courseLabel(course)}`} />
+            </section>
+          )) : <EmptyState>No courses match the search and filters.</EmptyState>}
+        </>
       )}
 
       <ConfirmDialog

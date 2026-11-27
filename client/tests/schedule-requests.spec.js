@@ -79,7 +79,7 @@ test('43–48 staff filters, opens details, compares seats/clashes and approves 
   await page.goto('/advisor/slot-changes'); await page.getByRole('button', { name: 'Student ID, name or course code' }).click(); await page.getByRole('searchbox', { name: 'Student ID, name or course code', exact: true }).fill('Dina');
   await page.getByRole('button', { name: /^Filters/ }).click(); await page.getByLabel('Status', { exact: true }).selectOption('Pending');
   await page.getByRole('button', { name: 'Apply filters' }).click(); await expect.poll(() => listUrl).toContain('search=Dina');
-  await page.getByRole('button', { name: 'Details', exact: true }).click(); await expect(page.getByText('1 seats remaining. No timetable clashes.')).toBeVisible();
+  await page.getByRole('button', { name: 'Details', exact: true }).click(); await expect(page.getByText('1 seat remaining. No timetable clashes.')).toBeVisible();
   await expect(page.getByRole('radio').nth(1)).toBeDisabled(); await page.getByRole('radio').first().check();
   await page.getByLabel('Response note (optional)').fill('Approved'); await page.getByRole('button', { name: 'Approve replacement' }).click();
   await expect(page.getByText('Slot-change request approved.')).toBeVisible(); expect(decision).toEqual({ decision: 'Approved', replacementSlotId: 'slot-2', responseNote: 'Approved' });

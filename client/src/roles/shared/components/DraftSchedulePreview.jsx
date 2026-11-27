@@ -3,6 +3,8 @@ import { Card, Table, Alert, EmptyState, Button } from '../../../ui';
 import WeeklySchedule from './WeeklySchedule';
 
 // Select actual course groups, preview clashes, then persist exact session IDs.
+// Optional: title and intro replace the card's heading and first line, courseColumn replaces the
+// Course column, endColumn adds a last column (e.g. Remove), and children go under the preview.
 
 const TYPES = ['Lecture', 'Tutorial', 'Lab'];
 
@@ -16,7 +18,11 @@ const groupsOf = (course, type) => [...new Set(course.slots.filter((s) => s.type
 // Start with saved assignments; an empty draft has no implicit assignments.
 const defaultChoice = (course) => Object.fromEntries(TYPES.map((type) => [type, course.slots.find((s) => s.type === type && (course.assignedSlots || []).includes(s.id))?.groupNumber ?? null]));
 
-export default function DraftSchedulePreview({ courses, editable = false, busy = false, onSave, onDirtyChange, bachelorProject = null }) {
+const DEFAULT_TITLE = 'Assign lecture, tutorial and lab groups';
+const DEFAULT_INTRO = 'Choose groups for the courses already added to this draft, then save the slot assignments. A clash-free preview alone does not complete validation.';
+
+export default function DraftSchedulePreview({ courses, editable = false, busy = false, onSave, onDirtyChange, bachelorProject = null,
+  title = DEFAULT_TITLE, intro = DEFAULT_INTRO, courseColumn, endColumn, children }) {
   const [choices, setChoices] = useState({});
   const choiceFor = (course) => ({ ...defaultChoice(course), ...choices[course.courseCode] });
   const choose = (code, type, value) => setChoices((all) => ({ ...all, [code]: { ...all[code], [type]: value === '' ? null : Number(value) } }));
@@ -52,8 +58,9 @@ export default function DraftSchedulePreview({ courses, editable = false, busy =
 
   if (!courses.length) {
     return (
-      <Card title="Assign lecture, tutorial and lab groups">
+      <Card title={title}>
         <EmptyState>The weekly preview appears once courses are added to the draft.</EmptyState>
+        {children}
       </Card>
     );
   }
@@ -69,13 +76,13 @@ export default function DraftSchedulePreview({ courses, editable = false, busy =
       const sessions = course.slots.filter((s) => s.type === type && s.groupNumber === choiceFor(course)[type]);
       return (
         <>
-          <select className="input-md" aria-label={`${course.courseCode} ${type} group`} value={choiceFor(course)[type] ?? ''} disabled={!editable || busy}
+          <select aria-label={`${course.courseCode} ${type} group`} value={choiceFor(course)[type] ?? ''} disabled={!editable || busy}
                   onChange={(event) => choose(course.courseCode, type, event.target.value)}>
             <option value="">Unassigned</option>
             {groups.map((group) => <option key={group} value={group}>Group {group}</option>)}
           </select>
           {sessions.length > 0 && (
-            <span className="text-muted text-small"> {sessions.map((slot) => `${slot.day.slice(0, 3)} ${slot.startTime}`).join(' + ')} · {Math.min(...sessions.map((slot) => slot.remainingCapacity))} seats left</span>
+            <span className="group-sessions text-muted text-small">{sessions.map((slot) => `${slot.day.slice(0, 3)} ${slot.startTime}`).join(' + ')} · {Math.min(...sessions.map((slot) => slot.remainingCapacity))} seats left</span>
           )}
         </>
       );
@@ -83,12 +90,10 @@ export default function DraftSchedulePreview({ courses, editable = false, busy =
   });
 
   return (
-    <Card title="Assign lecture, tutorial and lab groups">
-      <p className="text-muted mt-0">
-        Choose groups for the courses already added to this draft, then save the slot assignments. A clash-free preview alone does not complete validation.
-      </p>
-      <Table columns={[{ key: 'courseCode', header: 'Course' }, ...TYPES.map(groupColumn)]}
-             rows={courses.map((course) => ({ ...course, id: course.courseCode }))} />
+    <Card title={title}>
+      <p className="text-muted mt-0">{intro}</p>
+      <Table columns={[courseColumn || { key: 'courseCode', header: 'Course' }, ...TYPES.map(groupColumn), ...(endColumn ? [endColumn] : [])]}
+             rows={courses.map((course) => ({ ...course, id: course.courseCode }))} className="group-table" />
       {unscheduled.length > 0 && (
         <Alert kind="warning">No published slots this term for: {unscheduled.join(', ')}.</Alert>
       )}
@@ -97,10 +102,10 @@ export default function DraftSchedulePreview({ courses, editable = false, busy =
           These groups clash:
           <ul className="mb-0">{clashes.map((clash) => <li key={clash}>{clash}</li>)}</ul>
         </Alert>
-      ) : <Alert kind="success">No clashes in these selections. Saved assignments must also pass the full schedule validation above.</Alert>}
+      ) : <Alert kind="success">No clashes in these selections. Saved assignments must also pass the schedule validation.</Alert>}
       {editable && <>
         {dirty && <Alert>These group selections have not been saved.</Alert>}
-        <Button disabled={busy || !dirty || clashes.length > 0} onClick={async () => { if (await onSave(assignments)) setChoices({}); }}>Save slot assignments</Button>
+        <Button variant="secondary" disabled={busy || !dirty || clashes.length > 0} onClick={async () => { if (await onSave(assignments)) setChoices({}); }}>Save slot assignments</Button>
       </>}
       <WeeklySchedule courses={preview} title="Weekly preview" ariaLabel="Draft schedule weekly preview" />
       {bachelorProject && (
@@ -108,6 +113,7 @@ export default function DraftSchedulePreview({ courses, editable = false, busy =
           Bachelor project ({bachelorProject.courseCode}, {bachelorProject.semester} term, {bachelorProject.creditHours} credit hours) is part of this schedule. It has no weekly sessions.
         </p>
       )}
+      {children}
     </Card>
   );
 }
