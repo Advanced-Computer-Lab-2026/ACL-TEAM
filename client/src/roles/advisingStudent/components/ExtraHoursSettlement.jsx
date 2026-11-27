@@ -10,8 +10,8 @@ import {
 
 // Reqs 90-94, 97, 102 - Advising Student: settle an approved extra-hours request, then view
 // or download the proof of settlement. Nothing is paid or activated until the student confirms
-// one option. The sandbox gateway only reports an outcome: card details are never entered here
-// and are never sent to the server.
+// one option. Card payments happen on Stripe's own checkout page (test mode): card details are
+// never entered here and are never sent to the server.
 
 const downloadHtml = async (path, fallbackName) => {
   const res = await api.get(path, { params: { format: 'html' }, responseType: 'blob' });
@@ -31,7 +31,6 @@ export function SettlementCard({ request, settlement, onChanged }) {
   const toast = useToast();
   const [confirming, setConfirming] = useState(null); // 'wallet' | 'installment'
   const [busy, setBusy] = useState(false);
-  const [checkout, setCheckout] = useState(null);
   const [error, setError] = useState('');
   const [method, setMethod] = useState(''); // 'wallet' | 'gateway' | 'installment'
   const [methodError, setMethodError] = useState('');
@@ -62,22 +61,20 @@ export function SettlementCard({ request, settlement, onChanged }) {
     await run(() => api.post(`${base}/settle/${kind}`, { confirm: true }));
   };
 
+  // Opens Stripe's checkout page. Stripe sends the student back to this request's page, which
+  // records the result (see ExtraHoursRequest).
   const startGateway = async () => {
-    const res = await run(() => api.post(`${base}/settle/gateway`, {}), () => 'Sandbox checkout opened');
-    if (res) setCheckout(res.data.checkout);
+    setBusy(true);
+    setError('');
+    try {
+      const res = await withToast(toast, () => api.post(`${base}/settle/gateway`, {}), { error: 'Could not open the payment gateway' });
+      window.location.assign(res.data.checkout.url);
+    } catch (err) {
+      setError(getErrorMessage(err));
+      setBusy(false);
+      await onChanged();
+    }
   };
-
-  const finishGateway = async (outcome) => {
-    const res = await run(
-      () => api.post(`${base}/settle/gateway/complete`, { recordId: checkout.recordId, outcome }),
-      (r) => r.data.message
-    );
-    if (res) setCheckout(null);
-  };
-
-  const activeCheckout = checkout || (settlement.openCheckout
-    ? { recordId: settlement.openCheckout, amount: request.totalCost, provider: 'Sandbox payment gateway' }
-    : null);
 
   if (!settlement.canSettle) {
     return (
@@ -92,8 +89,8 @@ export function SettlementCard({ request, settlement, onChanged }) {
   }
 
   // One choice, one action: pick a method, then the button below confirms it (wallet and installment
-  // still ask in a dialog; the gateway opens its checkout). The gateway is only a sandbox, so it can
-  // be finished only with the test tools on; without them it is shown as unavailable.
+  // still ask in a dialog; the gateway opens Stripe's checkout). Without a Stripe key on the server
+  // the gateway is shown as unavailable.
   const methods = [
     {
       value: 'wallet', icon: 'wallet', label: 'Wallet', disabled: !settlement.walletSufficient,
@@ -102,15 +99,15 @@ export function SettlementCard({ request, settlement, onChanged }) {
         : `Your balance of ${egp(settlement.walletBalance)} is below ${egp(request.totalCost)}, and split payments are not available`,
     },
     {
-      value: 'gateway', icon: 'card', label: 'Payment gateway', disabled: !SHOW_TEST_TOOLS,
-      hint: SHOW_TEST_TOOLS ? 'Pay now on the payment gateway page' : 'Card payment is not available yet',
+      value: 'gateway', icon: 'card', label: 'Payment gateway', disabled: !settlement.gatewayAvailable,
+      hint: settlement.gatewayAvailable ? "Pay now by card on Stripe's secure checkout page" : 'Card payment is not available yet',
     },
     { value: 'installment', icon: 'terms', label: 'Next installment', hint: `Pay later: added to your ${settlement.nextInstallment}, nothing is charged now` },
   ];
   const selected = methods.some((m) => m.value === method && !m.disabled) ? method : '';
   const actionLabel = {
     wallet: `Pay ${egp(request.totalCost)} from wallet`,
-    gateway: activeCheckout && !checkout ? 'Resume gateway checkout' : settlement.retryAvailable ? 'Retry payment gateway' : 'Continue to payment gateway',
+    gateway: busy ? 'Opening Stripe…' : settlement.retryAvailable ? 'Retry payment gateway' : 'Continue to payment gateway',
     installment: 'Add to next installment',
   }[selected] || 'Continue';
 
@@ -133,7 +130,7 @@ export function SettlementCard({ request, settlement, onChanged }) {
       {settlement.retryAvailable && (
         <Alert kind="warning">
           Your last gateway payment {request.settlement.status === 'Failed' ? 'failed' : 'was cancelled'}. Nothing was charged.
-          {SHOW_TEST_TOOLS ? 'You can retry the gateway or choose another option.' : 'Choose another option below.'}
+          {settlement.gatewayAvailable ? ' You can retry the gateway or choose another option.' : ' Choose another option below.'}
         </Alert>
       )}
       {error && <Alert kind="error">{error}</Alert>}
@@ -159,24 +156,10 @@ export function SettlementCard({ request, settlement, onChanged }) {
         <Button onClick={proceed} disabled={busy}>{actionLabel}</Button>
       </div>
 
-      {SHOW_TEST_TOOLS && activeCheckout && (
-        <div className="mt-3">
-          <h3 className="section-title">Sandbox payment gateway</h3>
-          <p className="mt-0">
-            Test checkout for <strong>{egp(activeCheckout.amount)}</strong>. Card details are entered only on a real gateway page;
-            this sandbox never asks for or stores them. Choose the result to simulate.
-          </p>
-          <div className="toolbar is-flush">
-            <Button onClick={() => finishGateway('success')} disabled={busy || !checkout}>Simulate successful payment</Button>
-            <Button variant="danger" onClick={() => finishGateway('failure')} disabled={busy || !checkout}>Simulate failed payment</Button>
-            <Button variant="secondary" onClick={() => finishGateway('cancel')} disabled={busy || !checkout}>Cancel payment</Button>
-          </div>
-          {!checkout && (
-            <p className="text-muted text-small mb-0 mt-2">
-              A checkout was left open. Choose Payment gateway above and select Resume gateway checkout.
-            </p>
-          )}
-        </div>
+      {SHOW_TEST_TOOLS && settlement.gatewayAvailable && selected === 'gateway' && (
+        <p className="text-muted text-small mb-0 mt-2">
+          Stripe test mode: pay with card 4242 4242 4242 4242, any future expiry date and any CVC. No money is taken.
+        </p>
       )}
 
       <ConfirmDialog
@@ -299,7 +282,7 @@ export function StudentRecordsCard({ requestId, records, settlement, onChanged }
               {r.status === 'Paid' ? 'Request refund' : 'Request cancellation'}
             </Button>
           )}
-          {SHOW_TEST_TOOLS && ['Failed', 'Cancelled'].includes(r.status) && r.method === 'Gateway' && settlement?.canSettle && (
+          {settlement?.gatewayAvailable && ['Failed', 'Cancelled'].includes(r.status) && r.method === 'Gateway' && settlement?.canSettle && (
             <span className="text-muted text-small">Retry above</span>
           )}
         </div>
