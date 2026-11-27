@@ -25,8 +25,6 @@ export default function Wallet() {
   const [totalPages, setTotalPages] = useState(1);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [actionMessage, setActionMessage] = useState('');
-  const [actionError, setActionError] = useState('');
   const toast = useToast();
   const [topUpAmount, setTopUpAmount] = useState('');
   const [topUpError, setTopUpError] = useState('');
@@ -81,18 +79,6 @@ export default function Wallet() {
       }
     })();
   }, [searchParams, setSearchParams, toast, fetchData]);
-
-  const handleSettlement = async (eventType, amount, reference) => {
-    setActionMessage('');
-    setActionError('');
-    try {
-      const { data } = await api.post('/wallet/transactions', { eventType, amount, reference });
-      setActionMessage(data.message);
-      await fetchData(1);
-    } catch (err) {
-      setActionError(err.response?.data?.message || 'Could not process transaction');
-    }
-  };
 
   const startTopUp = async (event) => {
     event.preventDefault();
@@ -157,36 +143,10 @@ export default function Wallet() {
     <>
       <PageHeader title="Wallet" subtitle="View your balance and transaction history" />
 
-      {actionError && <Alert kind="error">{actionError}</Alert>}
-      {actionMessage && <Alert kind="success">{actionMessage}</Alert>}
-
       <Card title="Current balance">
         <p className="stat-value is-primary">
           {balance != null ? `${balance.toLocaleString()} EGP` : '—'}
         </p>
-        {SHOW_TEST_TOOLS && (
-          <div className="toolbar is-flush mt-2">
-            <Button
-              variant="primary"
-              disabled={!balance || balance < 200}
-              onClick={() => handleSettlement('payment', 200, 'Schedule fee wallet payment')}
-            >
-              Pay 200 EGP from wallet
-            </Button>
-            <Button
-              variant="secondary"
-              onClick={() => handleSettlement('deferred_charge', 500, 'Advising balance deferred to next installment')}
-            >
-              Defer 500 EGP to next installment
-            </Button>
-            <Button
-              variant="secondary"
-              onClick={() => handleSettlement('refund', 300, 'Course drop credit adjustment')}
-            >
-              Simulate 300 EGP refund
-            </Button>
-          </div>
-        )}
       </Card>
 
       <Card title="Add funds">
