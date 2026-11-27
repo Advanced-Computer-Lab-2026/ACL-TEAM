@@ -3,7 +3,7 @@
    component styles live here. Do not add hex colors or new
    CSS files elsewhere; use the classes and <ui> components.
    ========================================================== */
-@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&display=swap');
+@import url('https://api.fontshare.com/v2/css?f[]=zodiak@400,700,800&display=swap');
 
 /* Schedule processing history: one ledger table with compact two-line rows, stacked records on phones. */
 .schedule-history-filters { display: grid; grid-template-columns: repeat(3, minmax(9rem, 1fr)); gap: var(--space-3); }
@@ -70,9 +70,9 @@
   --color-google-green: #34a853;
   --color-google-yellow: #fbbc05;
   --color-google-red: #ea4335;
-  --font: 'IBM Plex Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font: 'Zodiak', Georgia, serif;
   --text-xs: 0.75rem; --text-sm: 0.875rem; --text-md: 0.9375rem; --text-base: 1rem; --text-lg: 1.125rem; --text-xl: 1.25rem; --text-2xl: 1.75rem; --text-stat: 2rem;
-  --weight-regular: 400; --weight-medium: 500; --weight-semibold: 600; --weight-bold: 700;
+  --weight-regular: 400; --weight-medium: 400; --weight-semibold: 700; --weight-bold: 800;
   --radius: 8px; --radius-sm: 5px; --radius-lg: 12px; --radius-pill: 999px;
   --shadow-sm: 0 1px 2px rgba(22, 52, 59, 0.06); --shadow-md: 0 0.5rem 1.5rem rgba(22, 52, 59, 0.1);
   --content-max: 88rem;
@@ -109,7 +109,8 @@
 
 * { box-sizing: border-box; }
 body { margin: 0; font-family: var(--font); font-size: var(--text-base); line-height: 1.5; color: var(--color-ink); background: var(--color-bg); }
-h1, h2, h3 { line-height: 1.25; margin: 0; }
+button, input, select, textarea { font-family: inherit; }
+h1, h2, h3 { line-height: 1.25; margin: 0; font-weight: var(--weight-bold); }
 h1 { font-size: var(--text-2xl); }
 a { color: var(--color-primary); }
 :focus-visible { outline: 3px solid var(--color-primary); outline-offset: 2px; }
@@ -192,6 +193,8 @@ button.app-header-user { border: 0; background: transparent; font-family: inheri
 .auth-page .card .alert { text-align: left; }
 .auth-page .field input { background: var(--color-bg); }
 .auth-page .field input:focus { background: var(--color-surface); }
+.auth-forgot-password { display: flex; justify-content: flex-end; align-items: center; min-height: 2.75rem; margin: 0 0 var(--space-2); font-size: var(--text-sm); }
+.auth-forgot-password a { display: inline-flex; align-items: center; min-height: 2.75rem; }
 .auth-page .card .btn[type="submit"] { width: 100%; margin-top: var(--space-2); }
 .auth-page .card form > :last-child { margin-bottom: 0; }
 .field-label-row { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--space-1) var(--space-2); }
@@ -347,6 +350,11 @@ button.search-expand-go:hover { border-color: var(--color-primary); background: 
 /* ---------- Form fields ---------- */
 .field { display: flex; flex-direction: column; gap: var(--space-1); margin-bottom: var(--space-3); max-width: 100%; }
 .field label { font-size: var(--text-sm); font-weight: var(--weight-medium); }
+.field-control { position: relative; min-width: 0; }
+.field-control > input { width: 100%; padding-inline-end: calc(2.75rem + var(--space-2)); }
+.field-input-action { position: absolute; inset-block-start: 0; inset-inline-end: 0; }
+.field-input-action > .btn { display: grid; place-items: center; width: 2.75rem; height: 2.75rem; min-height: 2.75rem; padding: 0; border: 0; background: transparent; color: var(--color-primary); box-shadow: none; touch-action: none; user-select: none; }
+.field-input-action > .btn:hover, .field-input-action > .btn:active { background: var(--color-primary-soft); }
 .field:has(> input[type="checkbox"]) { flex-direction: row-reverse; justify-content: flex-end; align-items: center; gap: var(--space-2); min-height: 2.75rem; }
 .field input, .field select, .field textarea, .table select { font: inherit; min-height: 2.75rem; padding: var(--space-2) var(--space-3); border: 1px solid var(--color-border-strong); border-radius: var(--radius); background: var(--color-surface); color: inherit; transition: border-color 160ms ease; }
 .field input:hover, .field select:hover, .field textarea:hover, .table select:hover:not(:disabled) { border-color: var(--color-primary); }
@@ -475,7 +483,7 @@ p.profile-status { padding-bottom: var(--space-3); }
 .profile-facts > div { display: flex; justify-content: space-between; align-items: baseline; gap: var(--space-3); padding: 0.75rem 0; border-bottom: 1px solid var(--color-border); }
 .profile-facts > div:last-child { border-bottom: 0; }
 .profile-facts dt { flex: 1 1 0; min-width: 7rem; color: var(--color-muted); }
-.profile-facts dd { flex: 0 1 auto; margin: 0; min-width: 0; text-align: right; overflow-wrap: break-word; font-weight: var(--weight-medium); }
+.profile-facts dd { flex: 0 1 auto; margin: 0; min-width: 0; text-align: right; overflow-wrap: break-word; font-weight: var(--weight-semibold); }
 /* Profile page (roles/shared/pages/Profile.jsx): the home page's profile card, with a student's sections in one card beside it. */
 .profile-page { display: grid; grid-template-columns: minmax(0, 28rem); gap: var(--space-3); align-items: start; }
 .profile-page.has-studies { grid-template-columns: minmax(20rem, 28rem) minmax(0, 1fr); }
@@ -536,7 +544,7 @@ p.profile-status { padding-bottom: var(--space-3); }
 .shortcut-icon .menu-icon { width: 1.75rem; height: 1.75rem; }
 .choice-icon { display: grid; flex-shrink: 0; place-items: center; width: 2.75rem; height: 2.75rem; border-radius: var(--radius); background: var(--color-primary-soft); color: var(--color-primary); }
 .shortcut-text { display: flex; flex-direction: column; align-items: center; gap: var(--space-1); }
-.shortcut-label { font-weight: var(--weight-medium); }
+.shortcut-label { font-weight: var(--weight-semibold); }
 .shortcut-description { max-width: 26ch; color: var(--color-muted); font-size: var(--text-sm); }
 @media (max-width: 64rem) {
   .home-layout { grid-template-columns: repeat(2, minmax(0, 1fr)); }

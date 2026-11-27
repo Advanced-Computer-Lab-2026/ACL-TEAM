@@ -176,7 +176,7 @@ The site has one visual system. New or changed UI must look like it was always p
 Defined in `:root` of `theme.css`.
 
 - **Color:** `--color-bg` (page), `--color-surface` (cards), `--color-ink` (text), `--color-muted` (secondary text), `--color-border` (dividers, card edges), `--color-border-strong` (edges of inputs and secondary buttons; needs 3:1), `--color-primary` / `-hover` / `-soft`, `--color-sidebar`, and `--color-danger`, `--color-success`, `--color-warning` each with a `-soft` pair. On the dark sidebar use `--color-on-dark`, `-soft`, `-muted`.
-- **Type:** font `--font` (IBM Plex Sans). Sizes only from `--text-xs` (12px, the minimum) `-sm` `-md` `-base` `-lg` `-xl` `-2xl` `-stat`. Weights only `--weight-regular`, `-medium`, `-semibold`, `-bold`.
+- **Type:** font `--font` (Zodiak, from Fontshare). Sizes only from `--text-xs` (12px, the minimum) `-sm` `-md` `-base` `-lg` `-xl` `-2xl` `-stat`. Weights only `--weight-regular`, `-medium`, `-semibold`, `-bold`.
 - **Space:** `--space-1` 4px, `-2` 8px, `-3` 16px, `-4` 24px, `-5` 40px.
 - **Shape and depth:** `--radius-sm`, `--radius` (controls), `--radius-lg` (cards, tables, tiles), `--radius-pill`; `--shadow-sm` (resting), `--shadow-md` (hover, floating). No other shadows.
 - **Width:** `--content-max` caps the page; text paragraphs stay under about 70 characters.

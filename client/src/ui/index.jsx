@@ -34,6 +34,7 @@ const menuIconPaths = {
   alert: ['M12 3 2 20h20ZM12 10v4M12 17v.01'],
   clock: ['M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M12 7v5l3 2'],
   check: ['m4 12 5 5L20 6'],
+  eye: ['M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z', 'M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6'],
   chevron: ['m6 9 6 6 6-6'],
   sun: ['M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41'],
   moon: ['M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z'],
@@ -296,13 +297,17 @@ export function EditButton({ children = 'Edit', type = 'button', ...props }) {
 
 // as: 'input' (default) | 'select' | 'textarea'. For select, pass <option>s as children.
 // labelAside: optional element shown at the end of the label row, e.g. a "Forgot your password?" link.
-export function Field({ label, labelAside, error, hint, as: Tag = 'input', children, ...props }) {
+export function Field({ label, labelAside, inputAction, error, hint, as: Tag = 'input', children, ...props }) {
   const id = props.id || props.name;
   const describedBy = [hint && `${id}-hint`, error && `${id}-error`].filter(Boolean).join(' ') || undefined;
+  const control = <Tag id={id} aria-describedby={describedBy} aria-invalid={error ? true : undefined} {...props}>{children}</Tag>;
   return (
     <div className="field">
       {labelAside ? <div className="field-label-row"><label htmlFor={id}>{label}</label>{labelAside}</div> : <label htmlFor={id}>{label}</label>}
-      <Tag id={id} aria-describedby={describedBy} aria-invalid={error ? true : undefined} {...props}>{children}</Tag>
+      {inputAction ? <div className="field-control">
+        {control}
+        <div className="field-input-action">{inputAction}</div>
+      </div> : control}
       {hint && <p className="field-hint" id={`${id}-hint`}>{hint}</p>}
       {error && <p className="field-error" id={`${id}-error`}>{error}</p>}
     </div>
