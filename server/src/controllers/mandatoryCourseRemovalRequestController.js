@@ -99,9 +99,9 @@ exports.list = async (req, res) => {
 exports.create = async (req, res) => {
   try {
     const studentId = String(req.body.studentId || '').trim();
-    const courseCode = String(req.body.courseCode || '').trim().toUpperCase();
+    const courseCode = String(req.body.courseCode || '').trim();
     const reasonType = String(req.body.reasonType || '').trim();
-    const relatedCourseCode = String(req.body.relatedCourseCode || '').trim().toUpperCase();
+    const typedRelatedCode = String(req.body.relatedCourseCode || '').trim();
     const reason = String(req.body.reason || '').trim();
     if (!studentId || !courseCode || !reason || !REMOVAL_REASON_TYPES.includes(reasonType)) {
       return res.status(400).json({ message: 'Student, course, valid reason type, and explanation are required' });
@@ -114,7 +114,9 @@ exports.create = async (req, res) => {
       || (req.user.role === ROLES.ADVISOR && String(student.advisor) !== String(req.user._id))) {
       return res.status(404).json({ message: 'Assigned advising student not found' });
     }
-    const course = await Course.findOne({ code: courseCode }).select('_id code name').lean();
+    // Codes match whatever case is typed, and are saved as the catalogue spells them.
+    const byCode = (code) => Course.findOne({ code: new RegExp(`^${escapeRegExp(code)}$`, 'i') }).select('_id code name').lean();
+    const course = await byCode(courseCode);
     if (!course) return res.status(404).json({ message: 'Course not found' });
     const [registrations, catalogCourses] = await Promise.all([
       loadRegistrations(student._id),
@@ -143,7 +145,7 @@ exports.create = async (req, res) => {
       course: course._id,
       courseCode: course.code,
       reasonType,
-      relatedCourseCode,
+      relatedCourseCode: typedRelatedCode ? (await byCode(typedRelatedCode))?.code || typedRelatedCode.toUpperCase() : '',
       reason,
       status: 'Pending',
     });

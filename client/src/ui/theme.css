@@ -1230,6 +1230,7 @@ body:has(.notification-dropdown) .advising-reminder-popup { visibility: hidden; 
 .pending-work-task-table th:nth-child(5) { width: 13%; }
 .pending-work-task-label { display: block; margin-bottom: var(--space-1); }
 .pending-work-task-description { margin: var(--space-2) 0 0; }
+.pending-work-review { display: flex; margin-top: var(--space-2); }
 @media (max-width: 64rem) {
   .stat-tiles, .pending-work-filter-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }

@@ -3,7 +3,8 @@ const mongoose = require('mongoose');
 const draftCourseSchema = new mongoose.Schema(
   {
     course: { type: mongoose.Schema.Types.ObjectId, ref: 'Course', required: true },
-    courseCode: { type: String, required: true, trim: true, uppercase: true },
+    // Kept exactly as in the catalogue: codes such as PHYSp 301 are mixed case.
+    courseCode: { type: String, required: true, trim: true },
     courseName: { type: String, required: true, trim: true },
     category: { type: String, enum: ['core', 'elective', 'huma'], required: true },
     creditHours: { type: Number, required: true, min: 0 },

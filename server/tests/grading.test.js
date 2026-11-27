@@ -89,7 +89,9 @@ it('seeds roles and standing consistently with the German GPA threshold', () => 
   expect(normalStudents.some((s) => s.studentId === '64-30002')).toBe(true);
   expect(normalStudents.every((s) => s.gpa < 3.7)).toBe(true);
   expect(advisingStudents.every((s) => s.gpa >= 3.7 || s.advisingReason)).toBe(true);
-  expect(advisingStudents.filter((s) => s.gpa < 3.7).map((s) => s.academicStanding)).toEqual(['Good Academic Standing', 'Good Academic Standing', 'Good Academic Standing']);
+  const belowProbation = advisingStudents.filter((s) => s.gpa < 3.7);
+  expect(belowProbation).toHaveLength(12);
+  expect(belowProbation.every((s) => s.academicStanding === 'Good Academic Standing')).toBe(true);
 });
 
 it('keeps a student below 3.7 in advising with good standing for a non-probation reason (req 59)', () => {

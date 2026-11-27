@@ -15,6 +15,22 @@ const PROFILES = {
   '64-20008': { grades: ['C', 'C-', 'D+', 'D', 'D', 'D', 'D'], failures: ['EDPT 201'], retake: 'CHEMp 102' },
   '64-20009': { grades: ['C-', 'D+', 'D', 'D+', 'D', 'D', 'D'], failures: ['EDPT 201'], retake: 'CHEMp 102' },
   '64-20010': { grades: ['C', 'D', 'D', 'D', 'D', 'D', 'D', 'D'], failures: ['CSEN 701', 'MATH 501'], retake: 'PHYSp 301' },
+  // Sprint 2 test students. 64-20012, 64-20021, 64-20022 and 64-20023 are on probation; the rest
+  // are advising for another reason. Each has one failed course, so the seventh-semester and later
+  // students are eligible for the bachelor project and the tenth-semester ones can request an exit exam.
+  '64-20011': { grades: ['B', 'C+', 'C', 'C-', 'C', 'C+'], failures: ['MATH 501'] },
+  '64-20012': { grades: ['C-', 'D', 'D', 'D', 'D', 'D', 'D'], failures: ['CSEN 701'] },
+  '64-20013': { grades: ['B', 'C+', 'C', 'C-', 'C', 'C+'], failures: ['CSEN 701'], unattended: true },
+  '64-20014': { grades: ['B', 'C+', 'C', 'C-', 'C', 'C+'], failures: ['MATH 501'] },
+  '64-20015': { grades: ['B', 'C+', 'C', 'C-', 'C', 'C+'], failures: ['CSEN 701'] },
+  '64-20016': { grades: ['B', 'C+', 'C', 'C-', 'C', 'C+'], failures: ['MATH 501'] },
+  '64-20017': { grades: ['B', 'C+', 'C', 'C-', 'C', 'C+'], failures: ['CSEN 701'] },
+  '64-20018': { grades: ['B', 'C+', 'C', 'C-', 'C', 'C+'], failures: ['MATH 501'] },
+  '64-20019': { grades: ['B', 'C+', 'C', 'C-', 'C', 'C+'], failures: ['EDPT 201'] },
+  '64-20020': { grades: ['B', 'C+', 'C', 'C-', 'C', 'C+'], failures: ['MATH 501'] },
+  '64-20021': { grades: ['C-', 'D+', 'D', 'D+', 'D', 'D', 'D'], failures: ['MATH 501'] },
+  '64-20022': { grades: ['C-', 'D+', 'D', 'D+', 'D', 'D', 'D'], failures: ['EDPT 201'] },
+  '64-20023': { grades: ['C-', 'D', 'D', 'D', 'D', 'D', 'D'], failures: ['CSEN 701'] },
   '64-30001': { grades: ['A+', 'A', 'A-', 'B+', 'B', 'B-', 'C+'], failures: [] },
   '64-30002': { grades: ['B+', 'B', 'B-', 'C+', 'C', 'C-', 'C+'], failures: [], retake: 'EDPT 201' },
 };

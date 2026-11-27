@@ -1,5 +1,5 @@
 // Fills MongoDB with the demo data. Run with: npm run seed
-// WARNING: replaces users, courses, terms, offerings and registrations.
+// WARNING: deletes every collection the app uses and rebuilds it.
 require('dotenv').config();
 const mongoose = require('mongoose');
 const connectDB = require('./config/db');
@@ -20,11 +20,14 @@ const WalletTransaction = require('./models/WalletTransaction');
 const ExtraHoursRequest = require('./models/ExtraHoursRequest');
 const FinancialRecord = require('./models/FinancialRecord');
 const FinancialReversalRequest = require('./models/FinancialReversalRequest');
-const { NOTIFICATION_CATEGORIES } = require('./constants/notifications');
+// The sprint 2 records, cleared so every run starts from the same state.
+const SPRINT_TWO_MODELS = ['AdvisingScheduleDraft', 'CalendarConnection', 'CalendarOAuthState', 'CalendarOperationLock',
+  'CourseResult', 'ExitExamRequest', 'MandatoryCourseRemovalRequest', 'ScheduleSwapRequest', 'SchedulingPreference',
+  'WorkflowAction'].map((name) => require(`./models/${name}`));
 const { missingSessions } = require('./utils/missingSessions');
-const { admin, coordinator, advisors, advisingStudents, normalStudents, SWAP_PARTNER_IDS } = require('./data/users');
+const { admin, coordinator, advisors, advisingStudents, normalStudents, STARTING_GROUPS } = require('./data/users');
 const { calculateGpa } = require('./utils/calculateGpa');
-const { buildDemoNotifications } = require('./data/notifications');
+const { buildScenarios, WALLET_TOP_UPS } = require('./seedScenarios');
 const { evaluateConsecutiveProbation } = require('./services/probationWarningService');
 const { CURRENT_ACADEMIC_YEAR_START, courseSemester, coursesForSemester, termDetails, buildAcademicHistory } = require('./data/academicHistory');
 
@@ -37,63 +40,7 @@ async function clearModel(Model) {
   }
 }
 
-async function seedDocs(Model, values) {
-  if (isConnectedOrMocked(Model.insertMany)) {
-    return Model.insertMany(values);
-  }
-  const docs = [];
-  for (const value of values) {
-    const doc = new Model(value);
-    await doc.validate();
-    docs.push(doc);
-  }
-  return docs;
-}
-
 const PASSWORD = 'Password123!';
-// Set each student's starting wallet balance here before running the seed.
-// Keys are student IDs; students without an entry default to 0.
-const STUDENT_WALLET_BALANCES = {
-  '64-20001': 0, // Omar Hassan
-  '64-20002': 0, // Salma Adel
-  '64-20003': 0, // Youssef Nabil
-  '64-20004': 0, // Mariam Sherif
-  '64-20005': 0, // Ahmed Tarek
-  '64-20006': 0, // Nour Ibrahim
-  '64-20007': 2200, // Karim Mostafa
-  '64-20008': 0, // Farah Emad
-  '64-20009': 0, // Hana Wael
-  '64-20010': 0, // Mostafa Saeed
-  '64-30001': 0, // Rana Khaled
-  '64-30002': 0, // Ziad Amr
-  '64-30003': 0, // Laila Hany
-  '64-30004': 0, // Seif Magdy
-  '64-30005': 0, // Jana Fouad
-};
-
-// Req 6 - workflow statuses and blocking steps per student type. Only "Schedule Assigned" is
-// set by an action today (assigning a normal student to a standard schedule group); the other
-// statuses come from sprint 2 actions, so they are seeded here. Students are given different
-// statuses in seed order so every stage of the workflow appears in the demo data.
-const ADVISING_WORKFLOW = [
-  ['Change Request Pending', 'Advisor must respond to the change request'],
-  ['Ready for Student Review', 'Student must review the draft schedule'],
-  ['Draft', 'Advisor is preparing the draft schedule'],
-  ['Pending Approval', 'Waiting for coordinator approval'],
-  ['Awaiting Payment Choice', 'Student must choose a payment option'],
-  ['Not Started', 'Advisor has not started the draft schedule'],
-  ['Deferred to Next Installment', null],
-  ['Ready to Process', 'Waiting for the schedule to be processed'],
-  ['Processed', null],
-  ['Reopened', 'Advisor must revise the reopened schedule'],
-];
-const NORMAL_WORKFLOW = [
-  ['Swap Request Open', 'Waiting for a matching swap partner'],
-  ['Schedule Assigned', null],
-  ['Swap Completed', null],
-  ['Swap Withdrawn', null],
-  ['Swap Expired', null],
-];
 
 function previewSeed() {
   const students = [...advisingStudents, ...normalStudents];
@@ -113,7 +60,7 @@ function previewSeed() {
       mandatoryCourses: [...new Set(results.filter((result) => result.grade === 'F'
         && !passedCodes.has(result.offering.course.code)).map((result) => result.offering.course.code))].join(', '),
       currentCourses: coursesForSemester(student, student.currentSemester, courses).length,
-      walletBalance: STUDENT_WALLET_BALANCES[student.studentId] ?? 0,
+      walletBalance: WALLET_TOP_UPS[student.studentId] ?? 0,
     };
   }));
 }
@@ -136,6 +83,7 @@ async function seed() {
     clearModel(ExtraHoursRequest),
     clearModel(FinancialRecord),
     clearModel(FinancialReversalRequest),
+    ...SPRINT_TWO_MODELS.map(clearModel),
   ]);
 
   const createdCourses = await Course.insertMany(courses);
@@ -158,22 +106,23 @@ async function seed() {
   const createdStudents = [];
   for (const { advisorIndex, ...s } of advisingStudents) {
     const isOmar = s.email === 'omar.hassan@student.guc.edu.eg' || s.studentId === '64-20001';
-    const assignedAdvisor = isOmar ? lailaAdvisor : createdAdvisors[advisorIndex];
+    // advisorIndex null leaves the student waiting for the Coordinator to assign an advisor.
+    const assignedAdvisor = isOmar ? lailaAdvisor : advisorIndex === null ? null : createdAdvisors[advisorIndex];
     createdStudents.push(await User.create({
       ...s,
       password: PASSWORD,
-      advisor: assignedAdvisor._id,
-      ...(isOmar && coordinatorDoc
+      advisor: assignedAdvisor?._id || null,
+      ...(assignedAdvisor && coordinatorDoc
         ? {
             advisorHistory: [{
               from: null,
               to: assignedAdvisor._id,
               changedBy: coordinatorDoc._id,
-              changedAt: new Date(Date.now() - 6 * 24 * 60 * 60 * 1000),
+              changedAt: new Date(Date.now() - (isOmar ? 6 : 30) * 24 * 60 * 60 * 1000),
             }],
           }
         : {}),
-      walletBalance: STUDENT_WALLET_BALANCES[s.studentId] ?? 0,
+      walletBalance: 0,
     }));
   }
   for (const { advisorIndex, ...s } of normalStudents) {
@@ -181,7 +130,7 @@ async function seed() {
       ...s,
       password: PASSWORD,
       ...(Number.isInteger(advisorIndex) ? { advisor: createdAdvisors[advisorIndex]._id } : {}),
-      walletBalance: STUDENT_WALLET_BALANCES[s.studentId] ?? 0,
+      walletBalance: 0,
     }));
   }
 
@@ -239,6 +188,8 @@ async function seed() {
     teachingStart: new Date('2026-09-20'), teachingEnd: new Date('2027-01-10'),
     advisingDeadline: new Date('2026-12-31'), swapDeadline: new Date('2026-12-31'),
   });
+  // Req 24 - the next term starts empty, so the Administrator can copy this term's offerings into it.
+  await Term.create(termDetails(CURRENT_ACADEMIC_YEAR_START, 'Spring'));
 
   const DAYS = ['Saturday', 'Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday'];
   const TIMES = [['08:15', '09:45'], ['10:00', '11:30'], ['11:45', '13:15'], ['13:30', '15:00']];
@@ -286,18 +237,13 @@ async function seed() {
   // Courses with four contact hours of one type meet twice a week: give every group its second session.
   for (const { offering, slot } of missingSessions([...offeringByCourse.values()], createdCourses)) offering.slots.push(slot);
 
-  // Normal-student cohorts receive published standard templates (Group A assigned,
-  // plus open eligible destination groups B and C for whole-schedule swaps).
-  const standardGroups = new Map();
-  // Swap partners are seeded into group B so every cohort has two students who can exchange.
-  const partnerGroups = new Map();
-  const groupOf = (student) => {
-    const key = `${student.major}:${student.currentSemester}`;
-    return SWAP_PARTNER_IDS.includes(student.studentId) ? partnerGroups.get(key) : standardGroups.get(key);
-  };
+  // Normal-student cohorts receive published standard templates A, B and C. Each student starts in
+  // the group STARTING_GROUPS gives (A otherwise), so every cohort has students to swap with.
+  const cohortGroups = new Map();
+  const groupOf = (student) => cohortGroups.get(`${student.major}:${student.currentSemester}`)[(STARTING_GROUPS[student.studentId] || 1) - 1];
   for (const student of createdStudents.filter((item) => item.role === 'Normal Student')) {
     const key = `${student.major}:${student.currentSemester}`;
-    if (standardGroups.has(key)) continue;
+    if (cohortGroups.has(key)) continue;
     const coursesForGroup = (groupNumber) => [...offeringByCourse.values()]
       .filter((offering) => offering.eligibleGroups.some((eligible) =>
         eligible.major === student.major && eligible.semester === student.currentSemester))
@@ -317,29 +263,29 @@ async function seed() {
       groupNumber: 2,
       name: `${student.major} Semester ${student.currentSemester} B`, published: true, courses: coursesForGroup(2),
     });
-    await StandardScheduleGroup.create({
+    const groupC = await StandardScheduleGroup.create({
       term: term._id, major: student.major, semester: student.currentSemester,
       groupNumber: 3,
       name: `${student.major} Semester ${student.currentSemester} C`, published: true, courses: coursesForGroup(3),
     });
-    standardGroups.set(key, groupA);
-    partnerGroups.set(key, groupB);
+    cohortGroups.set(key, [groupA, groupB, groupC]);
   }
 
-  // Register every student in the courses recommended for their major and semester
+  // Register every normal student in the courses of their standard group. Advising students get
+  // their current courses only when an advisor processes their schedule (in buildScenarios).
   let registrations = 0;
-  for (const student of createdStudents) {
+  for (const student of createdStudents.filter((item) => item.role === 'Normal Student')) {
     const currentCourses = coursesForSemester(student, student.currentSemester, createdCourses);
     for (const course of currentCourses) {
       const offering = offeringByCourse.get(String(course._id));
       if (!offering) continue;
       if (course.majors?.length && !course.majors.includes(student.major)) continue;
-      const group = student.role === 'Normal Student' ? groupOf(student) : null;
-      const slotGroup = group?.groupNumber || 1;
+      const group = groupOf(student);
+      const slotGroup = group.groupNumber;
       await CourseRegistration.create({
         student: student._id, offering: offering._id, term: term._id,
         assignedSlots: offering.slots.filter((slot) => slot.groupNumber === slotGroup).map((slot) => slot._id),
-        standardScheduleGroup: group ? group._id : null,
+        standardScheduleGroup: group._id,
       });
       offering.slots.filter((slot) => slot.groupNumber === slotGroup).forEach((slot) => { slot.assignedCount += 1; });
       registrations += 1;
@@ -354,187 +300,11 @@ async function seed() {
     await student.save();
   }
 
-  // Roles are final once GPAs are set, so statuses are assigned per student type here.
-  for (const [role, workflow] of [['Advising Student', ADVISING_WORKFLOW], ['Normal Student', NORMAL_WORKFLOW]]) {
-    const group = createdStudents.filter((student) => student.role === role);
-    for (const [i, student] of group.entries()) {
-      const [workflowStatus, blockingStep] = workflow[i % workflow.length];
-      student.workflowStatus = workflowStatus;
-      student.blockingStep = blockingStep || undefined;
-      await student.save();
-    }
-  }
-
-  // Seed a pending SlotChangeRequest for Omar Hassan (assigned to Dr. Laila Mansour)
-  const omarStudent = createdStudents.find((s) => s.email === 'omar.hassan@student.guc.edu.eg');
-  const omarCurrentCourses = omarStudent ? coursesForSemester(omarStudent, omarStudent.currentSemester, createdCourses) : [];
-  const omarTargetCourse = omarCurrentCourses[0];
-  const omarTargetOffering = omarTargetCourse ? offeringByCourse.get(String(omarTargetCourse._id)) : null;
-  const seededSlotRequests = await seedDocs(
-    SlotChangeRequest,
-    omarStudent && omarTargetOffering
-      ? [{
-          student: omarStudent._id,
-          advisor: lailaAdvisor._id,
-          term: term._id,
-          offering: omarTargetOffering._id,
-          courseCode: omarTargetCourse.code,
-          courseName: omarTargetCourse.name,
-          slotType: 'Tutorial',
-          fromGroupNumber: 1,
-          toGroupNumber: 2,
-          reason: 'Requesting Tutorial Group 2 to resolve a back-to-back afternoon schedule conflict.',
-          status: 'Pending',
-        }]
-      : []
-  );
-
-  // Seed sample wallet/financial transactions (refund, payment, deferred_charge) for Karim Mostafa
-  const DAY_MS = 24 * 60 * 60 * 1000;
-  const karimStudent = createdStudents.find((s) => s.email === 'karim.mostafa@student.guc.edu.eg');
-  const seededWalletTransactions = await seedDocs(
-    WalletTransaction,
-    karimStudent
-      ? [
-          {
-            student: karimStudent._id,
-            type: 'refund',
-            amount: 3000,
-            balanceAfter: 3000,
-            reference: 'Dropped course credit refund (CSEN 701)',
-            createdAt: new Date(Date.now() - 3 * DAY_MS),
-            updatedAt: new Date(Date.now() - 3 * DAY_MS),
-          },
-          {
-            student: karimStudent._id,
-            type: 'payment',
-            amount: 800,
-            balanceAfter: 2200,
-            reference: 'Extra credit-hour schedule fee payment',
-            createdAt: new Date(Date.now() - 2 * DAY_MS),
-            updatedAt: new Date(Date.now() - 2 * DAY_MS),
-          },
-          {
-            student: karimStudent._id,
-            type: 'deferred_charge',
-            amount: 1200,
-            balanceAfter: 2200,
-            reference: 'Remaining advising charges deferred to next installment',
-            createdAt: new Date(Date.now() - DAY_MS),
-            updatedAt: new Date(Date.now() - DAY_MS),
-          },
-        ]
-      : []
-  );
-
-  // Extra-hours settlement demo (reqs 83-97). Every state the student flow needs is seeded:
-  //   Karim  - approved, awaiting payment choice, wallet (2,200 EGP) covers it
-  //   Omar   - approved, awaiting payment choice, wallet (0 EGP) cannot cover it -> gateway or installment
-  //   Salma  - approved and deferred to the next installment (confirmation + a reversal request)
-  //   Youssef- approved and paid through the gateway after one failed attempt (receipt + retry history)
-  //   Hana   - still pending, so the Coordinator can approve it and watch the student flow start
-  const DAY_AGO = (n) => new Date(Date.now() - n * DAY_MS);
-  const HOUR_MS = 60 * 60 * 1000;
-  const studentByNumber = (number) => createdStudents.find((s) => s.studentId === number);
-  const extraItems = (student, { hours, repeated, skip = 0 }) => {
-    const taken = new Set(coursesForSemester(student, student.currentSemester, createdCourses).map((c) => c.code));
-    const course = createdCourses.filter((c) => c.recommendedSemester && c.creditHours >= hours && c.type !== 'elective'
-      && !taken.has(c.code) && (!c.majors?.length || c.majors.includes(student.major)))[skip];
-    return [{ course: course._id, code: course.code, name: course.name, creditHours: hours, repeated }];
-  };
-  const makeRequest = async (code, student, { hours, repeated = false, skip = 0, decided, settlement, hoursActive = false, extraHistory = [] }) => {
-    const submittedAt = DAY_AGO(5);
-    const history = [{ action: 'Submitted', by: student.advisor, note: 'Needed to finish the semester on time.', at: submittedAt }];
-    if (decided) {
-      history.push({ action: 'Approved', by: coordinatorDoc._id, note: 'Eligibility confirmed.', at: DAY_AGO(4) });
-      history.push({ action: 'Awaiting Payment Choice', at: DAY_AGO(4), note: 'The student can now pay now or add the amount to the next installment.' });
-    }
-    return ExtraHoursRequest.create({
-      code,
-      student: student._id, advisor: student.advisor, term: term._id,
-      items: extraItems(student, { hours, repeated, skip }),
-      eligibility: { onProbation: false, graduatingWithinYear: true, standardAllowance: 30, currentHours: 30, maxAllowedHours: 34, passed: true, notes: ['Demo data.'] },
-      decision: decided
-        ? { status: 'Approved', note: 'Eligibility confirmed.', by: coordinatorDoc._id, at: DAY_AGO(4) }
-        : { status: 'Pending' },
-      settlement: decided ? { option: settlement?.option || null, status: settlement?.status || 'Awaiting Payment Choice' } : { option: null, status: null },
-      hoursActive,
-      history: [...history, ...extraHistory],
-      createdAt: submittedAt,
-    });
-  };
-
-  const karim = studentByNumber('64-20007');
-  const omar = studentByNumber('64-20001');
-  const salma = studentByNumber('64-20002');
-  const youssef = studentByNumber('64-20003');
-  const hana = studentByNumber('64-20009');
-  const karimRequest = await makeRequest('EHR-DEMO0001', karim, { hours: 2, decided: true });
-  const omarRequest = await makeRequest('EHR-DEMO0002', omar, { hours: 3, repeated: true, decided: true });
-  const salmaRequest = await makeRequest('EHR-DEMO0003', salma, {
-    hours: 2, decided: true, hoursActive: true,
-    settlement: { option: 'Next installment', status: 'Deferred to Next Installment' },
-    extraHistory: [{ action: 'Deferred to Next Installment', by: salma._id, note: 'The amount was added to the next university installment.', at: DAY_AGO(3) }],
-  });
-  const youssefRequest = await makeRequest('EHR-DEMO0004', youssef, {
-    hours: 2, decided: true, hoursActive: true,
-    settlement: { option: 'Pay now', status: 'Paid' },
-    extraHistory: [
-      { action: 'Failed', by: youssef._id, note: 'The gateway payment failed. You can try again.', at: DAY_AGO(3) },
-      { action: 'Paid', by: youssef._id, note: 'Paid through the payment gateway (TXN-DEMO0002).', at: DAY_AGO(2) },
-    ],
-  });
-  const hanaRequest = await makeRequest('EHR-DEMO0005', hana, { hours: 2 });
-
-  const deferredRecord = await FinancialRecord.create({
-    request: salmaRequest._id, requestCode: salmaRequest.code, student: salma._id,
-    option: 'Next installment', amount: salmaRequest.totalCost, status: 'Outstanding',
-    installment: 'Spring 2026/2027 installment', deferredAt: DAY_AGO(3), reference: 'DEF-DEMO0001',
-  });
-  await FinancialRecord.create({
-    request: youssefRequest._id, requestCode: youssefRequest.code, student: youssef._id,
-    option: 'Pay now', method: 'Gateway', amount: youssefRequest.totalCost, status: 'Failed',
-    failedAt: DAY_AGO(3), gatewayReference: 'SBX-DEMO0001', reference: 'TXN-DEMO0001',
-  });
-  await FinancialRecord.create({
-    request: youssefRequest._id, requestCode: youssefRequest.code, student: youssef._id,
-    option: 'Pay now', method: 'Gateway', amount: youssefRequest.totalCost, status: 'Paid',
-    paidAt: DAY_AGO(2), gatewayReference: 'SBX-DEMO0002', reference: 'TXN-DEMO0002',
-  });
-  const reversalRequest = await FinancialReversalRequest.create({
-    record: deferredRecord._id, request: salmaRequest._id, requestCode: salmaRequest.code,
-    recordReference: deferredRecord.reference, student: salma._id, kind: 'Cancellation',
-    reason: 'I registered for fewer hours than requested.',
-  });
-
-  // Coordinator action notifications (one of each kind, with the student and the item they are about)
-  const coordinatorNote = (category, entityType, entityId, student, text, ago) => ({
-    user: coordinatorDoc._id, message: `${student.fullName} (${student.studentId}) ${text}.`, type: 'warning', category, read: false,
-    meta: { entityType, entityId: entityId ? String(entityId) : undefined, studentName: student.fullName, studentId: student.studentId },
-    createdAt: new Date(Date.now() - ago), updatedAt: new Date(Date.now() - ago),
-  });
-  const coordinatorNotes = [
-    coordinatorNote(NOTIFICATION_CATEGORIES.COORDINATOR_EXTRA_HOURS, 'extra_hours_request', hanaRequest._id, hana, `has an extra-hours request that needs your decision — ${hanaRequest.code} for ${hanaRequest.requestedHours} hours (${hanaRequest.totalCost} EGP)`, 5 * HOUR_MS),
-    coordinatorNote(NOTIFICATION_CATEGORIES.COORDINATOR_FINANCIAL_REVERSAL, 'financial_reversal_request', reversalRequest._id, salma, `has asked for a financial reversal that needs your decision — cancellation of ${deferredRecord.amount} EGP for ${salmaRequest.code} (${deferredRecord.reference})`, 4 * HOUR_MS),
-    coordinatorNote(NOTIFICATION_CATEGORIES.COORDINATOR_GRADUATION_PLAN, 'graduation_plan', null, studentByNumber('64-20005'), 'submitted a graduation plan for your review', 3 * HOUR_MS),
-    coordinatorNote(NOTIFICATION_CATEGORIES.COORDINATOR_EXIT_EXAM, 'exit_exam_request', null, studentByNumber('64-20010'), 'has an exit-exam request that needs your decision — CSEN 701', 2 * HOUR_MS),
-    coordinatorNote(NOTIFICATION_CATEGORIES.COORDINATOR_COURSE_REMOVAL, 'mandatory_course_removal_request', null, studentByNumber('64-20006'), 'has a mandatory-course removal request that needs your decision — MATH 501', HOUR_MS),
-  ];
-
-  const demoNotifications = await Notification.insertMany([...buildDemoNotifications({
-    admin: createdStaff.find((u) => u.role === 'Administrator'),
-    coordinator: createdStaff.find((u) => u.role === 'Coordinator'),
-    advisors: createdAdvisors,
-    students: createdStudents,
-    term,
-    courseCount: createdCourses.length,
-    offeringCount: offeringByCourse.size,
-  }), ...coordinatorNotes]);
-  console.log(`Seeded 5 extra-hours requests (awaiting choice, deferred, paid after a failed attempt, pending) and ${coordinatorNotes.length} Coordinator action notifications.`);
-  console.log(`Seeded ${demoNotifications.length} demo notifications.`);
-  console.log(`Seeded ${seededSlotRequests.length} pending slot-change requests and ${seededWalletTransactions.length} wallet transactions.`);
+  // Sprint 2 requests, drafts, plans, payments and swaps, made through the app's own API.
+  const scenarios = await buildScenarios({ mongoose });
+  if (scenarios) console.log(scenarios);
   console.log(`Seeded ${historyTerms.size} history terms and ${historyRegistrations} completed course results (including failures).`);
-  console.log(`Seeded 1 current term, ${offeringByCourse.size} published offerings, ${registrations} current registrations.`);
+  console.log(`Seeded 1 current term, 1 empty next term, ${offeringByCourse.size} published offerings, ${registrations} current registrations.`);
 
   console.log(`Seeded ${courses.length} courses, 1 admin, 1 coordinator, ${advisors.length} advisors,`);
   console.log(`${advisingStudents.length} advising students, ${normalStudents.length} normal students.`);
