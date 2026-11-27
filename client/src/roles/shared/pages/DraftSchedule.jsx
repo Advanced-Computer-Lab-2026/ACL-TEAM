@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { PageHeader, Card, Table, Badge, Alert, Button, Field, StatGrid, ReopenScheduleDialog, formatDateTime } from '../../../ui';
+import { PageHeader, Card, Table, Badge, Alert, Button, Field, ReopenScheduleDialog, formatDateTime } from '../../../ui';
 import api, { getErrorMessage } from '../../../api';
 import { useToast } from '../../../feedback/ToastContext';
 import { useAuth } from '../../../context/AuthContext';
@@ -18,6 +18,38 @@ import { TYPE_LABELS, describePreference } from '../preferenceFormat';
 // Route: <role>/students/:studentId/draft-schedule  (the student's database id)
 
 const outcomeTone = (status) => (status === 'failed' ? 'warning' : 'danger');
+const sentence = (value) => (value ? value.charAt(0).toUpperCase() + value.slice(1) : '—');
+// Statuses from which the schedule can be sent for student review.
+const SENDABLE = ['Draft', 'Reopened', 'Pending Approval'];
+
+// Req 73 - the credit-hour budget: mandatory and chosen hours against the allowance plus approved extra hours.
+function CreditBudget({ hours }) {
+  if (hours.limit == null) {
+    return <p className="m-0"><strong>{hours.selected}</strong> credit hours selected. No allowance is set for this student.</p>;
+  }
+  const chosen = hours.selected - hours.mandatoryHours;
+  const scale = Math.max(hours.limit, hours.selected) || 1;
+  const share = (n) => ({ '--share': `${(n / scale) * 100}%` });
+  return (
+    <div className="credit-budget">
+      <p className="credit-budget-total"><strong>{hours.selected}</strong> of {hours.limit} credit hours</p>
+      <span className="credit-budget-bar" aria-hidden="true">
+        {hours.mandatoryHours > 0 && <span className="is-mandatory" style={share(hours.mandatoryHours)} />}
+        {chosen > 0 && <span className="is-chosen" style={share(chosen)} />}
+      </span>
+      <ul className="credit-budget-legend">
+        <li><span className="credit-key is-mandatory" />Mandatory<strong>{hours.mandatoryHours}</strong></li>
+        <li><span className="credit-key is-chosen" />Chosen<strong>{chosen}</strong></li>
+        <li><span className="credit-key" />{hours.remaining < 0 ? 'Over by' : 'Remaining'}<strong>{Math.abs(hours.remaining)}</strong></li>
+      </ul>
+      {hours.approvedExtraHours > 0 && (
+        <p className="text-muted text-small m-0">
+          Allowance {hours.allowance} plus {hours.approvedExtraHours} approved extra hours, {hours.extraHoursUsed} of them used.
+        </p>
+      )}
+    </div>
+  );
+}
 
 export default function DraftSchedule() {
   const { studentId } = useParams();
@@ -205,9 +237,9 @@ export default function DraftSchedule() {
     },
     { key: 'code', header: 'Course code' },
     { key: 'name', header: 'Course name' },
-    { key: 'status', header: 'Outcome', render: (course) => <Badge tone={outcomeTone(course.status)}>{course.status}</Badge> },
+    { key: 'status', header: 'Outcome', render: (course) => <Badge tone={outcomeTone(course.status)}>{sentence(course.status)}</Badge> },
     { key: 'grade', header: 'Grade', render: (course) => course.grade || '—' },
-    { key: 'creditHours', header: 'Credit hours' },
+    { key: 'creditHours', header: 'Credit hours', align: 'end' },
     {
       key: 'offeredInTerm',
       header: 'Offered this term',
@@ -218,14 +250,15 @@ export default function DraftSchedule() {
   const eligibleColumns = [
     { key: 'code', header: 'Course code' },
     { key: 'name', header: 'Course name' },
-    { key: 'category', header: 'Type' },
+    { key: 'category', header: 'Type', render: (course) => sentence(course.category) },
     { key: 'recommendedSemester', header: 'Semester', render: (course) => course.recommendedSemester || '—' },
-    { key: 'creditHours', header: 'Credit hours' },
+    { key: 'creditHours', header: 'Credit hours', align: 'end' },
     {
       key: 'action',
       header: '',
+      align: 'end',
       render: (course) => {
-        if (course.inDraft) return <Badge tone="success">In draft</Badge>;
+        if (course.inDraft) return <span className="table-action"><Badge tone="success">In draft</Badge></span>;
         const tooMany = hours?.remaining != null && course.creditHours > hours.remaining;
         return (
           <Button variant="secondary" onClick={() => addCourse(course.code)}
@@ -238,27 +271,33 @@ export default function DraftSchedule() {
     },
   ];
 
-  const draftColumns = [
-    { key: 'courseCode', header: 'Course code' },
-    { key: 'courseName', header: 'Course name' },
-    { key: 'category', header: 'Type' },
-    { key: 'creditHours', header: 'Credit hours' },
-    {
-      key: 'mandatory',
-      header: 'Kind',
-      render: (course) => (course.mandatory ? <Badge tone="warning">Mandatory</Badge> : <Badge>Chosen</Badge>),
-    },
-    {
-      key: 'remove',
-      header: '',
-      render: (course) => (course.mandatory ? null : (
-        <Button variant="secondary" onClick={() => removeCourse(course.courseCode)}
-                disabled={!editable || removing === course.courseCode}>
-          {removing === course.courseCode ? 'Removing…' : 'Remove'}
-        </Button>
-      )),
-    },
-  ];
+  // Step 3 lists each draft course once: its details, its groups and, for chosen courses, Remove.
+  const draftCourseColumn = {
+    key: 'courseCode',
+    header: 'Course',
+    render: (course) => (
+      <span className="draft-course">
+        <span><strong>{course.courseCode}</strong> {course.courseName}</span>
+        <span className="draft-course-meta">
+          {course.mandatory ? <Badge tone="info">Mandatory</Badge> : <Badge>Chosen</Badge>}
+          <span className="text-muted text-small">{sentence(course.category)} · {course.creditHours} credit hours</span>
+        </span>
+      </span>
+    ),
+  };
+  const draftRemoveColumn = {
+    key: 'remove',
+    header: '',
+    align: 'end',
+    render: (course) => (course.mandatory ? null : (
+      <Button variant="secondary" onClick={() => removeCourse(course.courseCode)}
+              disabled={!editable || removing === course.courseCode}>
+        {removing === course.courseCode ? 'Removing…' : 'Remove'}
+      </Button>
+    )),
+  };
+  const unsaved = mandatoryChanged || noteEdited.current || slotsDirty;
+  const busyAny = reviewBusy || saving || Boolean(adding) || Boolean(removing);
 
   return (
     <>
@@ -266,7 +305,14 @@ export default function DraftSchedule() {
         title={draft?.status === 'Processed' ? 'Processed schedule' : 'Draft schedule'}
         subtitle={data ? `${data.student.fullName} (${data.student.studentId}) · ${data.student.major} · Semester ${data.student.currentSemester}` : undefined}
         meta={draft && <Badge tone={editable ? 'info' : 'neutral'}>{draft.status}</Badge>}
-        actions={<Link className="btn btn-secondary" to={`${base}/students/${studentId}`}>Back to student</Link>}
+        actions={(
+          <div className="toolbar is-flush">
+            <Link className="btn btn-secondary" to={`${base}/students/${studentId}`}>Back to student</Link>
+            {draft?.status === 'Processed' && (
+              <Button disabled={reviewBusy} onClick={() => { setReopeningReason(''); setReopenError(''); setReopenOpen(true); }}>Reopen schedule</Button>
+            )}
+          </div>
+        )}
       />
 
       {loading && !data && <Alert>Loading draft schedule…</Alert>}
@@ -280,160 +326,166 @@ export default function DraftSchedule() {
               <Button onClick={openDraft} disabled={saving}>{saving ? 'Opening…' : 'Open draft schedule'}</Button>
             </Card>
           )}
-          {draft && !editable && <Alert>This schedule is &quot;{draft.status}&quot; and can no longer be edited.</Alert>}
+          {draft && !editable && draft.status !== 'Processed' && <Alert>This schedule is &quot;{draft.status}&quot; and can no longer be edited.</Alert>}
           {draft?.status === 'Processed' && <Alert>Opening this page does not change a finalized schedule. Use Reopen schedule and provide a reason to create an editable revision.</Alert>}
-          {draft?.reopeningReason && <Card title="Reopening reason">
-            <p className="pre-wrap">{draft.reopeningReason}</p>
-            {draft.reviewRequiredAfterReopen && <Alert>Revise this draft, resolve validation issues and mark it Ready for Student Review. The timetable is hidden from the student until then.</Alert>}
-          </Card>}
-          {draft?.status === 'Processed' && <Card title="Reopen processed schedule">
-            <p>Provide a reason to return this schedule to Draft for revision.</p>
-            <Button disabled={reviewBusy} onClick={() => { setReopeningReason(''); setReopenError(''); setReopenOpen(true); }}>Reopen schedule</Button>
-          </Card>}
+          {draft?.reopeningReason && (
+            <Alert>
+              <p className="m-0"><strong>Reopening reason</strong></p>
+              <p className="pre-wrap m-0">{draft.reopeningReason}</p>
+              {draft.reviewRequiredAfterReopen && <p className="mt-2 mb-0">Revise this draft, resolve validation issues and mark it Ready for Student Review. The timetable is hidden from the student until then.</p>}
+            </Alert>
+          )}
           <ReopenScheduleDialog open={reopenOpen} reason={reopeningReason} onReasonChange={setReopeningReason}
             busy={reviewBusy} error={reopenError} onConfirm={reopenSchedule} onCancel={() => setReopenOpen(false)} />
           {!data.term && <Alert kind="warning">No academic term exists yet, so no courses can be scheduled.</Alert>}
 
-          {draft && <Card title="Schedule validation">
-            {data.validation?.warnings?.length > 0 && <Alert kind="warning"><p>Courses unavailable this term are not required in this draft:</p>
-              <ul>{data.validation.warnings.map((warning) => <li key={warning.courseCode}>{warning.message}</li>)}</ul></Alert>}
-            {data.validation?.valid
-              ? <Alert kind="success">No blocking validation issues.</Alert>
-              : <><p>Resolve every issue before sending this schedule for student review.</p>
-                <ul>{(data.validation?.issues || []).map((issue, index) => <li key={`${issue.code}-${index}`}>{issue.message}</li>)}</ul></>}
-            <div className="toolbar is-flush">
-              <Button variant="secondary" disabled={reviewBusy || saving || Boolean(adding) || Boolean(removing)} onClick={() => reviewAction()}>Refresh validation</Button>
-              <Button disabled={!['Draft', 'Reopened', 'Pending Approval'].includes(draft.status) || !data.validation?.valid || reviewBusy || saving || Boolean(adding) || Boolean(removing) || mandatoryChanged || noteEdited.current || slotsDirty}
-                onClick={() => reviewAction(true)}>Mark Ready for Student Review</Button>
-            </div>
-            {(mandatoryChanged || noteEdited.current || slotsDirty) && <p>Save your course, note and slot changes before sending the schedule for review.</p>}
-          </Card>}
-          {draft && ['Ready for Student Review', 'Processed'].includes(draft.status) && <Card title="Process schedule">
-            {draft.status === 'Ready for Student Review' && <Alert>{draft.studentReviewedAt ? `Student review confirmed on ${formatDateTime(draft.studentReviewedAt)}.` : 'Waiting for the student to review My schedule and confirm their review.'}</Alert>}
-            {draft.status === 'Processed' ? <Alert kind="success">This schedule is finalized. The student can view and download it.</Alert> : <>
-              <p>Processing finalizes the assigned timetable. Resolve all validation issues, pending slot-change requests and required approvals or payment choices first.</p>
-              <ul>{(data.processing?.issues || []).map((issue, index) => <li key={`${issue.code}-${index}`}>{issue.message}</li>)}</ul>
-              <Button onClick={processSchedule} disabled={!data.processing?.canProcess || reviewBusy || saving || Boolean(adding) || Boolean(removing) || mandatoryChanged || noteEdited.current}>Process schedule</Button>
-            </>}
-          </Card>}
-
-          <Card title="Student's scheduling preferences">
-            {preferencesError ? <Alert kind="error">{preferencesError}</Alert>
-              : preferences === undefined ? <p className="text-muted m-0" role="status">Loading…</p>
-                : !preferences || !preferences.items?.length ? (
-                  <p className="text-muted m-0">The student has not submitted any preferences. Build the schedule from the academic rules alone.</p>
-                ) : (
-                  <>
-                    <p className="text-muted mt-0">Satisfy these when feasible, in priority order. Academic and scheduling rules always come first.</p>
-                    <ol className="mb-0">
-                      {preferences.items.map((item, index) => (
-                        <li key={`${item.type}-${index}`}><strong>{TYPE_LABELS[item.type] || item.type}:</strong> {describePreference(item)}</li>
-                      ))}
-                    </ol>
-                    {preferences.note && <p className="pre-wrap mb-0">Note from the student: {preferences.note}</p>}
-                  </>
-                )}
-          </Card>
-
-          <Card title="Term and credit hours">
-            {data.term && (
-              draft?.termLocked ? (
-                <p className="mt-0">Scheduling for <strong>{data.term.name} {data.term.academicYear}</strong>.</p>
-              ) : (
-                <Field as="select" label="Term" name="termId" className="input-md" value={data.term.id}
-                       onChange={(event) => setTermId(event.target.value)}
-                       hint="The term is fixed once the mandatory courses are saved.">
-                  {data.terms.map((t) => <option key={t.id} value={t.id}>{t.name} {t.academicYear}</option>)}
-                </Field>
-              )
-            )}
-            <StatGrid items={[
-              { label: 'Selected hours', value: hours.selected },
-              { label: 'Allowed hours', value: hours.allowance },
-              { label: 'Extra hours (used / approved)', value: `${hours.extraHoursUsed} / ${hours.approvedExtraHours}` },
-              { label: 'Remaining hours', value: hours.remaining },
-            ]} />
-            <p className="text-muted text-small mb-0">
-              {hours.mandatoryHours} of the selected hours are mandatory courses, which use up the allowance first.
-              {hours.remaining === 0 && ' No hours remain: more courses need approved extra hours.'}
-            </p>
-            {hours.onProbation && (
-              <p className="text-muted mb-0">The student is on probation: the allowance is reduced and cannot be increased.</p>
-            )}
-            {user.role === 'Advisor' && editable && !hours.onProbation && (
-              <div className="toolbar is-flush mt-3">
-                <Link className="btn btn-secondary" to={`${base}/students/${studentId}/extra-hours-request`}>Request extra hours</Link>
-              </div>
-            )}
-          </Card>
-
-          <Card title="1. Mandatory courses">
-            <p className="text-muted mt-0">
-              Failed and unattended courses offered this term are mandatory unless a removal was approved. Unavailable courses remain outstanding for a later term. Select available mandatory courses before any other course;
-              they use up the allowance first.
-            </p>
-            <Table columns={mandatoryColumns} rows={data.mandatoryCourses.map((c) => ({ ...c, id: c.code }))}
-                   empty="This student has no mandatory courses." />
-            <div className="toolbar is-flush mt-3 align-center">
-              <Button onClick={saveMandatory} disabled={!editable || !data.term || saving || (draft.mandatorySelected && !mandatoryChanged)}>
-                {saving ? 'Saving…' : draft?.mandatorySelected ? 'Update mandatory courses' : 'Save mandatory courses'}
-              </Button>
-              <span className="text-muted text-small">{selectedHours} credit hours selected</span>
-            </div>
-          </Card>
-
-          <Card title="2. Other eligible courses">
-            {draft && !draft.mandatorySelected && (
-              <Alert>Save the mandatory courses first. Other courses can be added after them.</Alert>
-            )}
-            <p className="text-muted mt-0">
-              Completed courses, courses with unmet prerequisites and courses not offered in this term are not shown.
-            </p>
-            <Table columns={eligibleColumns} rows={data.eligibleCourses.map((c) => ({ ...c, id: c.code }))}
-                   empty="No other courses are available for this student in this term." />
-          </Card>
-
-          {draft && (
-            <Card title="Save and continue later">
-              {draft.outstanding.length ? (
-                <>
-                  <p className="mt-0">Still to do before the schedule is complete:</p>
-                  <ul>{draft.outstanding.map((step) => <li key={step}>{step}</li>)}</ul>
-                </>
-              ) : <p className="mt-0">Course selection is saved. Check schedule validation before sending for review.</p>}
-              <Field as="textarea" label="Draft note (optional)" name="draftNote" rows="3" maxLength={1000} value={note}
-                     disabled={!editable}
-                     onChange={(event) => { noteEdited.current = true; setNote(event.target.value); }}
-                     hint="Leave a note for whoever continues this schedule. Course changes are kept as you make them." />
-              <div className="toolbar is-flush align-center">
-                <Button onClick={saveDraft} disabled={!editable || saving}>{saving ? 'Saving…' : 'Save draft'}</Button>
-                <span className="text-muted text-small">
-                  {draft.savedAt
-                    ? `Last saved ${formatDateTime(draft.savedAt)}${draft.savedBy ? ` by ${draft.savedBy}` : ''}`
-                    : 'Not saved as a draft yet'}
-                </span>
-              </div>
-            </Card>
-          )}
-
-          {draft && (
-            <Card title="Courses in the draft">
-              <Table columns={draftColumns} rows={draft.courses.map((c) => ({ ...c, id: c.courseCode }))}
-                     empty="No courses have been added yet." />
-              {draft.bachelorProject && (
-                <p className="mb-0">
-                  Bachelor project ({draft.bachelorProject.semester}) is also on this draft and follows the extra-hours approval flow.{' '}
-                  <span className="badge-row">
-                    <Badge tone="info">{draft.bachelorProject.courseCode} · {draft.bachelorProject.creditHours} credit hours</Badge>
-                    <Badge tone={draft.bachelorProject.approvalStatus === 'Approved' ? 'success' : 'warning'}>{draft.bachelorProject.approvalStatus}</Badge>
-                    {draft.bachelorProject.paymentStatus && <Badge tone="warning">{draft.bachelorProject.paymentStatus}</Badge>}
-                  </span>
+          <div className="draft-layout">
+            <div className="draft-steps">
+              <Card title="1. Mandatory courses">
+                <p className="text-muted mt-0">
+                  Failed and unattended courses, unless a removal was approved. Save them before any other course; they use the allowance first.
+                  Courses not offered this term stay outstanding.
                 </p>
-              )}
-            </Card>
-          )}
+                <Table columns={mandatoryColumns} rows={data.mandatoryCourses.map((c) => ({ ...c, id: c.code }))}
+                       empty="This student has no mandatory courses." />
+                <div className="toolbar is-flush mt-3 align-center">
+                  <Button variant="secondary" onClick={saveMandatory} disabled={!editable || !data.term || saving || (draft.mandatorySelected && !mandatoryChanged)}>
+                    {saving ? 'Saving…' : draft?.mandatorySelected ? 'Update mandatory courses' : 'Save mandatory courses'}
+                  </Button>
+                  <span className="text-muted text-small">{selectedHours} credit hours selected</span>
+                </div>
+              </Card>
 
-          {draft && <DraftSchedulePreview courses={draft.courses} bachelorProject={draft.bachelorProject} editable={editable} busy={saving || reviewBusy} onSave={saveSlots} onDirtyChange={setSlotsDirty} />}
+              <Card title="2. Other eligible courses">
+                {draft && !draft.mandatorySelected && (
+                  <Alert>Save the mandatory courses first. Other courses can be added after them.</Alert>
+                )}
+                <p className="text-muted mt-0">Completed courses, courses with unmet prerequisites and courses not offered this term are left out.</p>
+                <Table columns={eligibleColumns} rows={data.eligibleCourses.map((c) => ({ ...c, id: c.code }))}
+                       empty="No other courses are available for this student in this term." />
+              </Card>
+
+              {draft && (
+                <DraftSchedulePreview courses={draft.courses} editable={editable} busy={saving || reviewBusy} onSave={saveSlots} onDirtyChange={setSlotsDirty}
+                  title="3. Draft courses and groups" intro="Pick a lecture, tutorial and lab group for each course, then save the slot assignments."
+                  courseColumn={draftCourseColumn} endColumn={draftRemoveColumn}>
+                  {draft.bachelorProject && (
+                    <p className="mb-0">
+                      Bachelor project ({draft.bachelorProject.semester}) is also on this draft and follows the extra-hours approval flow.{' '}
+                      <span className="badge-row">
+                        <Badge tone="info">{draft.bachelorProject.courseCode} · {draft.bachelorProject.creditHours} credit hours</Badge>
+                        <Badge tone={draft.bachelorProject.approvalStatus === 'Approved' ? 'success' : 'warning'}>{draft.bachelorProject.approvalStatus}</Badge>
+                        {draft.bachelorProject.paymentStatus && <Badge tone="warning">{draft.bachelorProject.paymentStatus}</Badge>}
+                      </span>
+                    </p>
+                  )}
+                </DraftSchedulePreview>
+              )}
+            </div>
+
+            <aside className="draft-rail" aria-label="Schedule status">
+              <Card>
+                <div className="card-section">
+                  <h2>Term and credit hours</h2>
+                  {data.term && (
+                    draft?.termLocked ? (
+                      <p className="mt-0">Scheduling for <strong>{data.term.name} {data.term.academicYear}</strong>.</p>
+                    ) : (
+                      <Field as="select" label="Term" name="termId" value={data.term.id}
+                             onChange={(event) => setTermId(event.target.value)}
+                             hint="The term is fixed once the mandatory courses are saved.">
+                        {data.terms.map((t) => <option key={t.id} value={t.id}>{t.name} {t.academicYear}</option>)}
+                      </Field>
+                    )
+                  )}
+                  <CreditBudget hours={hours} />
+                  {hours.remaining === 0 && <p className="text-muted text-small mb-0 mt-2">No hours remain: more courses need approved extra hours.</p>}
+                  {hours.onProbation && (
+                    <p className="text-muted text-small mb-0 mt-2">The student is on probation: the allowance is reduced and cannot be increased.</p>
+                  )}
+                  {user.role === 'Advisor' && editable && !hours.onProbation && (
+                    <div className="toolbar is-flush mt-3">
+                      <Link className="btn btn-secondary" to={`${base}/students/${studentId}/extra-hours-request`}>Request extra hours</Link>
+                    </div>
+                  )}
+                </div>
+
+                {draft && (
+                  <div className="card-section">
+                    <h2>Schedule validation</h2>
+                    {data.validation?.warnings?.length > 0 && <Alert kind="warning"><p className="mt-0">Courses unavailable this term are not required in this draft:</p>
+                      <ul className="mb-0">{data.validation.warnings.map((warning) => <li key={warning.courseCode}>{warning.message}</li>)}</ul></Alert>}
+                    {data.validation?.valid
+                      ? <Alert kind="success">No blocking validation issues.</Alert>
+                      : <><p className="mt-0">Resolve these before sending the schedule for student review:</p>
+                        <ul className="draft-issues">{(data.validation?.issues || []).map((issue, index) => <li key={`${issue.code}-${index}`}>{issue.message}</li>)}</ul></>}
+                    <div className="toolbar is-flush">
+                      <Button variant="secondary" disabled={reviewBusy || saving || Boolean(adding) || Boolean(removing)} onClick={() => reviewAction()}>Refresh validation</Button>
+                      <Button variant={SENDABLE.includes(draft.status) ? 'primary' : 'secondary'}
+                        disabled={!SENDABLE.includes(draft.status) || !data.validation?.valid || busyAny || unsaved}
+                        onClick={() => reviewAction(true)}>Mark Ready for Student Review</Button>
+                    </div>
+                    {unsaved && <p className="text-muted text-small mt-2 mb-0">Save your course, note and slot changes before sending the schedule for review.</p>}
+                  </div>
+                )}
+
+                {draft && ['Ready for Student Review', 'Processed'].includes(draft.status) && (
+                  <div className="card-section">
+                    <h2>Process schedule</h2>
+                    {draft.status === 'Ready for Student Review' && <Alert>{draft.studentReviewedAt ? `Student review confirmed on ${formatDateTime(draft.studentReviewedAt)}.` : 'Waiting for the student to review My schedule and confirm their review.'}</Alert>}
+                    {draft.status === 'Processed' ? <Alert kind="success">This schedule is finalized. The student can view and download it.</Alert> : <>
+                      <p className="mt-0">Processing finalizes the timetable. Validation issues, pending slot-change requests and required approvals or payment choices must be resolved first.</p>
+                      {data.processing?.issues?.length > 0 && <ul className="draft-issues">{data.processing.issues.map((issue, index) => <li key={`${issue.code}-${index}`}>{issue.message}</li>)}</ul>}
+                      <Button onClick={processSchedule} disabled={!data.processing?.canProcess || busyAny || mandatoryChanged || noteEdited.current}>Process schedule</Button>
+                    </>}
+                  </div>
+                )}
+
+                {draft && (
+                  <div className="card-section">
+                    <h2>Save and continue later</h2>
+                    {draft.outstanding.length ? (
+                      <>
+                        <p className="mt-0 mb-2">Still to do:</p>
+                        <ul className="draft-issues">{draft.outstanding.map((step) => <li key={step}>{step}</li>)}</ul>
+                      </>
+                    ) : <p className="mt-0">Course selection is saved.</p>}
+                    <Field as="textarea" label="Draft note (optional)" name="draftNote" rows="3" maxLength={1000} value={note}
+                           disabled={!editable}
+                           onChange={(event) => { noteEdited.current = true; setNote(event.target.value); }}
+                           hint="For whoever continues this schedule." />
+                    <div className="toolbar is-flush align-center">
+                      <Button variant="secondary" onClick={saveDraft} disabled={!editable || saving}>{saving ? 'Saving…' : 'Save draft'}</Button>
+                      <span className="text-muted text-small">
+                        {draft.savedAt
+                          ? `Last saved ${formatDateTime(draft.savedAt)}${draft.savedBy ? ` by ${draft.savedBy}` : ''}`
+                          : 'Not saved yet'}
+                      </span>
+                    </div>
+                  </div>
+                )}
+
+                <div className="card-section">
+                  <h2>Student&apos;s scheduling preferences</h2>
+                  {preferencesError ? <Alert kind="error">{preferencesError}</Alert>
+                    : preferences === undefined ? <p className="text-muted m-0" role="status">Loading…</p>
+                      : !preferences || !preferences.items?.length ? (
+                        <p className="text-muted m-0">The student has not submitted any preferences. Build the schedule from the academic rules alone.</p>
+                      ) : (
+                        <>
+                          <p className="text-muted text-small mt-0">Meet these when feasible, in priority order. Academic rules come first.</p>
+                          <ol className="draft-preferences">
+                            {preferences.items.map((item, index) => (
+                              <li key={`${item.type}-${index}`}><strong>{TYPE_LABELS[item.type] || item.type}:</strong> {describePreference(item)}</li>
+                            ))}
+                          </ol>
+                          {preferences.note && <p className="pre-wrap mb-0">Note from the student: {preferences.note}</p>}
+                        </>
+                      )}
+                </div>
+              </Card>
+            </aside>
+          </div>
         </>
       )}
     </>

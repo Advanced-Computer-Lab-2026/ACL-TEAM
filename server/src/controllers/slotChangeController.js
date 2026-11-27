@@ -57,14 +57,19 @@ function alternatives(ctx, row) {
     return { ...publicSlot(s), remainingSeats, clashes, available: remainingSeats > 0 && !clashes.length };
   });
 }
+// The same-type groups a student may ask for instead of one assigned slot: seats left and no clash.
+const openChoices = (ctx, c, slot) => alternatives(ctx, { courseCode: c.course.courseCode, offering: c.offering._id, currentSlot: slot._id, slotType: slot.type })
+  .filter((s) => s.available).map(({ clashes, available, ...s }) => s);
 exports.context = async (req, res) => {
   try {
     const ctx = await context(req.user._id);
     let unavailableReason = '';
     try { reviewable(ctx); } catch (error) { unavailableReason = error.message; }
+    const pending = new Set((await Request.find({ student: req.user._id, draft: ctx.draft._id, status: 'Pending' }).select('currentSlot').lean()).map((r) => id(r.currentSlot)));
     return res.json({ status: ctx.draft.status, deadline: ctx.term.advisingDeadline, canRequest: !unavailableReason, unavailableReason,
       courses: ctx.draft.status !== 'Ready for Student Review' || ctx.draft.processedAt ? [] : ctx.courses.map((c) => ({ code: c.course.courseCode, name: c.course.courseName,
-        slots: c.assigned.map((s) => c.offering?.slots.id(s)).filter(Boolean).map(publicSlot) })) });
+        slots: c.assigned.map((s) => c.offering?.slots.id(s)).filter(Boolean).map((slot) => ({ ...publicSlot(slot), pendingRequest: pending.has(id(slot)),
+          options: unavailableReason ? [] : openChoices(ctx, c, slot) })) })) });
   } catch (error) {
     if (error.status === 409) return res.json({ canRequest: false, unavailableReason: error.message, courses: [] });
     return handleError(res, error);
@@ -110,15 +115,24 @@ exports.submit = async (req, res) => {
       demand(entry, 'Select one of your currently assigned slots', 400);
       const slot = entry.offering.slots.id(req.body.currentSlotId);
       demand(!await Request.exists({ student: req.user._id, draft: ctx.draft._id, currentSlot: slot._id, status: 'Pending' }).session(session), 'A pending request already exists for this slot');
+      let requested = null;
+      if (req.body.requestedSlotId !== undefined) {
+        demand(validId(req.body.requestedSlotId), 'Choose the session you want instead', 400);
+        demand(openChoices(ctx, entry, slot).some((s) => s.id === req.body.requestedSlotId), 'That session is full, clashes with your schedule, or is not another group of this session', 400);
+        requested = entry.offering.slots.id(req.body.requestedSlotId);
+      }
       // Lock the draft against concurrent processing, editing or another submission.
       ctx.draft.increment();
       ctx.draft.markModified('updatedAt'); await ctx.draft.save({ session });
       const [row] = await Request.create([{ student: req.user._id, advisor: ctx.student.advisor, draft: ctx.draft._id, term: ctx.term._id,
         offering: entry.offering._id, currentSlot: slot._id, currentSlotSnapshot: publicSlot(slot), courseCode: entry.course.courseCode,
-        slotType: slot.type, fromGroupNumber: slot.groupNumber, reason }], { session });
-      return { row, student: ctx.student };
+        slotType: slot.type, fromGroupNumber: slot.groupNumber, reason,
+        ...(requested ? { requestedSlot: requested._id, requestedSlotSnapshot: publicSlot(requested) } : {}) }], { session });
+      return { row, student: ctx.student, requested };
     });
-    await notifyAfterCommit(() => notifyAdvisorSlotChangeSubmitted(result.student, result.row));
+    // The advisor's notification names the requested group; toGroupNumber stays empty until approval.
+    await notifyAfterCommit(() => notifyAdvisorSlotChangeSubmitted(result.student,
+      result.requested ? { ...result.row.toObject(), toGroupNumber: result.requested.groupNumber } : result.row));
     return res.status(201).json({ message: 'Slot-change request submitted.', request: result.row });
   } catch (error) { return handleError(res, error); }
 };
@@ -131,7 +145,7 @@ exports.detail = async (req, res) => {
       try {
         const ctx = await context(student._id); reviewable(ctx);
         demand(id(ctx.draft) === id(row.draft) && id(ctx.term) === id(row.term), 'This request belongs to an older schedule');
-        choices = alternatives(ctx, row);
+        choices = alternatives(ctx, row).filter((s) => !row.requestedSlot || s.id === id(row.requestedSlot));
       } catch (error) { if (!error.status) throw error; unavailableReason = error.message; }
     }
     return res.json({ request: row, student: { fullName: student.fullName, studentId: student.studentId }, alternatives: choices, unavailableReason });
@@ -160,6 +174,7 @@ exports.decide = async (req, res) => {
       demand(row.status === 'Pending', 'This request is no longer pending');
       if (decision === 'Approved') {
         demand(validId(replacementSlotId), 'Select an exact replacement slot', 400);
+        demand(!row.requestedSlot || id(row.requestedSlot) === replacementSlotId, 'Approve the session the student requested, or reject the request', 400);
         const ctx = await context(student._id, session); reviewable(ctx);
         demand(id(ctx.draft) === id(row.draft) && id(ctx.term) === id(row.term), 'This request belongs to an older schedule');
         const choice = alternatives(ctx, row).find((s) => s.id === replacementSlotId);

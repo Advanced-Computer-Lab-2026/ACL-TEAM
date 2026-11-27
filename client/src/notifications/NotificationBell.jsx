@@ -2,13 +2,14 @@ import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Alert, Badge, Button, MenuIcon, formatDateTime } from '../ui';
 import { useNotifications } from './NotificationsContext';
-import { categoryLabel } from './notificationCategories';
+import { useAuth } from '../context/AuthContext';
+import { COORDINATOR_ENTITY_PATHS, categoryLabel } from './notificationCategories';
 
-const SHOWN_IN_DROPDOWN = 8;
-
-// Header bell: unread badge plus a dropdown of recent notifications with mark-as-read.
+// Header bell: the only place notifications are shown. Unread badge plus a scrolling dropdown of
+// every notification with mark-as-read and mark-all-as-read.
 // Messages are rendered as plain text (React escapes them); never as HTML.
-export default function NotificationBell({ allNotificationsPath }) {
+export default function NotificationBell() {
+  const { user } = useAuth();
   const { unreadCount, notifications, loading, loaded, error, loadList, markRead, markAllRead } = useNotifications();
   const [open, setOpen] = useState(false);
   const wrapper = useRef(null);
@@ -28,7 +29,6 @@ export default function NotificationBell({ allNotificationsPath }) {
     };
   }, [open, loadList]);
 
-  const recent = notifications.slice(0, SHOWN_IN_DROPDOWN);
   const badge = unreadCount > 99 ? '99+' : String(unreadCount);
 
   return (
@@ -47,7 +47,7 @@ export default function NotificationBell({ allNotificationsPath }) {
       </button>
 
       {open && (
-        <section id="notification-dropdown" className="notification-dropdown" aria-label="Recent notifications">
+        <section id="notification-dropdown" className="notification-dropdown" aria-label="Notifications">
           <div className="notification-dropdown-header">
             <h2>Notifications</h2>
             {unreadCount > 0 && <Button variant="secondary" onClick={markAllRead}>Mark all as read</Button>}
@@ -55,12 +55,13 @@ export default function NotificationBell({ allNotificationsPath }) {
 
           {error && <Alert kind="error">{error}</Alert>}
           {!error && loading && !loaded && <p className="notification-dropdown-empty" role="status">Loading…</p>}
-          {!error && loaded && recent.length === 0 && <p className="notification-dropdown-empty">No notifications yet.</p>}
+          {!error && loaded && notifications.length === 0 && <p className="notification-dropdown-empty">No notifications yet.</p>}
 
-          {recent.length > 0 && (
+          {notifications.length > 0 && (
             <ul className="notification-dropdown-list">
-              {recent.map((n) => {
+              {notifications.map((n) => {
                 const catLabel = categoryLabel(n.category);
+                const openPath = user?.role === 'Coordinator' && COORDINATOR_ENTITY_PATHS[n.meta?.entityType]?.(n.meta.entityId);
                 return (
                   <li key={n._id} className={n.read ? undefined : 'is-unread'}>
                     <div className="notification-body">
@@ -70,6 +71,12 @@ export default function NotificationBell({ allNotificationsPath }) {
                         </div>
                       )}
                       <p className="m-0">{n.message}</p>
+                      {n.meta?.studentName && (
+                        <p className="text-muted text-small m-0">
+                          Student: {n.meta.studentName}{n.meta.studentId ? ` (${n.meta.studentId})` : ''}
+                          {openPath && <> · <Link to={openPath} onClick={() => setOpen(false)}>Open</Link></>}
+                        </p>
+                      )}
                       <span className="text-muted text-small">{formatDateTime(n.createdAt)}</span>
                     </div>
                     {!n.read && (
@@ -83,10 +90,6 @@ export default function NotificationBell({ allNotificationsPath }) {
               })}
             </ul>
           )}
-
-          <Link className="notification-dropdown-footer" to={allNotificationsPath} onClick={() => setOpen(false)}>
-            View all notifications
-          </Link>
         </section>
       )}
     </div>

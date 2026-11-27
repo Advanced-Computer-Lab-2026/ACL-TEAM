@@ -1,9 +1,9 @@
-import { Badge, DetailCard, StatGrid } from '../../../ui';
+import { Badge } from '../../../ui';
 import api from '../../../api';
 import useApiData from '../../../hooks/useApiData';
+import { useAuth } from '../../../context/AuthContext';
 import RoleHome from '../../shared/components/RoleHome';
-import NotificationsCard from '../../shared/components/NotificationsCard';
-import { formatDate } from '../../shared/homeFormat';
+import { formatDate, plural } from '../../shared/homeFormat';
 
 const base = '/administrator';
 const shortcuts = [
@@ -12,7 +12,6 @@ const shortcuts = [
   { to: `${base}/courses`, label: 'Course catalogue', description: 'Create, update or delete catalogue courses', icon: 'courses' },
   { to: `${base}/courses/import`, label: 'Import courses (CSV)', description: 'Add or update many courses from a file', icon: 'upload' },
   { to: `${base}/students`, label: 'Students and accounts', description: 'Find students and change account status', icon: 'students' },
-  { to: `${base}/notifications`, label: 'Notifications', icon: 'notifications' },
 ];
 
 const getData = (url) => api.get(url).then((res) => res.data);
@@ -28,9 +27,10 @@ function pickTerm(terms) {
   return terms[0] ? { term: terms[0], label: 'Latest term' } : null;
 }
 
+// Resolves to { label, term, offerings }, or { label: 'Academic term' } when no term exists yet.
 const loadTerm = async () => {
   const picked = pickTerm(await getData('/terms'));
-  if (!picked) return null;
+  if (!picked) return { label: 'Academic term' };
   return { ...picked, offerings: await getData(`/offerings/manage/term/${picked.term._id}`) };
 };
 
@@ -41,64 +41,33 @@ function Deadline({ date }) {
 
 // Administrator home (Req 6, 10, 16-27, 128)
 export default function Home() {
+  const { user } = useAuth();
   const termInfo = useApiData(loadTerm, 'Could not load academic terms');
   const courses = useApiData(() => getData('/courses'), 'Could not load the course catalogue');
   const students = useApiData(() => getData('/students'), 'Could not load student accounts');
+  const sources = [termInfo, courses, students];
 
   const t = termInfo.data?.term;
-  const offerings = termInfo.data?.offerings || [];
-  const published = offerings.filter((o) => o.published).length;
-  const catalogue = courses.data || [];
-  const accounts = students.data?.students || [];
-  const inactive = accounts.filter((s) => !s.isActive).length;
+  const offerings = termInfo.data?.offerings;
+  const published = offerings?.filter((o) => o.published).length;
+  const accounts = students.data?.students;
+
+  const facts = [
+    { label: 'GUC email', value: user?.email },
+    { label: termInfo.data?.label || 'Academic term', value: termInfo.data && (t ? `${t.name} ${t.academicYear}` : 'None created yet') },
+    { label: 'Advising deadline', value: t && <Deadline date={t.advisingDeadline} /> },
+    { label: 'Swap deadline', value: t && <Deadline date={t.swapDeadline} /> },
+    { label: 'Offerings this term', value: offerings && `${offerings.length} · ${published} published, ${offerings.length - published} drafts` },
+    { label: 'Course catalogue', value: courses.data && plural(courses.data.length, 'course') },
+    { label: 'Student accounts', value: accounts && `${accounts.length} · ${accounts.filter((s) => !s.isActive).length} deactivated` },
+  ];
 
   return (
-    <RoleHome subtitle="Administrator" shortcuts={shortcuts}>
-      <DetailCard
-        title={termInfo.data ? `${termInfo.data.label}: ${t.name} ${t.academicYear}` : 'Academic term'}
-        loading={termInfo.loading} error={termInfo.error} onRetry={termInfo.reload}
-        isEmpty={!termInfo.data} emptyText="No academic term has been created yet."
-      >
-        {t && (
-          <dl className="details-list">
-            <dt>Term</dt><dd>{formatDate(t.termStart)} – {formatDate(t.termEnd)}</dd>
-            <dt>Teaching</dt><dd>{formatDate(t.teachingStart)} – {formatDate(t.teachingEnd)}</dd>
-            <dt>Advising deadline</dt><dd><Deadline date={t.advisingDeadline} /></dd>
-            <dt>Swap deadline</dt><dd><Deadline date={t.swapDeadline} /></dd>
-          </dl>
-        )}
-      </DetailCard>
-
-      <DetailCard
-        title={t ? `Offerings in ${t.name} ${t.academicYear}` : 'Course offerings'}
-        loading={termInfo.loading} error={termInfo.error} onRetry={termInfo.reload}
-        isEmpty={!termInfo.data} emptyText="Create an academic term before adding offerings."
-      >
-        <StatGrid items={[
-          { label: 'Offerings', value: offerings.length },
-          { label: 'Published', value: published },
-          { label: 'Drafts', value: offerings.length - published },
-        ]} />
-      </DetailCard>
-
-      <DetailCard title="Course catalogue" loading={courses.loading} error={courses.error} onRetry={courses.reload}>
-        <StatGrid items={[
-          { label: 'Courses', value: catalogue.length },
-          { label: 'Core', value: catalogue.filter((c) => c.type === 'core').length },
-          { label: 'Electives', value: catalogue.filter((c) => c.type === 'elective').length },
-          { label: 'Humanities', value: catalogue.filter((c) => c.type === 'huma').length },
-        ]} />
-      </DetailCard>
-
-      <DetailCard title="Student accounts" loading={students.loading} error={students.error} onRetry={students.reload}>
-        <StatGrid items={[
-          { label: 'Students', value: accounts.length },
-          { label: 'Active', value: accounts.length - inactive },
-          { label: 'Deactivated', value: inactive },
-        ]} />
-      </DetailCard>
-
-      <NotificationsCard allNotificationsPath={`${base}/notifications`} />
-    </RoleHome>
+    <RoleHome
+      subtitle="Administrator" shortcuts={shortcuts} facts={facts}
+      loading={sources.some((s) => s.loading)}
+      errors={sources.map((s) => s.error).filter(Boolean)}
+      onRetry={() => sources.forEach((s) => s.error && s.reload())}
+    />
   );
 }

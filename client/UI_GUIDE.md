@@ -13,9 +13,9 @@ src/roles/advisingStudent/   Advising Student only
 src/roles/advisor/           Advisor only
 src/roles/coordinator/       Coordinator only
 src/roles/administrator/     Administrator only
-src/roles/shared/pages/      Pages used by more than one role (profile, notifications, schedule, student list...)
+src/roles/shared/pages/      Pages used by more than one role (profile, schedule, student list...)
 src/feedback/                Toasts (`useToast`, `withToast`)
-src/notifications/           Notification polling, header bell
+src/notifications/           Notification polling, header bell (the only place notifications are shown)
 
 Each role folder has `nav.js` (sidebar links), `routes.jsx` (URLs) and `pages/`. `pages/Home.jsx` is the role's homepage.
 A shared page must work for every role listed in its comment (check `req.user.role` for what to show).

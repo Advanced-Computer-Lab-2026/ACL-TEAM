@@ -12,7 +12,6 @@ import SlotChanges from '../shared/pages/SlotChanges';
 import RegisteredCourses from '../shared/pages/RegisteredCourses';
 import AcademicHistory from '../shared/pages/AcademicHistory';
 import Transcript from '../shared/pages/Transcript';
-import Notifications from '../shared/pages/Notifications';
 import Profile from '../shared/pages/Profile';
 import GraduationPlanView from '../shared/pages/GraduationPlanView';
 
@@ -32,7 +31,6 @@ export default function AdvisingStudentRoutes() {
         <Route path="wallet" element={<Wallet />} />
         <Route path="extra-hours" element={<ExtraHours />} />
         <Route path="extra-hours/:id" element={<ExtraHoursRequest />} />
-        <Route path="notifications" element={<Notifications />} />
         <Route path="profile" element={<Profile />} />
         <Route path="*" element={<Navigate to="/advising-student" replace />} />
       </Routes>

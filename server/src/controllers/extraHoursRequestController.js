@@ -18,6 +18,7 @@ const approveBachelorProject = require('../utils/approveBachelorProject');
 const { bachelorSelectionError } = require('../utils/bachelorProjectRules');
 const { notifyExtraHoursDecision, notifyExtraHoursWithdrawn, notifyCoordinators } = require('../services/notificationService');
 const { isSettleable, nextInstallmentLabel } = require('./extraHoursSettlementController');
+const { isConfigured: gatewayConfigured } = require('../services/stripeCheckout');
 const {
   checkEligibility, storedEligibility, committedExtraHours, requestableCourses, validateItems,
 } = require('../utils/extraHoursRules');
@@ -400,6 +401,7 @@ exports.get = async (req, res) => {
         walletSufficient: balance >= found.totalCost,
         nextInstallment: nextInstallmentLabel(found.term),
         openCheckout: records.find((r) => r.method === 'Gateway' && r.status === 'Pending')?._id || null,
+        gatewayAvailable: gatewayConfigured(), // card payments through Stripe (test mode) are set up
         retryAvailable: canSettle && ['Failed', 'Cancelled'].includes(found.settlement?.status),
       };
     }

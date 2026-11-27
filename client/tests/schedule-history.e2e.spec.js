@@ -9,6 +9,13 @@ const searchBox = async (page, name) => {
   if (await toggle.count()) await toggle.click();
   return page.getByRole('searchbox', { name, exact: true });
 };
+// Filters live in a dialog opened from the round sliders button: open it, run the steps inside, close it.
+async function inFilters(page, steps) {
+  const dialog = page.getByRole('dialog', { name: 'Filters' });
+  await page.getByRole('button', { name: /^Filters/ }).click();
+  await steps(dialog);
+  await dialog.getByRole('button', { name: 'Close filters' }).click();
+}
 let fixture;
 const table = (page) => page.getByRole('table', { name: 'Schedule processing history' });
 async function login(page, role = 'coordinator') {
@@ -175,21 +182,23 @@ test('filters persist on reload and give useful empty, invalid-date and failure 
   await process(request, fixture.student); await process(request, fixture.student, 'reopened', 'Fix lab');
   await process(request, fixture.otherStudent);
   await login(page); await page.goto('/coordinator/schedule-history');
-  await page.getByLabel('Action', { exact: true }).selectOption('reopened');
+  await inFilters(page, (f) => f.getByLabel('Action', { exact: true }).selectOption('reopened'));
   await expect(table(page).locator('tbody tr')).toHaveCount(1);
   await (await searchBox(page, 'Search history')).fill('70-12001');
   await expect(page).toHaveURL(/search=70-12001/);
   await page.reload();
   await expect(table(page).locator('tbody tr')).toHaveCount(1);
   await expect(page.getByLabel('Action', { exact: true })).toHaveValue('reopened');
-  await page.getByLabel('To date (UTC)').fill('2000-01-01');
+  await inFilters(page, (f) => f.getByLabel('To date (UTC)').fill('2000-01-01'));
   await expect(page.getByRole('heading', { name: 'No activity matches these filters' })).toBeVisible();
-  await page.getByRole('button', { name: 'Clear filters', exact: true }).click();
+  await inFilters(page, (f) => f.getByRole('button', { name: 'Clear filters', exact: true }).click());
   await expect(table(page).locator('tbody tr')).toHaveCount(3);
-  await page.getByLabel('From date (UTC)').fill('2030-01-01');
-  await page.getByLabel('To date (UTC)').fill('2020-01-01');
-  await expect(page.getByRole('alert')).toContainText('Enter a valid date range');
-  await page.getByRole('button', { name: 'Clear filters', exact: true }).click();
+  await inFilters(page, async (f) => {
+    await f.getByLabel('From date (UTC)').fill('2030-01-01');
+    await f.getByLabel('To date (UTC)').fill('2020-01-01');
+    await expect(f.getByRole('alert')).toContainText('Enter a valid date range');
+    await f.getByRole('button', { name: 'Clear filters', exact: true }).click();
+  });
   await expect(table(page).locator('tbody tr')).toHaveCount(3);
   await page.route('**/api/schedule-history*', (route) => route.fulfill({ status: 500, json: { message: 'History temporarily unavailable' } }));
   await page.getByRole('button', { name: 'Refresh history' }).click();
@@ -207,9 +216,9 @@ test('mobile history supports keyboard filters and long reasons without horizont
   await login(page); await page.goto('/coordinator/schedule-history');
   await expect(table(page).locator('tbody tr')).toHaveCount(1);
   await expect(table(page)).toContainText(reason.trim());
-  // Filters start collapsed on phones; open them from the keyboard.
-  await page.locator('summary', { hasText: 'Filters' }).focus(); await page.keyboard.press('Enter');
-  await page.getByLabel('Action', { exact: true }).focus();
+  // Filters open in a dialog; open it from the keyboard.
+  await page.getByRole('button', { name: /^Filters/ }).focus(); await page.keyboard.press('Enter');
+  await page.getByRole('dialog', { name: 'Filters' }).getByLabel('Action', { exact: true }).focus();
   await page.keyboard.press('r'); await page.keyboard.press('Enter');
   await expect(page.getByLabel('Action', { exact: true })).toBeFocused();
   await expect(page.getByRole('button', { name: 'Refresh history' })).toBeEnabled();
@@ -258,17 +267,19 @@ test('Req 124: both roles combine action and date filters with accessible inline
   const today = new Date().toISOString().slice(0, 10);
   for (const role of ['coordinator', 'administrator']) {
     await login(page, role); await page.goto(`/${role}/students/${fixture.student}/schedule-history`);
-    await page.getByLabel('From date (UTC)').fill(today);
-    await page.getByLabel('To date (UTC)').fill(today);
+    await inFilters(page, async (f) => {
+      await f.getByLabel('From date (UTC)').fill(today);
+      await f.getByLabel('To date (UTC)').fill(today);
+    });
     await expect(table(page).locator('tbody tr')).toHaveCount(2);
-    await page.getByLabel('Action', { exact: true }).selectOption('processed');
+    await inFilters(page, (f) => f.getByLabel('Action', { exact: true }).selectOption('processed'));
     await expect(table(page).locator('tbody tr')).toHaveCount(1);
     await expect(table(page).locator('tbody')).toContainText('Processed');
-    await page.getByLabel('From date (UTC)').fill('2099-01-01');
+    await inFilters(page, (f) => f.getByLabel('From date (UTC)').fill('2099-01-01'));
     await expect(page.locator('#history-range-error')).toContainText('Enter a valid date range');
     await expect(page.getByLabel('From date (UTC)')).toHaveAttribute('aria-invalid', 'true');
     await expect(table(page)).toHaveCount(0);
-    await page.getByRole('button', { name: 'Clear filters', exact: true }).click();
+    await inFilters(page, (f) => f.getByRole('button', { name: 'Clear filters', exact: true }).click());
     await expect(table(page).locator('tbody tr')).toHaveCount(2);
   }
 });
@@ -284,14 +295,14 @@ test('Req 125: both roles search by student ID, staff name and GUC email and ret
       await expect(page.getByRole('button', { name: 'Refresh history' })).toBeEnabled();
       await expect(table(page).locator('tbody tr')).toHaveCount(count);
     }
-    await page.getByLabel('Action', { exact: true }).selectOption('reopened');
+    await inFilters(page, (f) => f.getByLabel('Action', { exact: true }).selectOption('reopened'));
     await expect(table(page).locator('tbody tr')).toHaveCount(1);
     await page.reload();
     await expect((await searchBox(page, 'Search history'))).toHaveValue('ADVISOR@GUC.EDU.EG');
     await expect(table(page).locator('tbody tr')).toHaveCount(1);
     await (await searchBox(page, 'Search history')).fill('no-such-staff@guc.edu.eg');
     await expect(page.getByRole('heading', { name: 'No activity matches these filters' })).toBeVisible();
-    await page.getByRole('button', { name: 'Clear filters', exact: true }).click();
+    await inFilters(page, (f) => f.getByRole('button', { name: 'Clear filters', exact: true }).click());
     await expect(table(page).locator('tbody tr')).toHaveCount(3);
   }
 });
@@ -304,8 +315,10 @@ test('Req 126: both roles download filtered global and student-specific CSV file
   for (const role of ['coordinator', 'administrator']) {
     await login(page, role); await page.goto(`/${role}/schedule-history`);
     await (await searchBox(page, 'Search history')).fill('70-12001');
-    await page.getByLabel('Action', { exact: true }).selectOption('reopened');
-    await page.getByLabel('From date (UTC)').fill(today); await page.getByLabel('To date (UTC)').fill(today);
+    await inFilters(page, async (f) => {
+      await f.getByLabel('Action', { exact: true }).selectOption('reopened');
+      await f.getByLabel('From date (UTC)').fill(today); await f.getByLabel('To date (UTC)').fill(today);
+    });
     await expect(table(page).locator('tbody tr')).toHaveCount(1);
     const global = await downloadCsv(page, testInfo, `${role}-global.csv`);
     expect(global.filename).toMatch(/^schedule-history-all-students-\d{4}-\d{2}-\d{2}\.csv$/);

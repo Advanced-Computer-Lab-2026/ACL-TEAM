@@ -133,10 +133,10 @@ export default function SchedulePreferences() {
         <Alert kind="info">You can change your preferences until {formatDeadline(deadline.date)}.</Alert>
       ))}
 
-      <Alert kind="info">
+      <p className="text-muted text-measure">
         Preferences are not guaranteed. They cannot override mandatory courses, prerequisites, published
         offerings, group capacity, timetable clashes, credit-hour limits or approved extra-hour rules.
-      </Alert>
+      </p>
 
       <Card title="Add a preference">
         <form onSubmit={add} className="toolbar">

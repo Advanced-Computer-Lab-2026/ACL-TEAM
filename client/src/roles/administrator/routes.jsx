@@ -9,7 +9,6 @@ import Offerings from './pages/Offerings';
 import StudentDirectory from '../shared/pages/StudentDirectory';
 import StudentDetails from '../shared/pages/StudentDetails';
 import Schedule from '../shared/pages/Schedule';
-import Notifications from '../shared/pages/Notifications';
 import Profile from '../shared/pages/Profile';
 import FinancialRecords from '../shared/pages/FinancialRecords';
 import FinancialRecordDetails from '../shared/pages/FinancialRecordDetails';
@@ -34,7 +33,6 @@ export default function AdministratorRoutes() {
         <Route path="offerings" element={<Offerings />} />
         <Route path="financial-records" element={<FinancialRecords />} />
         <Route path="financial-records/:id" element={<FinancialRecordDetails />} />
-        <Route path="notifications" element={<Notifications />} />
         <Route path="profile" element={<Profile />} />
         <Route path="*" element={<Navigate to="/administrator" replace />} />
       </Routes>

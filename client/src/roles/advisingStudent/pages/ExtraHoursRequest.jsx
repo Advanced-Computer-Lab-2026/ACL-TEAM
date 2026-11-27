@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { PageHeader, Alert } from '../../../ui';
 import api, { getErrorMessage } from '../../../api';
+import { useToast } from '../../../feedback/ToastContext';
 import {
   RequestStatusBadges, RequestOverviewCard, RequestCostCard, RequestHistoryCard,
 } from '../../shared/components/ExtraHoursRequestCards';
@@ -13,6 +14,9 @@ import { SettlementCard, StudentRecordsCard } from '../components/ExtraHoursSett
 export default function ExtraHoursRequest() {
   const { id } = useParams();
   const [state, setState] = useState({ data: null, loading: true, error: '' });
+  const toast = useToast();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const handledReturn = useRef(false);
 
   const load = useCallback(async () => {
     try {
@@ -24,6 +28,24 @@ export default function ExtraHoursRequest() {
   }, [id]);
 
   useEffect(() => { load(); }, [load]);
+
+  // Back from Stripe (?checkout=success|cancel&ref=<record id>): the server asks Stripe what happened
+  // and records it once. The query is dropped so a reload does not repeat it.
+  useEffect(() => {
+    const result = searchParams.get('checkout');
+    const ref = searchParams.get('ref');
+    if (!result || !ref || handledReturn.current) return;
+    handledReturn.current = true;
+    setSearchParams({}, { replace: true });
+    api.post(`/extra-hours-requests/${encodeURIComponent(id)}/settle/gateway/complete`, { recordId: ref, cancel: result === 'cancel' })
+      .then((res) => {
+        const tone = res.status === 202 ? 'warning' : res.data.outcome === 'success' || res.data.record?.status === 'Paid' ? 'success'
+          : res.data.outcome === 'failure' ? 'error' : 'info';
+        toast[tone](res.data.message);
+      })
+      .catch((err) => toast.error(getErrorMessage(err, 'Could not check the payment with Stripe')))
+      .finally(load);
+  }, [searchParams, setSearchParams, id, toast, load]);
 
   const back = <Link className="btn btn-secondary" to="/advising-student/extra-hours">Back to extra hours</Link>;
   if (state.loading) return <><PageHeader title="Extra-hours request" actions={back} /><Alert>Loading the extra-hours request…</Alert></>;

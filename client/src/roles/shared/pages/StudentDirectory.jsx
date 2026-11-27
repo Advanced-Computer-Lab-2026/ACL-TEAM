@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
-import { PageHeader, Field, Button, Table, Alert, Badge, StudentTypeBadge, WorkflowBadge, ExpandableSearch, FilterPanel, formatDateTime } from '../../../ui';
+import { useNavigate } from 'react-router-dom';
+import { PageHeader, Field, Button, Table, Alert, Badge, StudentTypeBadge, StudentName, WorkflowStatusCell, ExpandableSearch, FilterPanel } from '../../../ui';
 import api from '../../../api';
 import { useAuth } from '../../../context/AuthContext';
 import { ROLE_PATHS } from '../../roleConfig';
@@ -75,23 +75,17 @@ export default function StudentDirectory() {
       key: 'fullName', header: 'Full name',
       render: (s) => (
         <span className="nowrap">
-          <Link to={`${base}/students/${s._id}`} onClick={(e) => e.stopPropagation()}>{s.fullName}</Link>
+          <StudentName to={`${base}/students/${s._id}`} name={s.fullName} email={s.email} />
           {s.isActive === false && <> <Badge tone="danger">Inactive</Badge></>}
         </span>
       ),
     },
-    { key: 'email', header: 'GUC email', render: (s) => <span className="text-small">{s.email}</span> },
     { key: 'studentId', header: 'Student ID', render: (s) => <span className="nowrap">{show(s.studentId)}</span> },
     { key: 'role', header: 'Student type', render: (s) => <span className="nowrap"><StudentTypeBadge type={s.role} /></span> },
     { key: 'major', header: 'Major', render: (s) => show(s.major) },
     { key: 'currentSemester', header: 'Semester', render: (s) => show(s.currentSemester) },
     { key: 'advisor', header: 'Advisor', render: (s) => (s.advisor ? s.advisor.fullName : '—') },
-    { key: 'workflowStatus', header: 'Workflow status', render: (s) => <span className="nowrap"><WorkflowBadge status={s.workflowStatus} /></span> },
-    { key: 'blockingStep', header: 'Blocking step', render: (s) => show(s.blockingStep) },
-    {
-      key: 'updatedAt', header: 'Last update',
-      render: (s) => <span className="nowrap text-small">{formatDateTime(s.updatedAt)}</span>,
-    },
+    { key: 'workflowStatus', header: 'Workflow status', render: (s) => <WorkflowStatusCell status={s.workflowStatus} blockingStep={s.blockingStep} /> },
   ];
 
   return (
@@ -141,7 +135,7 @@ export default function StudentDirectory() {
       {loading && !students.length ? (
         <Alert>Loading students…</Alert>
       ) : error && !students.length ? null : (
-        <Table columns={columns} rows={students} onRowClick={open}
+        <Table columns={columns} rows={students} onRowClick={open} className="table-oneline"
                empty={hasFilters ? (
                  <>
                    <p className="mt-0">No students match your search or filters.</p>

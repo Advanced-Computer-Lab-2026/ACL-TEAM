@@ -18,5 +18,8 @@ router.post(
   authorize(ROLES.ADVISING_STUDENT, ROLES.ADVISOR, ROLES.COORDINATOR, ROLES.ADMINISTRATOR),
   c.recordSettlement
 );
+// Add funds through the sandbox payment gateway: open a checkout, then report its outcome
+router.post('/top-up/gateway', protect, authorize(ROLES.ADVISING_STUDENT), c.startTopUp);
+router.post('/top-up/gateway/complete', protect, authorize(ROLES.ADVISING_STUDENT), c.completeTopUp);
 
 module.exports = router;

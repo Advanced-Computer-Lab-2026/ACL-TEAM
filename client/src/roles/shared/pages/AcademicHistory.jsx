@@ -8,10 +8,10 @@ import { ROLE_PATHS } from '../../roleConfig';
 const show = (value) => value === null || value === undefined || value === '' ? '—' : value;
 const termSeason = (seasons) => seasons?.length ? seasons.join(', ') : 'Not specified';
 
+// The term is the group heading, so the completed-course table leaves it out.
 const completedColumns = [
   { key: 'code', header: 'Course' },
   { key: 'name', header: 'Course name' },
-  { key: 'term', header: 'Term' },
   { key: 'grade', header: 'Grade', render: (course) => show(course.grade) },
   { key: 'numericGrade', header: 'Numeric grade', render: (course) => show(course.numericGrade?.toFixed(1)) },
   { key: 'creditHours', header: 'Credit hours' },
@@ -40,6 +40,23 @@ const remainingColumns = [
     render: (course) => termSeason(course.offeringSeason),
   },
 ];
+
+// Completed courses grouped by term, oldest term first (like a transcript); terms with no start date go last.
+function byTerm(courses = []) {
+  const groups = new Map();
+  for (const course of courses) {
+    if (!groups.has(course.term)) groups.set(course.term, { term: course.term, start: course.termStart, courses: [] });
+    groups.get(course.term).courses.push(course);
+  }
+  const time = (start) => (start ? new Date(start).getTime() : Infinity);
+  return [...groups.values()]
+    .sort((a, b) => time(a.start) - time(b.start))
+    .map((group) => ({
+      ...group,
+      courses: group.courses.sort((a, b) => a.code.localeCompare(b.code)),
+      hours: group.courses.reduce((sum, course) => sum + (course.creditHours || 0), 0),
+    }));
+}
 
 export default function AcademicHistory() {
   const { studentId } = useParams();
@@ -106,11 +123,19 @@ export default function AcademicHistory() {
           </Card>
 
           <Card title="Completed courses with grades">
-            <Table
-              columns={completedColumns}
-              rows={history.completedCourses}
-              empty="No completed course results are recorded."
-            />
+            {history.completedCourses?.length ? byTerm(history.completedCourses).map((group) => (
+              <section key={group.term} className="history-term" aria-label={group.term}>
+                <h3 className="section-title">
+                  {group.term}{' '}
+                  <span className="text-muted">
+                    · {group.courses.length} {group.courses.length === 1 ? 'course' : 'courses'} · {group.hours} credit hours
+                  </span>
+                </h3>
+                <Table columns={completedColumns} rows={group.courses} rowKey={(course) => course.registrationId || course.code} tableClassName="history-term-table" />
+              </section>
+            )) : (
+              <Table columns={completedColumns} rows={[]} empty="No completed course results are recorded." />
+            )}
           </Card>
 
           <Card title="Current courses">

@@ -5,6 +5,4 @@ export default [
   { to: `${base}/slot-changes`, label: 'Slot-change requests', icon: 'swap' },
   { to: `${base}/extra-hours-requests`, label: 'Extra-hours requests', icon: 'transcript' },
   { to: `${base}/graduation-plans`, label: 'Graduation plans', icon: 'advisor' },
-  { to: `${base}/notifications`, label: 'Notifications' },
-  { to: `${base}/profile`, label: 'Profile' },
 ];

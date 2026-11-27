@@ -160,7 +160,7 @@ test('student can request a change from My schedule or explicitly confirm the cu
     return route.fulfill({ json: path.includes('unread-count') ? { count: 0 } : {} });
   });
   await page.goto('/advising-student/schedule', { waitUntil: 'domcontentloaded' });
-  await expect(page.getByRole('link', { name: 'Request a slot change', exact: true })).toHaveAttribute('href', '/advising-student/slot-changes');
+  await expect(page.getByRole('button', { name: 'Request a slot change', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Confirm I have reviewed this schedule', exact: true }).click();
   await expect(page.getByText('You have confirmed this schedule.', { exact: false })).toBeVisible();
   expect(received).toEqual({ reviewVersion: '2026-11-13T12:00:00.000Z' });

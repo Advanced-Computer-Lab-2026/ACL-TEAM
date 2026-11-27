@@ -92,18 +92,26 @@ export default function FinancialRecordDetails() {
   const student = record.student;
   const pending = reversalRequests.find((r) => r.status === 'Pending');
   const isRefund = reversible === 'Refund';
+  const settlement = record.option === 'Pay now'
+    ? ['Pay now', record.method].filter(Boolean).join(' · ')
+    : `Deferred to the ${record.installment || 'next installment'}`;
+  // Every date the record has, oldest first.
+  const timeline = [
+    ['Created', record.createdAt], ['Paid', record.paidAt], ['Failed', record.failedAt], ['Deferred', record.deferredAt],
+    ['Refunded', record.refundedAt], ['Cancelled', record.cancelledAt],
+  ].filter(([, at]) => at).sort((a, b) => new Date(a[1]) - new Date(b[1]));
 
   const itemColumns = [
     { key: 'code', header: 'Course', render: (i) => <><strong>{i.code}</strong> {i.name}</> },
-    { key: 'creditHours', header: 'Hours' },
+    { key: 'creditHours', header: 'Hours', align: 'end' },
     { key: 'repeated', header: 'Type', render: (i) => (i.repeated ? 'Repeated' : 'New') },
-    { key: 'pricePerHour', header: 'Price / hour', render: (i) => egp(i.pricePerHour) },
-    { key: 'subtotal', header: 'Subtotal', render: (i) => egp(i.subtotal) },
+    { key: 'pricePerHour', header: 'Price / hour', align: 'end', render: (i) => egp(i.pricePerHour) },
+    { key: 'subtotal', header: 'Subtotal', align: 'end', render: (i) => egp(i.subtotal) },
   ];
   const relatedColumns = [
     { key: 'reference', header: 'Reference' },
     { key: 'option', header: 'Settlement', render: (r) => (r.option === 'Pay now' ? `Pay now · ${r.method}` : 'Next installment') },
-    { key: 'amount', header: 'Amount', render: (r) => egp(r.amount) },
+    { key: 'amount', header: 'Amount', align: 'end', render: (r) => egp(r.amount) },
     { key: 'date', header: 'Date', render: (r) => when(r.relevantDate) },
     { key: 'status', header: 'Status', render: (r) => <Badge tone={STATUS_TONE[r.status] || 'neutral'}>{r.status}</Badge> },
   ];
@@ -135,7 +143,7 @@ export default function FinancialRecordDetails() {
     <>
       <PageHeader
         title={`Financial record ${record.reference}`}
-        subtitle={`${record.option === 'Pay now' ? `Pay now · ${record.method}` : 'Deferred to the next installment'} for ${record.requestCode}`}
+        subtitle={`Extra-hours request ${record.requestCode}`}
         actions={back}
       />
 
@@ -145,28 +153,24 @@ export default function FinancialRecordDetails() {
         </Alert>
       )}
 
-      <div className="card-grid">
+      <div className="finrec-grid">
         <Card title="Record">
-          <dl className="details-list">
-            <Detail label="Status"><Badge tone={STATUS_TONE[record.status] || 'neutral'}>{record.status}</Badge></Detail>
-            <Detail label="Amount">{egp(record.amount)}</Detail>
-            <Detail label="Settlement">{record.option}</Detail>
-            <Detail label="Payment method">{record.method}</Detail>
-            <Detail label="Installment">{record.installment}</Detail>
-            <Detail label="Reference">{record.reference}</Detail>
+          <div className="finrec-receipt">
+            <div className="finrec-receipt-top">
+              <span className="finrec-amount">{egp(record.amount)}</span>
+              <Badge tone={STATUS_TONE[record.status] || 'neutral'}>{record.status}</Badge>
+            </div>
+            <p className="finrec-receipt-meta">{settlement}</p>
+          </div>
+          <dl className="details-list finrec-facts">
             <Detail label="Gateway reference">{record.gatewayReference}</Detail>
-            <Detail label="Created">{when(record.createdAt)}</Detail>
-            <Detail label="Paid">{when(record.paidAt)}</Detail>
-            <Detail label="Failed">{when(record.failedAt)}</Detail>
-            <Detail label="Deferred">{when(record.deferredAt)}</Detail>
-            <Detail label="Refunded">{when(record.refundedAt)}</Detail>
-            <Detail label="Cancelled">{when(record.cancelledAt)}</Detail>
+            {timeline.map(([label, at]) => <Detail key={label} label={label}>{when(at)}</Detail>)}
           </dl>
         </Card>
 
         <Card title="Student">
           {student ? (
-            <dl className="details-list">
+            <dl className="details-list finrec-facts">
               <Detail label="Name">{student.fullName}</Detail>
               <Detail label="Student ID">{student.studentId}</Detail>
               <Detail label="Email">{student.email}</Detail>
@@ -180,7 +184,7 @@ export default function FinancialRecordDetails() {
 
       {record.reversal && (
         <Card title={record.reversal.kind === 'Refund' ? 'Refund' : 'Cancellation'}>
-          <dl className="details-list">
+          <dl className="details-list finrec-facts">
             <Detail label="Done by">{record.reversal.by ? `${record.reversal.by.fullName} (${record.reversal.by.role})` : null}</Detail>
             <Detail label="On">{when(record.reversal.at)}</Detail>
             <Detail label="Reason">{record.reversal.reason}</Detail>
@@ -190,7 +194,7 @@ export default function FinancialRecordDetails() {
 
       {reversible && (
         <Card title={isRefund ? 'Refund this payment' : 'Cancel this deferred charge'}>
-          <p className="field-hint">
+          <p className="field-hint finrec-reverse-hint">
             {isRefund
               ? `Returns ${egp(record.amount)} to the student's wallet.`
               : `Removes ${egp(record.amount)} from the ${record.installment || 'next installment'} without crediting the wallet.`}
@@ -200,7 +204,7 @@ export default function FinancialRecordDetails() {
                  onChange={(e) => { setReason(e.target.value); setReasonError(''); }} error={reasonError}
                  hint={pending ? "Pre-filled with the student's reason. Edit it if needed." : 'Kept on the record and shown to the student.'} />
           <div className="toolbar">
-            <Button variant="danger" onClick={() => ask('reverse')} disabled={busy}>
+            <Button variant={pending ? 'primary' : 'danger'} onClick={() => ask('reverse')} disabled={busy}>
               {pending ? `Approve and ${isRefund ? 'refund' : 'cancel'}` : isRefund ? 'Refund to wallet' : 'Cancel the charge'}
             </Button>
             {pending && <Button variant="secondary" onClick={() => ask('reject')} disabled={busy}>Reject the request</Button>}
@@ -210,7 +214,7 @@ export default function FinancialRecordDetails() {
 
       {request && (
         <Card title={`Extra-hours request ${request.code}`}>
-          <dl className="details-list">
+          <dl className="details-list finrec-facts">
             <Detail label="Term">{request.term}</Detail>
             <Detail label="Requested by">{request.advisor ? `${request.advisor.fullName} (${request.advisor.email})` : null}</Detail>
             <Detail label="Coordinator decision">
@@ -219,10 +223,10 @@ export default function FinancialRecordDetails() {
             <Detail label="Decision note">{request.decision?.note}</Detail>
             <Detail label="Settlement">{[request.settlement?.option, request.settlement?.status].filter(Boolean).join(' · ') || null}</Detail>
             <Detail label="Extra hours">{`${request.requestedHours} hour${request.requestedHours === 1 ? '' : 's'} · ${request.hoursActive ? 'active' : 'not active'}`}</Detail>
-            <Detail label="Total">{egp(request.totalCost)}</Detail>
           </dl>
           <h3 className="section-title">Courses</h3>
           <Table columns={itemColumns} rows={request.items.map((i) => ({ ...i, id: i.code }))} empty="No courses." />
+          <p className="finrec-total"><span>Total</span> <strong>{egp(request.totalCost)}</strong></p>
           {request.history?.length > 0 && (
             <>
               <h3 className="section-title">History</h3>
@@ -257,6 +261,7 @@ export default function FinancialRecordDetails() {
         title={confirmText.title}
         message={confirmText.message}
         confirmLabel={confirmText.label}
+        confirmVariant={confirming === 'reverse' && pending ? 'primary' : 'danger'}
         busyLabel="Working…"
         busy={busy}
         onConfirm={act}

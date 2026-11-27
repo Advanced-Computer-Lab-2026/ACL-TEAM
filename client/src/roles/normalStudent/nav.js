@@ -5,6 +5,4 @@ export default [
   { to: `${base}/courses`, label: 'Registered courses' },
   { to: `${base}/transcript`, label: 'Transcript', icon: 'transcript' },
   { to: `${base}/swap`, label: 'Swap schedule' },
-  { to: `${base}/notifications`, label: 'Notifications' },
-  { to: `${base}/profile`, label: 'Profile' },
 ];

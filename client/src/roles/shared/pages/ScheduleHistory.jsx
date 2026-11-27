@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
-import { PageHeader, Card, Field, Button, Badge, Alert, MenuIcon, ExpandableSearch, FilterPanel } from '../../../ui';
+import { PageHeader, Field, Button, Badge, Alert, ExpandableSearch, FilterPanel } from '../../../ui';
 import api, { getErrorMessage } from '../../../api';
 import { useAuth } from '../../../context/AuthContext';
 import { ROLE_PATHS } from '../../roleConfig';
 
 const dateTime = new Intl.DateTimeFormat('en-GB', {
-  dateStyle: 'medium', timeStyle: 'medium', timeZone: 'UTC',
+  dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC',
 });
 
 // Req 123: read-only, shared by Coordinator and Administrator.
@@ -95,19 +95,13 @@ export default function ScheduleHistory() {
     <>
       <PageHeader title="Schedule history"
         subtitle={studentId ? student ? `${student.fullName} · ${student.studentId}` : 'Selected advising student'
-          : 'Processing and reopening activity across all advising students.'}
+          : 'Every processed or reopened advising schedule, by whom and why'}
         actions={<div className="toolbar is-flush">
           {studentId && <Link className="btn btn-secondary" to={`${base}/students/${studentId}`}>Back to student</Link>}
           {studentId && <Link className="btn btn-secondary" to={`${base}/schedule-history`}>All schedule history</Link>}
           <Button variant="secondary" disabled={loading || exporting} onClick={() => setRefresh((value) => value + 1)}>Refresh history</Button>
         </div>} />
-      <Card>
-        <div className="schedule-history-intro">
-          <MenuIcon name="history" />
-          <div><h2>Automatically recorded activity</h2>
-            <p className="text-muted mb-0">Each processing creates a new schedule version. Reopening records the version being revised and the reason.</p>
-          </div>
-        </div>
+      <div>
         <ExpandableSearch label="Search history" name="history-search" placeholder="Student ID or staff details"
           disabled={exporting} autoComplete="off" maxLength={200}
           hint="Search by student ID, staff full name or GUC email."
@@ -132,50 +126,51 @@ export default function ScheduleHistory() {
         {dateError && <p className="field-error" id="history-range-error" role="alert">{dateError}</p>}
         <div className="toolbar is-flush">
           <Button variant="secondary" disabled={exporting || !query} onClick={() => setParams({})}>Clear filters</Button>
-          <span className="text-muted text-small">Newest first · All times in UTC</span>
         </div>
         </FilterPanel>
-      </Card>
+      </div>
       {loading && <Alert>Loading schedule history…</Alert>}
       {error && <Alert kind="error">{error} Use Refresh history to try again.</Alert>}
-      {data && <Card title="Activity log">
+      {data && <>
         <div className="schedule-history-results-bar">
-          <p className="text-muted" role="status">{data.total ? `${first}–${last} of ${data.total} recorded actions` : '0 recorded actions'}</p>
+          <p className="result-count" role="status">
+            <strong>{data.total ? `${first}–${last} of ${data.total} recorded actions` : '0 recorded actions'}</strong>
+            {data.total > 0 && <span className="text-muted">· Newest first · Times in UTC</span>}
+          </p>
           <div className="schedule-history-export">
-            <Button onClick={exportHistory} disabled={loading || !data.total || data.queryKey !== query || data.studentKey !== (studentId || '')}
+            <span className="text-muted text-small" id="history-export-help">Export covers all pages</span>
+            <Button variant="secondary" onClick={exportHistory} disabled={loading || !data.total || data.queryKey !== query || data.studentKey !== (studentId || '')}
               aria-disabled={exporting} aria-busy={exporting} aria-describedby="history-export-help">{exporting ? 'Preparing export…' : 'Export CSV'}</Button>
-            <p className="field-hint" id="history-export-help">Exports all matching records across every page.</p>
           </div>
         </div>
         {exportError && <Alert kind="error">{exportError}</Alert>}
         {exported && <p className="text-muted text-small" role="status">CSV download started.</p>}
-        {data.entries.length ? <table className="schedule-history-table" aria-label="Schedule processing history">
+        {data.entries.length ? <div className="table-wrap"><table className="table schedule-history-table" aria-label="Schedule processing history">
           <thead><tr><th scope="col">Student</th><th scope="col">Action / version</th><th scope="col">Staff member</th>
             <th scope="col">Date and time (UTC)</th><th scope="col">Reopening reason</th></tr></thead>
           <tbody>{data.entries.map((entry) => <tr key={entry._id}>
             <td data-label="Student"><Link to={`${base}/students/${entry.student}/schedule-history`}>{entry.studentName || 'Student'}</Link>
               <span className="schedule-history-secondary">{entry.studentId || 'ID not recorded'}</span></td>
-            <td data-label="Action / version"><Badge tone={entry.action === 'processed' ? 'success' : 'warning'}>
-              {entry.action === 'processed' ? 'Processed' : 'Reopened'}</Badge>
-              <span className="schedule-history-secondary">{entry.scheduleVersion ? `Version ${entry.scheduleVersion}` : 'Version not recorded'}</span></td>
-            <td data-label="Staff member"><strong>{entry.staff?.fullName || 'Staff details unavailable'}</strong>
-              <span className="schedule-history-secondary">{entry.staff?.email || 'Email not recorded'}</span>
-              <span className="schedule-history-secondary">{entry.staff?.role || 'Role not recorded'}</span>
+            <td data-label="Action / version" className="schedule-history-action"><Badge tone={entry.action === 'processed' ? 'success' : 'warning'}>
+              {entry.action === 'processed' ? 'Processed' : 'Reopened'}</Badge>{' '}
+              <span className="text-muted">{entry.scheduleVersion ? `Version ${entry.scheduleVersion}` : 'Version not recorded'}</span></td>
+            <td data-label="Staff member">{entry.staff?.fullName || 'Staff details unavailable'}
+              <span className="schedule-history-secondary">{entry.staff?.role || 'Role not recorded'} · {entry.staff?.email || 'Email not recorded'}</span>
               {entry.legacy && <span className="schedule-history-legacy">Earlier record · current account details</span>}</td>
             <td data-label="Date and time (UTC)"><time dateTime={entry.occurredAt}>{dateTime.format(new Date(entry.occurredAt))}</time></td>
             <td data-label="Reopening reason" className="schedule-history-reason">{entry.action === 'reopened'
-              ? entry.reason || 'Reason not recorded in earlier event' : 'Not applicable'}</td>
+              ? entry.reason || 'Reason not recorded in earlier event' : <span className="text-muted">—</span>}</td>
           </tr>)}</tbody>
-        </table> : <div className="schedule-history-empty"><MenuIcon name="history" />
-          <h3>{query ? 'No activity matches these filters' : 'No schedule activity yet'}</h3>
-          <p className="text-muted">{query ? 'Try another search or clear the filters.' : 'Processing and reopening actions will appear here automatically.'}</p>
+        </table></div> : <div className="empty-state schedule-history-empty">
+          <h2>{query ? 'No activity matches these filters' : 'No schedule activity yet'}</h2>
+          <p>{query ? 'Try another search or clear the filters.' : 'Processing and reopening actions will appear here automatically.'}</p>
         </div>}
         {data.total > data.pageSize && <nav className="toolbar schedule-history-pagination" aria-label="History pagination">
           <Button variant="secondary" disabled={exporting || data.page <= 1} onClick={() => updateFilter('page', String(data.page - 1))}>Previous page</Button>
           <span>Page {data.page} of {Math.ceil(data.total / data.pageSize)}</span>
           <Button variant="secondary" disabled={exporting || last >= data.total} onClick={() => updateFilter('page', String(data.page + 1))}>Next page</Button>
         </nav>}
-      </Card>}
+      </>}
     </>
   );
 }

@@ -1,16 +1,14 @@
-import { Badge, DetailCard, StatGrid } from '../../../ui';
+import { Badge, WorkflowBadge } from '../../../ui';
 import api, { getErrorMessage } from '../../../api';
 import useApiData from '../../../hooks/useApiData';
 import RoleHome from '../../shared/components/RoleHome';
-import NotificationsCard from '../../shared/components/NotificationsCard';
-import { formatDate, show, standingTone } from '../../shared/homeFormat';
+import { formatDate, plural, show, standingTone } from '../../shared/homeFormat';
 
 const base = '/normal-student';
 const shortcuts = [
   { to: `${base}/schedule`, label: 'My schedule', description: 'View, print or download your weekly schedule', icon: 'schedule' },
   { to: `${base}/courses`, label: 'Registered courses', description: 'Courses, credit hours and session details', icon: 'courses' },
   { to: `${base}/swap`, label: 'Swap schedule', description: 'See eligible groups before the swap deadline', icon: 'swap' },
-  { to: `${base}/notifications`, label: 'Notifications', icon: 'notifications' },
   { to: `${base}/profile`, label: 'Profile', icon: 'profile' },
 ];
 
@@ -22,59 +20,39 @@ const loadSwap = () => getData('/schedule-swaps/eligible').catch((err) => {
   throw err;
 });
 
+function swapStatus(swap) {
+  if (swap.closed) return 'Closed';
+  if (!swap.term) return 'No current term';
+  return `Open until ${formatDate(swap.term.swapDeadline)} · ${plural(swap.groups.length, 'eligible group')}`;
+}
+
 // Normal Student home (Req 4, 31-34)
 export default function Home() {
   const profile = useApiData(() => getData('/users/profile'), 'Could not load your details');
   const courses = useApiData(() => getData('/students/me/registered-courses'), 'Could not load your registered courses');
   const swap = useApiData(loadSwap, 'Could not load schedule swap options');
+  const sources = [profile, courses, swap];
   const p = profile.data;
+  const c = courses.data;
+
+  const facts = [
+    { label: 'Student ID', value: p && show(p.studentId) },
+    { label: 'GUC email', value: p?.email },
+    { label: 'Major', value: p && `${show(p.major)} · Semester ${show(p.currentSemester)}` },
+    { label: 'Study group', value: p && show(p.studyGroup) },
+    { label: 'Academic standing', value: p && (p.academicStanding ? <Badge tone={standingTone(p.academicStanding)}>{p.academicStanding}</Badge> : '—') },
+    { label: 'Schedule status', value: p && <WorkflowBadge status={p.workflowStatus} /> },
+    { label: 'Blocking step', value: p?.blockingStep },
+    { label: 'This term', value: c && (c.term ? `${plural(c.courses.length, 'course')} · ${c.totalRegisteredCreditHours} credit hours` : 'No current term') },
+    { label: 'Schedule swap', value: swap.data && swapStatus(swap.data) },
+  ];
 
   return (
-    <RoleHome subtitle="Normal Student" shortcuts={shortcuts}>
-      <DetailCard title="My status" loading={profile.loading} error={profile.error} onRetry={profile.reload}>
-        {p && (
-          <dl className="details-list">
-            <dt>Student ID</dt><dd>{show(p.studentId)}</dd>
-            <dt>Major</dt><dd>{show(p.major)}</dd>
-            <dt>Current semester</dt><dd>{show(p.currentSemester)}</dd>
-            <dt>Academic standing</dt>
-            <dd>{p.academicStanding ? <Badge tone={standingTone(p.academicStanding)}>{p.academicStanding}</Badge> : '—'}</dd>
-            <dt>Schedule status</dt><dd>{show(p.workflowStatus)}</dd>
-            {p.blockingStep && <><dt>Blocking step</dt><dd>{p.blockingStep}</dd></>}
-          </dl>
-        )}
-      </DetailCard>
-
-      <DetailCard
-        title={courses.data?.term ? `${courses.data.term.name} ${courses.data.term.academicYear}` : 'This term'}
-        loading={courses.loading} error={courses.error} onRetry={courses.reload}
-        isEmpty={!courses.data?.term} emptyText="There is no current academic term."
-      >
-        {courses.data && (
-          <StatGrid items={[
-            { label: 'Registered courses', value: courses.data.courses.length },
-            { label: 'Credit hours', value: courses.data.totalRegisteredCreditHours },
-          ]} />
-        )}
-      </DetailCard>
-
-      <DetailCard
-        title="Schedule swap"
-        loading={swap.loading} error={swap.error} onRetry={swap.reload}
-        isEmpty={Boolean(swap.data?.closed) || !swap.data?.term}
-        emptyText={swap.data?.closed || 'There is no current academic term.'}
-      >
-        {swap.data?.term && (
-          <>
-            <StatGrid items={[{ label: 'Eligible groups', value: swap.data.groups.length }]} />
-            <dl className="details-list">
-              <dt>Swap deadline</dt><dd>{formatDate(swap.data.term.swapDeadline)}</dd>
-            </dl>
-          </>
-        )}
-      </DetailCard>
-
-      <NotificationsCard allNotificationsPath={`${base}/notifications`} />
-    </RoleHome>
+    <RoleHome
+      subtitle="Normal Student" shortcuts={shortcuts} facts={facts}
+      loading={sources.some((s) => s.loading)}
+      errors={sources.map((s) => s.error).filter(Boolean)}
+      onRetry={() => sources.forEach((s) => s.error && s.reload())}
+    />
   );
 }

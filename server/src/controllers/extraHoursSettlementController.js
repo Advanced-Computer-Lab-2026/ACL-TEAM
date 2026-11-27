@@ -6,12 +6,13 @@ const FinancialRecord = require('../models/FinancialRecord');
 const FinancialReversalRequest = require('../models/FinancialReversalRequest');
 const WalletTransaction = require('../models/WalletTransaction');
 const ROLES = require('../constants/roles');
-const { GATEWAY_OUTCOMES, SETTLEABLE_STATUSES } = require('../constants/extraHours');
+const { SETTLEABLE_STATUSES } = require('../constants/extraHours');
 const { buildReceipt, renderReceiptHtml, receiptKind } = require('../utils/extraHoursReceipt');
 const { notifyPaymentSettlement, notifyCoordinators } = require('../services/notificationService');
+const stripe = require('../services/stripeCheckout');
 
 // Reqs 88-94 - Advising Student: settle an approved extra-hours request.
-//   Pay now by Wallet (91) or by the sandbox Gateway (92, 93), or add the amount to the next
+//   Pay now by Wallet (91) or by card through Stripe Checkout in test mode (92, 93), or add the amount to the next
 //   university installment (94). Until the student confirms one of them the request stays
 //   "Awaiting Payment Choice" and nothing is activated. The extra hours and their courses are
 //   activated only when the request is claimed as paid or deferred, and the claim is a single
@@ -33,6 +34,7 @@ class SettlementError extends Error {
 
 const fail = (res, err, fallback) => {
   if (err instanceof SettlementError) return res.status(err.status).json({ message: err.message, ...err.extra });
+  if (err instanceof stripe.GatewayError) return res.status(err.status).json({ message: err.message });
   console.error(`${fallback}:`, err.message);
   return res.status(500).json({ message: fallback });
 };
@@ -268,93 +270,128 @@ exports.payWithWallet = async (req, res) => {
   }
 };
 
+// Records how a gateway checkout ended. outcome comes from Stripe ('success' | 'failure' | 'cancel').
+// Only a checkout that is still open can be finished, once.
+async function finishGatewayRecord(req, request, recordId, outcome) {
+  const at = new Date();
+  const statusFor = { success: 'Paid', failure: 'Failed', cancel: 'Cancelled' }[outcome];
+  const stamp = { success: { paidAt: at }, failure: { failedAt: at }, cancel: { cancelledAt: at } }[outcome];
+  const record = await FinancialRecord.findOneAndUpdate(
+    { _id: recordId, request: request._id, student: req.user._id, method: 'Gateway', status: 'Pending' },
+    { $set: { status: statusFor, ...stamp } },
+    { new: true }
+  );
+  if (!record) throw new SettlementError(409, 'This checkout is already finished or was closed. Start a new payment.');
+
+  if (outcome === 'success') {
+    const claimed = await claim(request, req.user,
+      { 'settlement.option': 'Pay now', 'settlement.status': 'Paid' },
+      { action: 'Paid', note: `Paid by card through Stripe (${record.reference}).` });
+    if (!claimed) {
+      await FinancialRecord.updateOne({ _id: record._id }, { $set: { status: 'Cancelled', cancelledAt: new Date() }, $unset: { paidAt: 1 } });
+      throw new SettlementError(409, 'This request has already been settled. The card payment was not kept.');
+    }
+    const activation = await safeActivate(claimed);
+    await notifySettlement(req.user, 'payment', request, record);
+    return {
+      message: `${record.amount} EGP paid by card. The extra hours are now active.`,
+      outcome, record: recordRow(record), activation,
+    };
+  }
+
+  // Failed or cancelled: the request stays unpaid, nothing is deducted or activated, and it can be retried
+  const label = outcome === 'failure' ? 'Failed' : 'Cancelled';
+  await ExtraHoursRequest.updateOne(
+    { _id: request._id, hoursActive: false },
+    {
+      $set: { 'settlement.option': 'Pay now', 'settlement.status': label },
+      $push: { history: { action: label, by: req.user._id, note: outcome === 'failure' ? 'The card payment did not go through. You can try again.' : 'You cancelled the card payment. You can try again.', at } },
+    }
+  );
+  return {
+    message: outcome === 'failure'
+      ? 'The payment did not go through. Nothing was charged and the extra hours are not active. You can retry.'
+      : 'Payment cancelled. Nothing was charged and the extra hours are not active. You can retry.',
+    outcome, record: recordRow(record),
+  };
+}
+
+const gatewayExpected = (record) => ({ amount: record.amount, metadataKey: 'recordId', id: record._id });
+
 // POST /api/extra-hours-requests/:id/settle/gateway  body: {}
-// Opens (or resumes) a sandbox checkout. The request stays unpaid until the checkout reports success.
+// Opens a Stripe checkout and returns its URL. The request stays unpaid until Stripe confirms.
 exports.startGatewayCheckout = async (req, res) => {
   try {
     rejectCardData(req.body);
-    const request = await loadOwnRequest(req);
+    if (!stripe.isConfigured()) throw new SettlementError(503, 'The payment gateway is not set up yet');
+    let request = await loadOwnRequest(req);
     await assertSettleable(request);
 
-    let record = await FinancialRecord.findOne({ request: request._id, method: 'Gateway', status: 'Pending' });
-    if (!record) {
-      record = await FinancialRecord.create({
-        request: request._id, requestCode: request.code, student: req.user._id,
-        option: 'Pay now', method: 'Gateway', amount: request.totalCost, status: 'Pending',
-        gatewayReference: `SBX-${Date.now().toString(36).toUpperCase()}${Math.random().toString(36).slice(2, 6).toUpperCase()}`,
-      });
+    // One open checkout at a time: an older one is closed at Stripe first, or kept if it was paid
+    const open = await FinancialRecord.find({ request: request._id, method: 'Gateway', status: 'Pending' }).lean();
+    for (const old of open) {
+      const outcome = String(old.gatewayReference || '').startsWith('cs_test_')
+        ? await stripe.resolveCheckout(old.gatewayReference, gatewayExpected(old), { cancel: true }).catch(() => 'cancel')
+        : 'cancel';
+      if (outcome !== 'pending') await finishGatewayRecord(req, request, old._id, outcome).catch(() => null);
     }
-    return res.status(201).json({
-      message: 'Sandbox checkout opened. Nothing is paid until it succeeds.',
-      record: recordRow(record),
-      checkout: {
-        provider: 'Sandbox payment gateway',
-        checkoutId: record.gatewayReference,
-        recordId: record._id,
+    request = await loadOwnRequest(req);
+    await assertSettleable(request);
+
+    const record = await FinancialRecord.create({
+      request: request._id, requestCode: request.code, student: req.user._id,
+      option: 'Pay now', method: 'Gateway', amount: request.totalCost, status: 'Pending',
+    });
+    let session;
+    try {
+      session = await stripe.createCheckout({
         amount: record.amount,
-        currency: 'EGP',
-        outcomes: GATEWAY_OUTCOMES,
-      },
+        name: `Extra hours ${request.code}`,
+        description: `${request.requestedHours} extra credit hours`,
+        returnPath: `/advising-student/extra-hours/${request._id}`,
+        reference: String(record._id),
+        metadata: { kind: 'extra_hours', recordId: String(record._id), requestCode: request.code },
+        idempotencyKey: `extra-hours-${record._id}`,
+      });
+    } catch (err) {
+      await FinancialRecord.deleteOne({ _id: record._id, status: 'Pending' }); // it never reached Stripe
+      throw err;
+    }
+    record.gatewayReference = session.id;
+    await record.save();
+    return res.status(201).json({
+      message: 'Opening Stripe checkout',
+      record: recordRow(record),
+      checkout: { provider: 'Stripe', url: session.url, recordId: record._id, amount: record.amount, currency: 'EGP' },
     });
   } catch (err) {
     return fail(res, err, 'Could not open the payment gateway');
   }
 };
 
-// POST /api/extra-hours-requests/:id/settle/gateway/complete  body: { recordId, outcome }
-// outcome: 'success' | 'failure' | 'cancel'. Only the outcome is read: no card or gateway credentials.
+// POST /api/extra-hours-requests/:id/settle/gateway/complete  body: { recordId, cancel }
+// Called when Stripe sends the student back. The result comes from Stripe, not from the browser;
+// cancel only says the student used Stripe's back link, so the checkout is closed.
 exports.completeGatewayCheckout = async (req, res) => {
   try {
     rejectCardData(req.body);
-    const outcome = String(req.body?.outcome || '').trim();
     const recordId = String(req.body?.recordId || '').trim();
-    if (!GATEWAY_OUTCOMES.includes(outcome)) throw new SettlementError(400, 'Unknown payment result');
     if (!OBJECT_ID.test(recordId)) throw new SettlementError(400, 'Unknown checkout');
 
     const request = await loadOwnRequest(req);
-    const at = new Date();
-    const statusFor = { success: 'Paid', failure: 'Failed', cancel: 'Cancelled' }[outcome];
-    const stamp = { success: { paidAt: at }, failure: { failedAt: at }, cancel: { cancelledAt: at } }[outcome];
-
-    // Only a checkout that is still open can be finished, once
-    const record = await FinancialRecord.findOneAndUpdate(
-      { _id: recordId, request: request._id, student: req.user._id, method: 'Gateway', status: 'Pending' },
-      { $set: { status: statusFor, ...stamp } },
-      { new: true }
-    );
-    if (!record) throw new SettlementError(409, 'This checkout is already finished or was closed. Start a new payment.');
-
-    if (outcome === 'success') {
-      const claimed = await claim(request, req.user,
-        { 'settlement.option': 'Pay now', 'settlement.status': 'Paid' },
-        { action: 'Paid', note: `Paid through the payment gateway (${record.reference}).` });
-      if (!claimed) {
-        await FinancialRecord.updateOne({ _id: record._id }, { $set: { status: 'Cancelled', cancelledAt: new Date() }, $unset: { paidAt: 1 } });
-        throw new SettlementError(409, 'This request has already been settled. The gateway payment was not kept.');
-      }
-      const activation = await safeActivate(claimed);
-      await notifySettlement(req.user, 'payment', request, record);
-      return res.json({
-        message: `${record.amount} EGP paid through the gateway. The extra hours are now active.`,
-        outcome, record: recordRow(record), activation,
-      });
+    const record = await FinancialRecord.findOne({ _id: recordId, request: request._id, student: req.user._id, method: 'Gateway' }).lean();
+    if (!record || !record.gatewayReference) throw new SettlementError(404, 'Unknown checkout');
+    if (record.status !== 'Pending') {
+      // Coming back to the page again: report what was already recorded
+      const done = { Paid: 'This card payment went through. The extra hours are active.', Failed: 'The payment did not go through. Nothing was charged.' };
+      return res.json({ message: done[record.status] || 'This checkout was closed. Nothing was charged.', record: recordRow(record) });
     }
 
-    // Failed or cancelled: the request stays unpaid, nothing is deducted or activated, and it can be retried
-    const label = outcome === 'failure' ? 'Failed' : 'Cancelled';
-    await ExtraHoursRequest.updateOne(
-      { _id: request._id, hoursActive: false },
-      {
-        $set: { 'settlement.option': 'Pay now', 'settlement.status': label },
-        $push: { history: { action: label, by: req.user._id, note: outcome === 'failure' ? 'The gateway payment failed. You can try again.' : 'You cancelled the gateway payment. You can try again.', at } },
-      }
-    );
-    return res.status(200).json({
-      message: outcome === 'failure'
-        ? 'The payment failed. Nothing was charged and the extra hours are not active. You can retry.'
-        : 'Payment cancelled. Nothing was charged and the extra hours are not active. You can retry.',
-      outcome, record: recordRow(record),
-    });
+    const outcome = await stripe.resolveCheckout(record.gatewayReference, gatewayExpected(record), { cancel: req.body?.cancel === true });
+    if (outcome === 'pending') {
+      return res.status(202).json({ message: 'Stripe has not confirmed this payment yet. Check again in a moment.', record: recordRow(record) });
+    }
+    return res.json(await finishGatewayRecord(req, request, record._id, outcome));
   } catch (err) {
     return fail(res, err, 'Could not finish the gateway payment');
   }

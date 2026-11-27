@@ -84,7 +84,7 @@ async function loadSchedule(student) {
       const courses = draft.courses.map((entry) => buildCourse({ assignedSlots: entry.assignedSlots,
         offering: offerings.find((o) => String(o.course?._id) === String(entry.course)) })).filter(Boolean);
       return { student: summary, term: draftTerm ? { id: draftTerm._id, name: draftTerm.name, academicYear: draftTerm.academicYear } : null,
-        courses, bachelorProject: await projectOf(draft), readOnly: true, message: 'Ready for Student Review. Review your completed schedule; use Slot-change requests to request a change before the advising deadline.' };
+        courses, bachelorProject: await projectOf(draft), readOnly: true, message: 'Ready for Student Review. Review your completed schedule and request any slot change before the advising deadline.' };
     }
   }
   const now = new Date();

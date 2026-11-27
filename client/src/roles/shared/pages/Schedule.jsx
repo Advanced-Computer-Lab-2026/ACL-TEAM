@@ -1,10 +1,12 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { Alert, EmptyState, Table, Card, Button } from '../../../ui';
-import api from '../../../api';
+import { Alert, EmptyState, Card, Button, ConfirmDialog, Field } from '../../../ui';
+import api, { getErrorMessage } from '../../../api';
 import WeeklySchedule from '../components/WeeklySchedule';
 import GoogleCalendarPanel from '../components/GoogleCalendarPanel';
 import { useAuth } from '../../../context/AuthContext';
+import { useToast } from '../../../feedback/ToastContext';
+import { ROLE_PATHS } from '../../roleConfig';
 
 const DAYS = ['Saturday', 'Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'];
 const SLOTS = [
@@ -131,10 +133,73 @@ export default function Schedule() {
   const sessions = useMemo(() => courses.flatMap(getSessions), [courses]);
   const slots = SLOTS;
 
+  // Slot-change requests (reqs 40–42): the student picks one assigned session on the grid, the
+  // groups that fit appear on it, and only the group they choose is sent to their advisor.
+  const toast = useToast();
+  const canChangeSlots = !studentId && user?.role === 'Advising Student' && Boolean(data?.review);
+  const [change, setChange] = useState(null);
+  const [changeError, setChangeError] = useState('');
+  const [picking, setPicking] = useState(false);
+  const [selected, setSelected] = useState(null);
+  const [choice, setChoice] = useState(null);
+  const [note, setNote] = useState('');
+  const [sending, setSending] = useState(false);
+  const pickNotice = useRef(null);
+  const loadChange = useCallback(() => api.get('/schedules/slot-change-context')
+    .then(({ data: result }) => { setChange(result); setChangeError(''); })
+    .catch((err) => setChangeError(getErrorMessage(err, 'Could not load the sessions you can change.'))), []);
+  useEffect(() => { if (canChangeSlots) loadChange(); }, [canChangeSlots, data, loadChange]);
+  useEffect(() => { if (picking) { pickNotice.current?.scrollIntoView({ block: 'center' }); pickNotice.current?.focus({ preventScroll: true }); } }, [picking]);
+  const stopPicking = () => { setPicking(false); setSelected(null); };
+  const changeSlot = (item) => {
+    const course = change?.courses?.find((c) => c.code === item.code);
+    const slot = course?.slots.find((s) => s.type === item.type && s.groupNumber === item.groupNumber && s.day === item.day && s.startTime === item.startTime);
+    return slot ? { course, slot } : null;
+  };
+  const sessionProps = picking ? (item) => {
+    const match = changeSlot(item);
+    if (!match) return null;
+    const name = `${item.code} ${item.type} group ${item.groupNumber}, ${item.day} ${item.startTime}–${item.endTime}`;
+    if (match.slot.pendingRequest) return { disabled: true, note: 'Change requested', label: `${name}: a change is already requested` };
+    const isSelected = selected?.slot.id === match.slot.id;
+    return { selected: isSelected, note: isSelected ? 'Selected' : undefined, label: `Change ${name}`, onSelect: () => setSelected(isSelected ? null : match) };
+  } : undefined;
+  const choices = picking && selected ? selected.slot.options.map((option) => ({
+    ...option, code: selected.course.code,
+    note: `${option.remainingSeats} seat${option.remainingSeats === 1 ? '' : 's'} left`,
+    label: `Request ${selected.course.code} ${option.type} group ${option.groupNumber}, ${option.day} ${option.startTime}–${option.endTime}, room ${option.room}, ${option.remainingSeats} seats left`,
+    onChoose: () => setChoice(option),
+  })) : [];
+  const pickMessage = !selected ? 'Select the session you want to change.'
+    : !selected.slot.options.length ? `No other ${selected.slot.type.toLowerCase()} group of ${selected.course.code} has seats and fits your timetable. Select another session or cancel.`
+      : `${selected.course.code} ${selected.slot.type.toLowerCase()}, group ${selected.slot.groupNumber}: ${selected.slot.options.length} other group${selected.slot.options.length === 1 ? ' fits' : 's fit'} your timetable, shown with a dashed outline. Choose one to send to your advisor.`;
+  const sendRequest = async () => {
+    setSending(true);
+    try {
+      const { data: result } = await api.post('/schedules/slot-change-requests', {
+        courseCode: selected.course.code, currentSlotId: selected.slot.id, requestedSlotId: choice.id, preferenceNote: note.trim(),
+      });
+      toast.success(result.message);
+      setChoice(null); setNote(''); stopPicking();
+      api.get('/schedules/me').then(({ data: fresh }) => setData(fresh)).catch(() => {});
+    } catch (err) {
+      toast.error(getErrorMessage(err, 'Could not send your slot-change request.'));
+      setChoice(null); loadChange();
+    } finally { setSending(false); }
+  };
+  const slotLabel = (s) => `group ${s.groupNumber}, ${s.day} ${formatTime(s.startTime)}–${formatTime(s.endTime)}, room ${s.room}`;
+
   const title = studentId ? 'Student schedule' : 'My schedule';
+  // Staff open this page from a student's details, so give them the way back.
+  const backPath = studentId && ROLE_PATHS[user?.role];
+  const backLink = backPath && (
+    <div className="toolbar is-flush">
+      <Link className="btn btn-secondary" to={`${backPath}/students/${encodeURIComponent(studentId)}`}>Back to student details</Link>
+    </div>
+  );
   const termLabel = data?.term ? `${data.term.name} ${data.term.academicYear}` : 'No active academic term';
   const gridColumns = `minmax(6rem, 0.5fr) repeat(${Math.max(slots.length, 1)}, minmax(0, 1fr))`;
-  // Req 60 - the bachelor project has no weekly sessions, so it is listed with the courses.
+  // Req 60 - the bachelor project has no weekly sessions, so it is shown under the timetable.
   const project = data?.bachelorProject;
   const courseRows = [
     ...courses.map((course) => ({ ...course, id: course.registrationId || course.offeringId || course.code })),
@@ -149,8 +214,8 @@ export default function Schedule() {
     };
   });
 
-  if (error) return <><h1 className="schedule-page-title">{title}</h1><Alert kind="error">{error}</Alert></>;
-  if (!data) return <><h1 className="schedule-page-title">{title}</h1><Alert>Loading current schedule...</Alert></>;
+  if (error) return <><div className="schedule-page-heading"><h1 className="schedule-page-title">{title}</h1>{backLink}</div><Alert kind="error">{error}</Alert></>;
+  if (!data) return <><div className="schedule-page-heading"><h1 className="schedule-page-title">{title}</h1>{backLink}</div><Alert>Loading current schedule...</Alert></>;
 
   const student = data.student || {};
   const hasAssignedSessions = sessions.some((session) => session.day !== 'Friday');
@@ -264,6 +329,7 @@ export default function Schedule() {
             </button>
           </div>
         )}
+        {backLink}
       </div>
       {data.message && <Alert>{data.message}</Alert>}
       {!studentId && user?.role === 'Advising Student' && data.review && <Card title="Review your proposed schedule">
@@ -271,8 +337,12 @@ export default function Schedule() {
         {data.review.reviewedAt && <Alert kind="success">You have confirmed this schedule. Staff will finalize it after resolving any remaining approvals or payment choices.</Alert>}
         {data.review.pendingRequests && <Alert>Wait for your pending slot-change requests to be resolved before confirming your review.</Alert>}
         {reviewError && <Alert kind="error">{reviewError}</Alert>}
+        {changeError && <Alert kind="error">{changeError}</Alert>}
+        {change && !change.canRequest && change.unavailableReason && <Alert>Slot changes: {change.unavailableReason}</Alert>}
         <div className="toolbar is-flush">
-          <Link className="btn btn-secondary" to="/advising-student/slot-changes">Request a slot change</Link>
+          {picking
+            ? <Button variant="secondary" onClick={stopPicking}>Cancel slot change</Button>
+            : <Button variant="secondary" disabled={!change?.canRequest} onClick={() => { setSelected(null); setPicking(true); }}>Request a slot change</Button>}
           {!data.review.reviewedAt && <Button disabled={reviewBusy || !data.review.canConfirm} onClick={confirmReview}>Confirm I have reviewed this schedule</Button>}
           <Button variant="secondary" disabled={reviewBusy} onClick={async () => { setReviewBusy(true); setReviewError(''); try { setData((await api.get('/schedules/me')).data); } catch (err) { setReviewError('Could not refresh your schedule.'); } finally { setReviewBusy(false); } }}>Refresh schedule</Button>
         </div>
@@ -296,30 +366,32 @@ export default function Schedule() {
         <EmptyState>{data.term ? 'No registered courses in the current term.' : 'There is no current weekly schedule.'}</EmptyState>
       ) : (
         <>
-          {courses.length > 0 && <WeeklySchedule courses={courses} />}
+          {courses.length > 0 && <WeeklySchedule courses={courses} sessionProps={sessionProps} options={choices}
+            notice={picking && <div className="schedule-pick-notice">
+              <p ref={pickNotice} tabIndex={-1} role="status">{pickMessage}</p>
+              <Button variant="secondary" onClick={stopPicking}>Cancel</Button>
+            </div>} />}
 
-          <section className="schedule-section schedule-course-section" aria-label="Course list">
-            <div className="schedule-section-heading">
-              <h2>Registered Courses</h2>
-              <span>{courseRows.length} course{courseRows.length === 1 ? '' : 's'}</span>
-            </div>
-            <div className="schedule-course-list">
-              <Table
-                rows={courseRows}
-                empty="No registered courses."
-                columns={[
-                  { key: 'code', header: 'Course code' },
-                  { key: 'name', header: 'Course name' },
-                ]}
-              />
-            </div>
-          </section>
+          {project && (
+            <section className="schedule-section" aria-label="Bachelor project">
+              <div className="schedule-section-heading"><h2>Bachelor project</h2></div>
+              <p className="m-0">
+                <strong>{project.code}</strong> {project.name} · {project.semester} term · {project.creditHours} credit hours · no weekly sessions
+              </p>
+            </section>
+          )}
         </>
       )}
 
       {!studentId && ['Normal Student', 'Advising Student'].includes(user?.role) && (
         <GoogleCalendarPanel hasTerm={Boolean(data.term)} fallbackScheduleReady={explicitStatus.toLowerCase() === 'processed'} />
       )}
+      <ConfirmDialog open={Boolean(choice && selected)} confirmVariant="primary" confirmLabel="Send request" busyLabel="Sending…" busy={sending}
+        title={choice && selected ? `Request ${selected.course.code} ${choice.type.toLowerCase()} group ${choice.groupNumber}?` : ''}
+        message={choice && selected ? `Your advisor will review moving you from ${slotLabel(selected.slot)} to ${slotLabel(choice)}. Your schedule stays as it is until they approve.` : ''}
+        onCancel={() => setChoice(null)} onConfirm={sendRequest}>
+        <Field name="slot-change-note" label="Note for your advisor (optional)" as="textarea" maxLength={1000} value={note} onChange={(e) => setNote(e.target.value)} disabled={sending} />
+      </ConfirmDialog>
     </main>
   );
 }
