@@ -38,7 +38,7 @@ export default function Login() {
           <Field label="Password" name="password" type="password" autoComplete="current-password" value={password}
                  labelAside={<Link to="/reset-password">Forgot your password?</Link>}
                  onChange={(e) => setPassword(e.target.value)} required />
-          <Button type="submit" disabled={loading}>{loading ? 'Logging in…' : 'Log in'}</Button>
+          <Button loading={loading} type="submit" disabled={loading}>{loading ? 'Logging in…' : 'Log in'}</Button>
         </form>
       </Card>
     </AuthLayout>

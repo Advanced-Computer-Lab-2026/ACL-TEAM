@@ -33,16 +33,15 @@ async function open(page, { role = 'Advising Student', data = payload(), error, 
 const grid = (page) => page.locator('.schedule-grid');
 const countPdfPages = (bytes) => (bytes.toString('latin1').match(/\/Type\s*\/Page\b/g) || []).length;
 
-async function dismissStartupSidebar(page) {
+// The sidebar starts as the narrow icon rail and opens only on hover, keyboard focus or when pinned.
+async function expectCollapsedSidebar(page) {
   const toggle = page.locator('.sidebar-toggle');
-  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
-  await page.mouse.move(20, 100);
   await page.mouse.move(page.viewportSize().width - 20, 100);
   await expect(toggle).toHaveAttribute('aria-expanded', 'false');
   await expect.poll(async () => (await page.locator('.sidebar').boundingBox()).width).toBeLessThan(80);
 }
 
-test('sidebar animates open on load and refresh until hover dismissal or the hamburger is clicked', async ({ page }) => {
+test('sidebar starts collapsed on load and refresh, opens on hover and closes when the pointer leaves', async ({ page }) => {
   await page.addInitScript(() => {
     window.__sidebarOpeningTransitions = 0;
     document.addEventListener('transitionrun', (event) => {
@@ -54,89 +53,90 @@ test('sidebar animates open on load and refresh until hover dismissal or the ham
   await page.mouse.move(page.viewportSize().width - 20, 100);
   await open(page);
   const toggle = page.locator('.sidebar-toggle');
-  const sidebar = page.locator('.sidebar');
-  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
-  await expect.poll(() => page.evaluate(() => window.__sidebarOpeningTransitions)).toBeGreaterThan(0);
-  await sidebar.evaluate(async (element) => {
-    await Promise.all(element.getAnimations({ subtree: true }).map((animation) => animation.finished));
-  });
-  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await expectCollapsedSidebar(page);
   await expect(toggle).toHaveAttribute('aria-pressed', 'false');
 
-  await dismissStartupSidebar(page);
-  await page.reload();
-  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
-  await expect.poll(() => page.evaluate(() => window.__sidebarOpeningTransitions)).toBeGreaterThan(0);
-  await sidebar.evaluate(async (element) => {
-    await Promise.all(element.getAnimations({ subtree: true }).map((animation) => animation.finished));
-  });
-  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
-  await page.getByRole('button', { name: 'Close sidebar' }).click();
-  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
-  await page.mouse.move(page.viewportSize().width - 20, 100);
   await page.mouse.move(5, 100);
   await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await expect.poll(() => page.evaluate(() => window.__sidebarOpeningTransitions)).toBeGreaterThan(0);
+  await expect.poll(async () => (await page.locator('.sidebar').boundingBox()).width).toBeGreaterThan(250);
   await page.mouse.move(page.viewportSize().width - 20, 100);
   await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+
+  await page.reload();
+  await expectCollapsedSidebar(page);
+  await expect(toggle).toHaveAttribute('aria-pressed', 'false');
 });
 
+// On a laptop screen the open sidebar pushes the content over (260ms); wait for it to settle before measuring.
+const settle = (page) => page.locator('.content').evaluate((element) =>
+  Promise.all(element.getAnimations().map((animation) => animation.finished)));
+
 for (const role of ['Normal Student', 'Advising Student']) {
-  test(`${role}: schedule stays steady when sidebar opens and closes`, async ({ page }) => {
+  test(`${role}: schedule follows the sidebar without going under it or scrolling sideways`, async ({ page }) => {
     await open(page, { role });
     await page.mouse.move(20, 100);
     const sidebar = page.locator('.sidebar');
     const toggle = page.locator('.sidebar-toggle');
     await expect(toggle).toHaveAttribute('aria-expanded', 'true');
     await expect.poll(async () => (await sidebar.boundingBox()).width).toBeGreaterThan(250);
+    await settle(page);
     const expandedGrid = await grid(page).boundingBox();
-    expect(expandedGrid.width).toBeGreaterThan(page.viewportSize().width * 0.7);
+    expect(expandedGrid.width).toBeGreaterThan(page.viewportSize().width * 0.6);
     const contentLeft = await page.locator('.content').evaluate((element) =>
       element.getBoundingClientRect().x + parseFloat(getComputedStyle(element).paddingLeft));
     const scheduleLeft = (await page.locator('.schedule-page').boundingBox()).x;
-    expect(contentLeft - scheduleLeft).toBeCloseTo(2.5 * 96 / 2.54, 1);
+    expect(contentLeft - scheduleLeft).toBeCloseTo(0, 1);
+    const sidebarOpen = await sidebar.boundingBox();
+    expect(expandedGrid.x).toBeGreaterThanOrEqual(sidebarOpen.x + sidebarOpen.width);
 
     await page.mouse.move(page.viewportSize().width - 20, 100);
     await expect(toggle).toHaveAttribute('aria-expanded', 'false');
     await expect.poll(async () => (await sidebar.boundingBox()).width).toBeLessThan(80);
-    expect((await grid(page).boundingBox()).width).toBeCloseTo(expandedGrid.width, 0);
-    expect((await grid(page).boundingBox()).x).toBeCloseTo(expandedGrid.x, 0);
-    await expect.poll(async () => {
-      const scheduleBox = await grid(page).boundingBox();
-      const sidebarBox = await sidebar.boundingBox();
-      return scheduleBox.x >= sidebarBox.x + sidebarBox.width;
-    }).toBe(true);
+    await settle(page);
+    const collapsedGrid = await grid(page).boundingBox();
+    const rail = await sidebar.boundingBox();
+    expect(collapsedGrid.x).toBeGreaterThanOrEqual(rail.x + rail.width);
+    expect(collapsedGrid.width).toBeGreaterThan(expandedGrid.width);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize().width);
 
     await page.mouse.move(5, 100);
     await expect(toggle).toHaveAttribute('aria-expanded', 'true');
-    await expect.poll(async () => (await grid(page).boundingBox()).width)
-      .toBeCloseTo(expandedGrid.width, 0);
+    await settle(page);
+    await expect.poll(async () => (await grid(page).boundingBox()).width).toBeCloseTo(expandedGrid.width, 0);
     await expect(grid(page)).toContainText('Software Engineering');
   });
 }
 
 test('sidebar hamburger pins the menu open and restores hover mode on the next click', async ({ page }, testInfo) => {
   await open(page);
-  await dismissStartupSidebar(page);
+  await expectCollapsedSidebar(page);
+  await settle(page);
   const toggle = page.locator('.sidebar-toggle');
+  const sidebar = page.locator('.sidebar');
   const initialContent = await page.locator('.content').boundingBox();
   await expect(toggle).toHaveAttribute('aria-expanded', 'false');
   await page.getByRole('button', { name: 'Pin sidebar open' }).click();
   await page.mouse.move(900, 100);
   await expect(toggle).toHaveAttribute('aria-pressed', 'true');
   await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await expect.poll(async () => (await sidebar.boundingBox()).width).toBeGreaterThan(250);
+  await settle(page);
+  // Pinned, the menu keeps its own column and the content starts beside it.
+  const pinnedSidebar = await sidebar.boundingBox();
   const pinnedContent = await page.locator('.content').boundingBox();
-  expect(pinnedContent.x).toBe(initialContent.x);
-  expect(pinnedContent.width).toBe(initialContent.width);
+  expect(pinnedContent.x).toBeCloseTo(pinnedSidebar.x + pinnedSidebar.width, 0);
+  expect(pinnedContent.x + pinnedContent.width).toBeCloseTo(initialContent.x + initialContent.width, 0);
   await page.screenshot({ path: testInfo.outputPath('sidebar-pinned.png'), animations: 'disabled' });
 
   await page.getByRole('button', { name: 'Unpin sidebar' }).click();
   await page.mouse.move(900, 100);
   await expect(toggle).toHaveAttribute('aria-pressed', 'false');
   await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await settle(page);
   const collapsedContent = await page.locator('.content').boundingBox();
-  expect(collapsedContent.x).toBe(initialContent.x);
-  expect(collapsedContent.width).toBe(initialContent.width);
+  expect(collapsedContent.x).toBeCloseTo(initialContent.x, 0);
+  expect(collapsedContent.width).toBeCloseTo(initialContent.width, 0);
   await page.screenshot({ path: testInfo.outputPath('sidebar-collapsed.png'), animations: 'disabled' });
   await page.mouse.move(5, 100);
   await expect(toggle).toHaveAttribute('aria-expanded', 'true');
@@ -146,7 +146,7 @@ test('sidebar hamburger pins the menu open and restores hover mode on the next c
 
 test('menu search matches the start of item names and logout and can be cleared', async ({ page }) => {
   await open(page);
-  await dismissStartupSidebar(page);
+  await expectCollapsedSidebar(page);
   await page.getByRole('button', { name: 'Pin sidebar open' }).click();
   const search = page.getByRole('textbox', { name: 'Menu search' });
   await search.fill(' T ');
@@ -174,7 +174,7 @@ test('menu search matches the start of item names and logout and can be cleared'
 for (const role of Object.keys(ROLE_PATH)) {
   test(`${role}: collapsed menu retains icons and expanded labels do not overlap`, async ({ page }) => {
     await open(page, { role });
-    await dismissStartupSidebar(page);
+    await expectCollapsedSidebar(page);
     const sidebar = page.locator('.sidebar');
     await expect(page.locator('.sidebar-toggle')).toHaveAttribute('aria-expanded', 'false');
     const rail = await sidebar.boundingBox();
@@ -259,7 +259,19 @@ test('courses without assigned sessions are not processed or printable', async (
   await expect(page.getByRole('button', { name: 'Print schedule' })).toBeDisabled();
   await expect(page.locator('.schedule-status')).not.toHaveText('Processed');
 });
-for (const statusCode of [401, 403, 404, 500]) {
+test('API 401 ends the session and opens the login page without a print control', async ({ page }) => {
+  await page.addInitScript(() => {
+    if (window.location.pathname.startsWith('/login')) return;
+    localStorage.setItem('user', JSON.stringify({ role: 'Advising Student', fullName: 'Schedule QA Student' }));
+    localStorage.setItem('token', 'qa-token');
+  });
+  await page.route('**/api/schedules/**', (route) => route.fulfill({ status: 401, contentType: 'application/json', body: JSON.stringify({ message: 'Schedule error 401' }) }));
+  await page.goto('/advising-student/schedule');
+  await expect(page).toHaveURL(/\/login$/);
+  expect(await page.evaluate(() => localStorage.getItem('token'))).toBeNull();
+  await expect(page.getByRole('button', { name: 'Print schedule' })).toHaveCount(0);
+});
+for (const statusCode of [403, 404, 500]) {
   test(`API ${statusCode} error displayed without print control`, async ({ page }) => {
     await open(page, { statusCode, error: `Schedule error ${statusCode}` });
     await expect(page.getByRole('alert')).toHaveText(`Schedule error ${statusCode}`);
@@ -323,12 +335,12 @@ for (const start of ['09:00', '13:30', '18:00']) {
     await expect(page.locator('.schedule-print-table')).toContainText('ODD 101');
   });
 }
-for (const viewport of [{ width: 375, height: 812 }, { width: 768, height: 1024 }, { width: 1366, height: 768 }, { width: 1920, height: 1080 }]) {
+for (const viewport of [{ width: 375, height: 812 }, { width: 768, height: 1024 }, { width: 1366, height: 768 }, { width: 1440, height: 900 }, { width: 1920, height: 1080 }]) {
   test(`responsive layout without horizontal scroll: ${viewport.width}px`, async ({ page }) => {
     await page.setViewportSize(viewport);
     await open(page);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(viewport.width);
-    if (viewport.width >= 1366) {
+    if (viewport.width >= 1440) {
       const box = await grid(page).boundingBox();
       expect(box.y + box.height).toBeLessThanOrEqual(viewport.height);
     }

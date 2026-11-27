@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { PageHeader, Card, Button, Field, Table, Alert, Badge, FilterPanel } from '../../../ui';
+import { PageHeader, Card, Button, Field, Table, Alert, Badge, FilterPanel, EditButton, PageLoader } from '../../../ui';
 import api from '../../../api';
 import { useToast } from '../../../feedback/ToastContext';
 import TemplateForm from '../components/TemplateForm';
@@ -78,7 +78,12 @@ export default function ScheduleTemplates() {
       header: 'Status',
       render: (t) => <Badge tone={t.status === 'Published' ? 'success' : 'warning'}>{t.status}</Badge>,
     },
-    { key: 'edit', header: '', render: () => <span className="nowrap">Edit ›</span> },
+    {
+      key: 'edit', header: '',
+      render: (t) => (
+        <EditButton aria-label={`Edit ${t.name}`} onClick={(event) => { event.stopPropagation(); openForm(t._id); }} />
+      ),
+    },
   ];
 
   if (open) {
@@ -90,7 +95,7 @@ export default function ScheduleTemplates() {
           actions={<Button variant="secondary" onClick={() => openForm(null)}>Back to templates</Button>}
         />
         {editError && <Alert kind="error">{editError}</Alert>}
-        {open !== 'new' && !editing && !editError && <Alert>Loading template…</Alert>}
+        {open !== 'new' && !editing && !editError && <PageLoader>Loading template…</PageLoader>}
         {terms.length === 0 && !loadError && <Alert>Loading academic terms…</Alert>}
         {terms.length > 0 && (open === 'new' || editing) && (
           <TemplateForm
@@ -136,7 +141,7 @@ export default function ScheduleTemplates() {
       </FilterPanel>
       <Card>
         {loading
-          ? <Alert>Loading templates…</Alert>
+          ? (templates.length ? <Alert>Loading templates…</Alert> : <PageLoader>Loading templates…</PageLoader>)
           : loadError && !templates.length ? null : <Table columns={columns} rows={templates} onRowClick={(t) => openForm(t._id)}
                    empty="No schedule templates yet. Create one with “New template”." />}
       </Card>

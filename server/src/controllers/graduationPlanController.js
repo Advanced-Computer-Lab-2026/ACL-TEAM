@@ -12,8 +12,6 @@ const { UNIVERSITY_TIME_ZONE } = require('../config/googleCalendar');
 const { calculateCreditHourAllowances } = require('../utils/advisingStudentSummary');
 const { loadHistory } = require('./historyController');
 const {
-  buildGraduationPlan,
-  buildPlanWithUnassignedFailedCourse,
   GraduationPlanError,
   futureTerms,
   reassignGraduationPlan,
@@ -215,6 +213,19 @@ exports.getOne = async (req, res) => {
     const plan = await GraduationPlan.findOne(planQuery).lean();
     if (!plan) return res.status(404).json({ message: 'Graduation plan not found' });
 
+    // The next three terms, which a plan must fit in to be accepted (same rule as the decision).
+    // Display only: if it cannot be worked out, the plan is still returned without it.
+    let oneYearWindow = null;
+    try {
+      const calendarTerms = await Term.find().select('name academicYear termStart termEnd').lean();
+      oneYearWindow = {
+        terms: futureTerms(calendarTerms, new Date(), 3).map(({ name, academicYear }) => ({ name, academicYear })),
+        fits: graduationPlanFitsOneYear(plan, calendarTerms),
+      };
+    } catch (windowError) {
+      console.error('Could not work out the one-year window:', windowError.message);
+    }
+
     return res.json({
       student: {
         id: student._id,
@@ -222,6 +233,7 @@ exports.getOne = async (req, res) => {
         studentId: student.studentId,
       },
       plan,
+      oneYearWindow,
     });
   } catch (err) {
     console.error('Could not load graduation plan:', err.message);
@@ -229,15 +241,17 @@ exports.getOne = async (req, res) => {
   }
 };
 
-async function generateForStudent(student, advisorId, calendarTerms, now) {
+// Req 103: the Advisor builds the plan. Creating one starts a private draft that lists the next
+// Winter, Spring and Summer terms (with the student's credit-hour limits) and every remaining
+// required course unassigned; the Advisor then places each course in a term.
+async function createForStudent(student, advisorId, calendarTerms, now) {
   const existingPlan = await GraduationPlan.findOne({ student: student._id })
     .select('advisor status')
     .lean();
-  if (existingPlan && String(existingPlan.advisor) !== String(advisorId)) {
-    throw new GraduationPlanError('A graduation plan already exists but is not available to this advisor.');
-  }
-  if (LOCKED_PLAN_STATUSES.includes(existingPlan?.status)) {
-    throw new GraduationPlanError(`This graduation plan has been ${existingPlan.status.toLowerCase()} and cannot be regenerated.`);
+  if (existingPlan) {
+    throw new GraduationPlanError(String(existingPlan.advisor) === String(advisorId)
+      ? 'This student already has a graduation plan. Edit or delete the draft instead.'
+      : 'A graduation plan already exists but is not available to this advisor.');
   }
 
   const [history, courses, draft, approvedExamRequest, exitExamDecision] = await Promise.all([
@@ -253,125 +267,76 @@ async function generateForStudent(student, advisorId, calendarTerms, now) {
   ]);
   const { standardAllowance, allowance } = calculateCreditHourAllowances(student);
   const baseLimit = allowance ?? standardAllowance;
+  if (!Number.isFinite(baseLimit) || baseLimit < 1) {
+    throw new GraduationPlanError('A valid standard credit-hour limit is not configured for this student.');
+  }
   const onProbation = standardAllowance != null && allowance != null && allowance < standardAllowance;
-  const terms = futureTerms(calendarTerms, now).map((term) => {
+  const terms = futureTerms(calendarTerms, now, 3).map((term) => {
     const draftTermMatches = Boolean(draft?.term) && String(draft.term) === String(term._id || '');
-    const approvedExtraHours = !onProbation && draftTermMatches
-      ? Number(draft?.approvedExtraHours || 0)
-      : 0;
-    return { ...term, approvedExtraHours };
-  });
-  const approvedFailedCourse = history.failedCourses.length === 1
-    && history.failedCourses[0].code === approvedExamRequest?.courseCode
-    && history.remainingCourses.some((course) => course.code === approvedExamRequest.courseCode)
-    && exitExamDecision?.decision !== 'Failed'
-    ? history.failedCourses[0]
-    : null;
-  const planOptions = {
-    remainingCourses: history.remainingCourses,
-    catalogCourses: courses,
-    completedCodes: history.completedCourses.map((course) => course.code),
-    currentCodes: history.currentCourses.map((course) => course.code),
-    exitExamSubstitution: history.exitExamSubstitution,
-    terms,
-    baseCreditHourLimit: baseLimit,
-  };
-  let planData;
-  if (approvedFailedCourse) {
-    planData = buildGraduationPlan({
-      ...planOptions,
-      remainingCourses: history.remainingCourses.filter((course) => course.code !== approvedFailedCourse.code),
-      completedCodes: [...planOptions.completedCodes, approvedFailedCourse.code],
-    });
-    planData.remainingCourseCount += 1;
-    const approvedCourse = history.remainingCourses.find((course) => course.code === approvedFailedCourse.code);
-    const approvedCatalogCourse = courses.find((course) => course.code === approvedFailedCourse.code);
-    planData.unassignedCourses = [{
-      code: approvedFailedCourse.code,
-      name: approvedFailedCourse.name,
-      reason: approvedExamRequest.reason,
-      creditHours: approvedCourse.creditHours ?? approvedCatalogCourse?.creditHours,
-      prerequisites: approvedCatalogCourse?.prerequisites || approvedCourse.prerequisites || [],
-      offeringSeasons: approvedCatalogCourse?.offeringSeason || approvedCourse.offeringSeason || [],
-    }];
-    planData.exitExamSubstitution = {
-      courseCode: approvedFailedCourse.code,
-      decision: 'Approved',
-    };
-    planData.assumptions = [
-      ...planData.assumptions,
-      `The failed course ${approvedFailedCourse.code} is represented by an approved exit exam.`,
-    ];
-  } else {
-    planData = buildPlanWithUnassignedFailedCourse({
-      ...planOptions,
-      failedCourses: history.failedCourses,
-    });
-  }
-  try {
-    const savedPlan = await GraduationPlan.findOneAndUpdate(
-      { student: student._id, advisor: advisorId, status: { $nin: LOCKED_PLAN_STATUSES } },
-      {
-        $set: {
-          advisor: advisorId,
-          status: 'Draft',
-          ...planData,
-          coordinatorDecision: { decision: null, responseNote: '', reviewedBy: null, reviewedAt: null },
-          generatedAt: now,
-        },
-      },
-      { new: true, upsert: true, runValidators: true, setDefaultsOnInsert: true }
-    ).lean();
-    return { plan: savedPlan, saved: true };
-  } catch (error) {
-    console.error(`Could not save graduation plan for ${student.studentId}:`, error.message);
+    const approvedExtraHours = !onProbation && draftTermMatches ? Number(draft?.approvedExtraHours || 0) : 0;
     return {
-      plan: { ...planData, student: student._id, advisor: advisorId, generatedAt: now },
-      saved: false,
-      persistenceError: error.message,
+      name: term.name,
+      academicYear: term.academicYear,
+      creditHourLimit: baseLimit + approvedExtraHours,
+      approvedExtraHours,
+      creditHours: 0,
+      courses: [],
     };
-  }
+  });
+
+  const catalogByCode = new Map(courses.map((course) => [course.code, course]));
+  const currentCodes = new Set(history.currentCourses.map((course) => course.code));
+  const passedExamCode = history.exitExamSubstitution?.decision === 'Passed'
+    ? history.exitExamSubstitution.courseCode
+    : null;
+  const remaining = history.remainingCourses.filter((course) => course.code !== passedExamCode);
+  const conditionalPrerequisites = new Set();
+  const unassignedCourses = remaining.map((course) => {
+    const catalogCourse = catalogByCode.get(course.code);
+    const prerequisites = catalogCourse?.prerequisites || course.prerequisites || [];
+    prerequisites.filter((code) => currentCodes.has(code)).forEach((code) => conditionalPrerequisites.add(code));
+    return {
+      code: course.code,
+      name: course.name || catalogCourse?.name || course.code,
+      reason: '',
+      creditHours: course.creditHours ?? catalogCourse?.creditHours,
+      prerequisites,
+      offeringSeasons: catalogCourse?.offeringSeason?.length ? catalogCourse.offeringSeason : course.offeringSeason || [],
+    };
+  });
+  const approvedExamCode = history.failedCourses.length === 1
+    && approvedExamRequest?.courseCode === history.failedCourses[0].code
+    && exitExamDecision?.decision !== 'Failed'
+    && remaining.some((course) => course.code === approvedExamRequest.courseCode)
+    ? approvedExamRequest.courseCode
+    : null;
+  const assumptions = conditionalPrerequisites.size
+    ? [`Assumes current courses ${[...conditionalPrerequisites].sort().join(', ')} are passed before the planned terms that depend on them.`]
+    : [];
+
+  return GraduationPlan.findOneAndUpdate(
+    { student: student._id, advisor: advisorId, status: { $nin: LOCKED_PLAN_STATUSES } },
+    {
+      $set: {
+        advisor: advisorId,
+        status: 'Draft',
+        terms,
+        unassignedCourses,
+        assumptions,
+        exitExamSubstitution: approvedExamCode
+          ? { courseCode: approvedExamCode, decision: 'Approved' }
+          : history.exitExamSubstitution || { courseCode: null, decision: null },
+        totalCreditHours: 0,
+        remainingCourseCount: unassignedCourses.length,
+        coordinatorDecision: { decision: null, responseNote: '', reviewedBy: null, reviewedAt: null },
+        generatedAt: now,
+      },
+    },
+    { new: true, upsert: true, runValidators: true, setDefaultsOnInsert: true }
+  ).lean();
 }
 
-exports.generateMine = async (req, res) => {
-  try {
-    const now = new Date();
-    const [students, calendarTerms] = await Promise.all([
-      assignedStudents(req.user._id),
-      Term.find().select('name academicYear termStart termEnd').lean(),
-    ]);
-    const results = [];
-    for (const student of students) {
-      try {
-        const generated = await generateForStudent(student, req.user._id, calendarTerms, now);
-        results.push({
-          student: { id: student._id, studentId: student.studentId, fullName: student.fullName },
-          status: generated.saved ? 'planned' : 'unsaved',
-          plan: generated.plan,
-          ...(generated.saved ? {} : {
-            message: `Plan computed but not saved: ${generated.persistenceError}`,
-          }),
-        });
-      } catch (err) {
-        if (!(err instanceof GraduationPlanError)) {
-          console.error(`Could not generate graduation plan for ${student.studentId}:`, err.message);
-        }
-        results.push({
-          student: { id: student._id, studentId: student.studentId, fullName: student.fullName },
-          status: 'blocked',
-          message: err.message || 'Could not generate this graduation plan.',
-          blockers: err.blockers || [],
-        });
-      }
-    }
-    return res.json({ results });
-  } catch (err) {
-    console.error('Could not generate assigned graduation plans:', err.message);
-    return res.status(500).json({ message: 'Could not generate graduation plans' });
-  }
-};
-
-exports.generateOne = async (req, res) => {
+exports.createOne = async (req, res) => {
   try {
     if (!mongoose.Types.ObjectId.isValid(req.params.studentId)) {
       return res.status(404).json({ message: 'Assigned student not found' });
@@ -383,18 +348,14 @@ exports.generateOne = async (req, res) => {
     }).select(STUDENT_FIELDS).lean();
     if (!student) return res.status(404).json({ message: 'Assigned student not found' });
     const calendarTerms = await Term.find().select('name academicYear termStart termEnd').lean();
-    const generated = await generateForStudent(student, req.user._id, calendarTerms, new Date());
-    return res.json({
-      plan: generated.plan,
-      saved: generated.saved,
-      ...(generated.saved ? {} : { message: `Plan computed but not saved: ${generated.persistenceError}` }),
-    });
+    const plan = await createForStudent(student, req.user._id, calendarTerms, new Date());
+    return res.status(201).json({ message: 'Graduation plan created as a private draft.', plan });
   } catch (err) {
     if (err instanceof GraduationPlanError) {
       return res.status(409).json({ message: err.message, blockers: err.blockers });
     }
-    console.error('Could not generate graduation plan:', err.message);
-    return res.status(500).json({ message: 'Could not generate graduation plan' });
+    console.error('Could not create graduation plan:', err.message);
+    return res.status(500).json({ message: 'Could not create graduation plan' });
   }
 };
 
@@ -419,7 +380,7 @@ async function validatePlanSubmission(student, plan) {
   const unexpectedCourses = plannedCodes.filter((code) => !remainingCodes.has(code));
   if (unexpectedCourses.length) {
     throw new GraduationPlanError(
-      `Regenerate the draft because ${unexpectedCourses[0]} is no longer a remaining course.`
+      `Delete the draft and create it again, because ${unexpectedCourses[0]} is no longer a remaining course.`
     );
   }
 
@@ -445,13 +406,14 @@ async function validatePlanSubmission(student, plan) {
     throw new GraduationPlanError('The unassigned failed course requires an approved exit-exam request.');
   }
 
-  const upcomingKeys = new Set(futureTerms(calendarTerms, new Date()).map(graduationTermKey));
+  // Req 107: every course goes in the next Winter, Spring or Summer term.
+  const upcomingKeys = new Set(futureTerms(calendarTerms, new Date(), 3).map(graduationTermKey));
   const outdatedTerms = (plan.terms || []).filter((term) =>
     term.courses?.length && !upcomingKeys.has(graduationTermKey(term))
   );
   if (outdatedTerms.length) {
     throw new GraduationPlanError(
-      'Every planned course must be assigned to an upcoming Winter, Spring, or Summer term.'
+      'Every planned course must be assigned to the next Winter, Spring or Summer term.'
     );
   }
 }
@@ -722,6 +684,42 @@ exports.deleteOne = async (req, res) => {
   }
 };
 
+// Plans are no longer regenerated, so an exit-exam result updates the draft itself. A passed exam
+// covers the failed course, which leaves the plan; after a failed exam the Advisor must place it.
+async function applyExitExamResultToDraft(student, advisorId, courseCode, decision) {
+  try {
+    const plan = await GraduationPlan.findOne({ student: student._id, advisor: advisorId, status: 'Draft' }).lean();
+    if (!plan) return;
+    if (decision === 'Passed') {
+      const terms = (plan.terms || []).map((term) => {
+        const courses = (term.courses || []).filter((course) => course.code !== courseCode);
+        return { ...term, courses, creditHours: courses.reduce((total, course) => total + course.creditHours, 0) };
+      });
+      const unassignedCourses = (plan.unassignedCourses || []).filter((course) => course.code !== courseCode);
+      await GraduationPlan.findOneAndUpdate(
+        { _id: plan._id, status: 'Draft' },
+        { $set: {
+          terms,
+          unassignedCourses,
+          exitExamSubstitution: { courseCode, decision: 'Passed' },
+          totalCreditHours: terms.reduce((total, term) => total + term.creditHours, 0),
+          remainingCourseCount: terms.reduce((total, term) => total + term.courses.length, 0) + unassignedCourses.length,
+          assumptions: [...(plan.assumptions || []), `A passed exit exam covers ${courseCode}.`],
+        } },
+        { new: true, runValidators: true }
+      );
+    } else if (plan.exitExamSubstitution?.courseCode === courseCode) {
+      await GraduationPlan.findOneAndUpdate(
+        { _id: plan._id, status: 'Draft' },
+        { $set: { exitExamSubstitution: { courseCode: null, decision: null } } },
+        { new: true, runValidators: true }
+      );
+    }
+  } catch (error) {
+    console.error('Could not update the draft plan after the exit-exam result:', error.message);
+  }
+}
+
 exports.recordExitExamDecision = async (req, res) => {
   try {
     if (!mongoose.Types.ObjectId.isValid(req.params.studentId)) {
@@ -752,7 +750,7 @@ exports.recordExitExamDecision = async (req, res) => {
       if (!plan || plan.unassignedCourses?.length !== 1
         || plan.unassignedCourses[0].code !== courseCode) {
         return res.status(400).json({
-          message: 'The course must be the one failed course that could not be placed in the generated draft plan.',
+          message: 'The course must be the only course left without a term in the draft plan.',
         });
       }
 
@@ -827,6 +825,7 @@ exports.recordExitExamDecision = async (req, res) => {
       },
       { new: true, upsert: true, runValidators: true, setDefaultsOnInsert: true }
     ).lean();
+    await applyExitExamResultToDraft(student, req.user._id, courseCode, decision);
     await notifyGraduationOrExitExamDecision(student, {
       decisionType: 'exit_exam',
       decision,

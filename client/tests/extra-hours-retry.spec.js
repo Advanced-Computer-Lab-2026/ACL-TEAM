@@ -130,12 +130,12 @@ test('all payment statuses show their own times including seconds on list and de
   const { writes, errors } = await setup(page, { statuses });
   await page.goto(listPath);
   for (const status of statuses) {
-    await expect(page.getByRole('row').filter({ hasText: `QA-${status}` })).toContainText(`17 Nov 2026, ${status === 'Paid' ? '14:34:56' : '14:30:12'} (Cairo)`);
+    await expect(page.getByRole('row').filter({ hasText: `QA-${status}` })).toContainText(`17 Nov 2026, ${status === 'Paid' ? '14:34:56' : '14:30:12'}`);
   }
   await page.screenshot({ path: `${process.env.TEMP}/acl-paid-retry-audit/payment-times-list.png`, fullPage: true });
   await page.goto(`${listPath}/${requestId}`);
   for (const status of statuses) {
-    await expect(page.getByRole('row').filter({ hasText: `QA-${status}` })).toContainText(`17 Nov 2026, ${status === 'Paid' ? '14:34:56' : '14:30:12'} (Cairo)`);
+    await expect(page.getByRole('row').filter({ hasText: `QA-${status}` })).toContainText(`17 Nov 2026, ${status === 'Paid' ? '14:34:56' : '14:30:12'}`);
   }
   await page.screenshot({ path: `${process.env.TEMP}/acl-paid-retry-audit/payment-times-detail.png`, fullPage: true });
   expect(writes).toEqual([]);

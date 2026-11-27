@@ -201,7 +201,7 @@ export default function TemplateForm({ template, terms, onSaved, onCancel }) {
     {
       key: 'remove',
       header: '',
-      render: (row) => <Button variant="secondary" onClick={() => removeCourse(row.id)}>Remove</Button>,
+      render: (row) => <Button variant="danger" onClick={() => removeCourse(row.id)}>Remove</Button>,
     },
   ];
   const courseRows = order
@@ -265,8 +265,8 @@ export default function TemplateForm({ template, terms, onSaved, onCancel }) {
         )}
 
         <div className="confirm-dialog-actions mt-3">
-          <Button variant="secondary" onClick={onCancel} disabled={saving}>Cancel</Button>
-          <Button type="submit" disabled={saving}>{saving ? 'Saving…' : (isEdit ? 'Save changes' : 'Create template')}</Button>
+          <Button variant="danger" onClick={onCancel} disabled={saving}>Cancel</Button>
+          <Button loading={saving} type="submit" disabled={saving}>{saving ? 'Saving…' : (isEdit ? 'Save changes' : 'Create template')}</Button>
         </div>
       </Card>
 

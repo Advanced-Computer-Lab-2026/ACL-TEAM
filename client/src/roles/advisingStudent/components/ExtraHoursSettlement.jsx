@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 import { Card, Button, Alert, Badge, Table, Field, ConfirmDialog, MenuIcon } from '../../../ui';
 import api, { getErrorMessage } from '../../../api';
 import { useToast, withToast } from '../../../feedback/ToastContext';
-import { formatPaymentDateTime } from '../../shared/components/ExtraHoursRequestCards';
+import { formatPaymentDateTime, formatPaymentTime } from '../../shared/components/ExtraHoursRequestCards';
 import { SHOW_TEST_TOOLS } from '../../../devFlags';
 import {
   RECORD_TONE, egp, hoursText, settlementText, recordStatusText,
@@ -153,7 +153,7 @@ export function SettlementCard({ request, settlement, onChanged }) {
         {methodError && <p className="field-error mt-2" id="pay-method-error">{methodError}</p>}
       </fieldset>
       <div className="toolbar is-flush">
-        <Button onClick={proceed} disabled={busy}>{actionLabel}</Button>
+        <Button onClick={proceed} disabled={busy} loading={busy && selected === 'gateway'}>{actionLabel}</Button>
       </div>
 
       {SHOW_TEST_TOOLS && settlement.gatewayAvailable && selected === 'gateway' && (
@@ -221,7 +221,7 @@ export function ReceiptCard({ requestId, receipt, onClose }) {
       />
       <div className="toolbar is-flush mt-3">
         <Button onClick={download}>Download {paid ? 'receipt' : 'confirmation'}</Button>
-        <Button variant="secondary" onClick={onClose}>Close</Button>
+        <Button variant="danger" onClick={onClose}>Close</Button>
       </div>
     </Card>
   );
@@ -263,7 +263,7 @@ export function StudentRecordsCard({ requestId, records, settlement, onChanged }
   };
 
   const columns = [
-    { key: 'date', header: 'Date', render: (r) => <span className="text-nowrap">{formatPaymentDateTime(r.relevantDate)}</span> },
+    { key: 'date', header: 'Date (Cairo time)', render: (r) => <span className="text-nowrap">{formatPaymentTime(r.relevantDate)}</span> },
     {
       key: 'option', header: 'Settlement',
       render: (r) => <>{settlementText(r)}{r.installment && <><br /><span className="text-muted text-small">{r.installment}</span></>}</>,
@@ -302,7 +302,7 @@ export function StudentRecordsCard({ requestId, records, settlement, onChanged }
                  onChange={(e) => setReason(e.target.value)} />
           <div className="toolbar is-flush">
             <Button onClick={sendReversal} disabled={busy}>Send to Coordinator</Button>
-            <Button variant="secondary" onClick={() => setReversal(null)} disabled={busy}>Cancel</Button>
+            <Button variant="danger" onClick={() => setReversal(null)} disabled={busy}>Cancel</Button>
           </div>
         </Card>
       )}

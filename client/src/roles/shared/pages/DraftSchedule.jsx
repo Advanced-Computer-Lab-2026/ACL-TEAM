@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { PageHeader, Card, Table, Badge, Alert, Button, Field, ReopenScheduleDialog, formatDateTime } from '../../../ui';
+import { PageHeader, Card, Table, Badge, Alert, Button, Field, ReopenScheduleDialog, formatDateTime, PageLoader } from '../../../ui';
 import api, { getErrorMessage } from '../../../api';
 import { useToast } from '../../../feedback/ToastContext';
 import { useAuth } from '../../../context/AuthContext';
@@ -261,7 +261,7 @@ export default function DraftSchedule() {
         if (course.inDraft) return <span className="table-action"><Badge tone="success">In draft</Badge></span>;
         const tooMany = hours?.remaining != null && course.creditHours > hours.remaining;
         return (
-          <Button variant="secondary" onClick={() => addCourse(course.code)}
+          <Button loading={adding === course.code} variant="secondary" onClick={() => addCourse(course.code)}
                   disabled={!editable || !draft?.mandatorySelected || tooMany || adding === course.code}
                   title={tooMany ? 'Not enough credit hours remain. Approved extra hours are needed.' : undefined}>
             {adding === course.code ? 'Adding…' : 'Add'}
@@ -290,7 +290,7 @@ export default function DraftSchedule() {
     header: '',
     align: 'end',
     render: (course) => (course.mandatory ? null : (
-      <Button variant="secondary" onClick={() => removeCourse(course.courseCode)}
+      <Button loading={removing === course.courseCode} variant="danger" onClick={() => removeCourse(course.courseCode)}
               disabled={!editable || removing === course.courseCode}>
         {removing === course.courseCode ? 'Removing…' : 'Remove'}
       </Button>
@@ -315,7 +315,7 @@ export default function DraftSchedule() {
         )}
       />
 
-      {loading && !data && <Alert>Loading draft schedule…</Alert>}
+      {loading && !data && <PageLoader>Loading draft schedule…</PageLoader>}
       {error && <Alert kind="error">{error}</Alert>}
 
       {data && (
@@ -323,7 +323,7 @@ export default function DraftSchedule() {
           {!draft && (
             <Card title="No draft schedule yet">
               <p className="mt-0">Open a draft schedule for this student to start choosing courses.</p>
-              <Button onClick={openDraft} disabled={saving}>{saving ? 'Opening…' : 'Open draft schedule'}</Button>
+              <Button loading={saving} onClick={openDraft} disabled={saving}>{saving ? 'Opening…' : 'Open draft schedule'}</Button>
             </Card>
           )}
           {draft && !editable && draft.status !== 'Processed' && <Alert>This schedule is &quot;{draft.status}&quot; and can no longer be edited.</Alert>}
@@ -349,7 +349,7 @@ export default function DraftSchedule() {
                 <Table columns={mandatoryColumns} rows={data.mandatoryCourses.map((c) => ({ ...c, id: c.code }))}
                        empty="This student has no mandatory courses." />
                 <div className="toolbar is-flush mt-3 align-center">
-                  <Button variant="secondary" onClick={saveMandatory} disabled={!editable || !data.term || saving || (draft.mandatorySelected && !mandatoryChanged)}>
+                  <Button loading={saving} variant="secondary" onClick={saveMandatory} disabled={!editable || !data.term || saving || (draft.mandatorySelected && !mandatoryChanged)}>
                     {saving ? 'Saving…' : draft?.mandatorySelected ? 'Update mandatory courses' : 'Save mandatory courses'}
                   </Button>
                   <span className="text-muted text-small">{selectedHours} credit hours selected</span>
@@ -455,7 +455,7 @@ export default function DraftSchedule() {
                            onChange={(event) => { noteEdited.current = true; setNote(event.target.value); }}
                            hint="For whoever continues this schedule." />
                     <div className="toolbar is-flush align-center">
-                      <Button variant="secondary" onClick={saveDraft} disabled={!editable || saving}>{saving ? 'Saving…' : 'Save draft'}</Button>
+                      <Button loading={saving} variant="secondary" onClick={saveDraft} disabled={!editable || saving}>{saving ? 'Saving…' : 'Save draft'}</Button>
                       <span className="text-muted text-small">
                         {draft.savedAt
                           ? `Last saved ${formatDateTime(draft.savedAt)}${draft.savedBy ? ` by ${draft.savedBy}` : ''}`

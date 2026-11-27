@@ -278,7 +278,7 @@ function reassignGraduationPlan({ plan, assignments, catalogCourses }) {
     ...(plan.unassignedCourses || []).filter((course) => course.code !== approvedExitExamCode),
   ];
   const coursesByCode = new Map(existingCourses.map((course) => [course.code, course]));
-  if (coursesByCode.size !== existingCourses.length || assignments.length !== existingCourses.length) {
+  if (coursesByCode.size !== existingCourses.length) {
     throw new GraduationPlanError('Each planned course must have exactly one term assignment.');
   }
 
@@ -290,16 +290,19 @@ function reassignGraduationPlan({ plan, assignments, catalogCourses }) {
     if (!coursesByCode.has(courseCode) || assignmentByCode.has(courseCode)) {
       throw new GraduationPlanError('Assignments must refer to each existing planned course exactly once.');
     }
-    if (!termIndices.has(key)) {
+    // Req 106: an empty term leaves the course unassigned, so an unfinished draft can be saved.
+    if (key && !termIndices.has(key)) {
       throw new GraduationPlanError(`Choose a valid planned term for ${courseCode}.`);
     }
-    assignmentByCode.set(courseCode, termIndices.get(key));
+    assignmentByCode.set(courseCode, key ? termIndices.get(key) : undefined);
   }
 
+  const leftUnassigned = [];
   for (const course of existingCourses) {
     const termIndex = assignmentByCode.get(course.code);
     if (termIndex === undefined) {
-      throw new GraduationPlanError(`Choose a planned term for ${course.code}.`);
+      leftUnassigned.push({ ...course, reason: course.reason || '' });
+      continue;
     }
     const catalogCourse = catalogByCode.get(course.code);
     if (!catalogCourse) {
@@ -323,8 +326,9 @@ function reassignGraduationPlan({ plan, assignments, catalogCourses }) {
   for (const course of existingCourses) {
     const courseTerm = assignmentByCode.get(course.code);
     const prerequisites = catalogByCode.get(course.code)?.prerequisites || course.prerequisites || [];
+    if (courseTerm === undefined) continue;
     for (const prerequisite of prerequisites) {
-      if (assignmentByCode.has(prerequisite) && assignmentByCode.get(prerequisite) >= courseTerm) {
+      if (assignmentByCode.get(prerequisite) !== undefined && assignmentByCode.get(prerequisite) >= courseTerm) {
         throw new GraduationPlanError(
           `${course.code} must be scheduled after its prerequisite ${prerequisite}.`
         );
@@ -344,11 +348,12 @@ function reassignGraduationPlan({ plan, assignments, catalogCourses }) {
   return {
     ...plan,
     terms,
-    unassignedCourses: preservedExitExamCourses,
+    unassignedCourses: [...preservedExitExamCourses, ...leftUnassigned],
     totalCreditHours: terms.reduce((total, term) => total + term.creditHours, 0),
     remainingCourseCount: existingCourses.length + preservedExitExamCourses.length,
     assumptions: (plan.assumptions || []).filter((assumption) => !existingCourses.some((course) => (
-      assumption.startsWith(`The failed course ${course.code} is unassigned pending an approved exit-exam request.`)
+      assignmentByCode.get(course.code) !== undefined
+      && assumption.startsWith(`The failed course ${course.code} is unassigned pending an approved exit-exam request.`)
     ))),
   };
 }

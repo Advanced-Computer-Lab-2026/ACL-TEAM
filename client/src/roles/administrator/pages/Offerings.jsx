@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { PageHeader, Card, Button, Field, Alert } from '../../../ui';
+import { PageHeader, Button, Field, Alert, FormDialog } from '../../../ui';
 import api, { getErrorMessage } from '../../../api';
 import { useToast } from '../../../feedback/ToastContext';
 import OfferingManagement from './OfferingManagement'; // Reqs 25-27 (Member 6)
@@ -79,7 +79,7 @@ function CreateOffering({ onCreated, onCancel }) {
   const fieldError = (name) => error?.errors?.[name];
 
   return (
-    <Card title="Create an offering">
+    <>
       <p className="field-hint offering-form-hint">Create the draft with its initial slots. You can edit details and publish it below.</p>
       {(error?.message || error?.clashes?.length > 0) && (
         <Alert kind="error">
@@ -125,7 +125,7 @@ function CreateOffering({ onCreated, onCancel }) {
             <Field name={`capacity-${index}`} label="Capacity" type="number" min="1" value={slot.maxCapacity}
                    onChange={(e) => updateSlot(index, 'maxCapacity', e.target.value)} error={fieldError(`slots.${index}.maxCapacity`)} />
             {values.slots.length > 1 && (
-              <Button variant="secondary" onClick={() => setValues((old) => ({ ...old, slots: old.slots.filter((_, i) => i !== index) }))}>
+              <Button variant="danger" onClick={() => setValues((old) => ({ ...old, slots: old.slots.filter((_, i) => i !== index) }))}>
                 Remove
               </Button>
             )}
@@ -134,11 +134,11 @@ function CreateOffering({ onCreated, onCancel }) {
         {fieldError('slots') && <p className="field-error">{fieldError('slots')}</p>}
         <div className="toolbar mt-3">
           <Button variant="secondary" onClick={addSlot}>Add slot</Button>
-          <Button type="submit" disabled={saving || !values.term || !values.course}>{saving ? 'Creating…' : 'Create draft offering'}</Button>
-          <Button variant="secondary" onClick={onCancel} disabled={saving}>Cancel</Button>
+          <Button loading={saving} type="submit" disabled={saving || !values.term || !values.course}>{saving ? 'Creating…' : 'Create draft offering'}</Button>
+          <Button variant="danger" onClick={onCancel} disabled={saving}>Cancel</Button>
         </div>
       </form>
-    </Card>
+    </>
   );
 }
 
@@ -160,7 +160,7 @@ export default function Offerings() {
                   onClick={() => (creating ? closeForm() : setCreating(true))}>New offering</Button>
         )}
       />
-      {creating && (
+      <FormDialog open={creating} title="Create an offering" onClose={closeForm} wide>
         <div id="create-offering">
           <CreateOffering onCancel={closeForm} onCreated={(termId) => {
             setManagementTerm(termId);
@@ -168,7 +168,7 @@ export default function Offerings() {
             closeForm();
           }} />
         </div>
-      )}
+      </FormDialog>
       <OfferingManagement key={managementVersion} initialTermId={managementTerm} />
     </>
   );

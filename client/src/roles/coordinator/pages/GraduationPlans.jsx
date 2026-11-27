@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Card, Alert, Field, Button, Table, Badge, PageHeader, ExpandableSearch, FilterPanel, formatDate } from '../../../ui';
+import { Card, Alert, Field, Button, Table, Badge, PageHeader, ExpandableSearch, FilterPanel, formatDate, PageLoader } from '../../../ui';
 import api, { getErrorMessage } from '../../../api';
 
 // Req 110 - Coordinator: view all submitted graduation plans and their statuses.
@@ -98,14 +98,14 @@ export default function GraduationPlans() {
           </div>
           <div className="toolbar">
             <Button type="submit" disabled={loading}>Apply filters</Button>
-            <Button variant="secondary" onClick={reset} disabled={loading || !active}>Clear filters</Button>
+            <Button variant="danger" onClick={reset} disabled={loading || !active}>Clear filters</Button>
           </div>
         </form>
       </FilterPanel>
 
       <Card title="Plans">
         {loading ? (
-          <Alert>Loading graduation plans…</Alert>
+          (plans.length ? <Alert>Loading graduation plans…</Alert> : <PageLoader>Loading graduation plans…</PageLoader>)
         ) : error ? (
           <>
             <Alert kind="error">{error}</Alert>

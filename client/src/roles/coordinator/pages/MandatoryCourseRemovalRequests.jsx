@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { PageHeader, Alert, Field, Button, Table, Badge, ExpandableSearch, FilterPanel, formatDate } from '../../../ui';
+import { PageHeader, Alert, Field, Button, Table, Badge, ExpandableSearch, FilterPanel, formatDate, PageLoader } from '../../../ui';
 import api from '../../../api';
 
 const STATUS_TONE = { Pending: 'warning', Approved: 'success', Rejected: 'danger' };
@@ -87,12 +87,12 @@ export default function MandatoryCourseRemovalRequests() {
           </div>
           <div className="toolbar">
             <Button type="submit">Apply filters</Button>
-            <Button variant="secondary" type="button" onClick={clearFilters}>Clear filters</Button>
+            <Button variant="danger" type="button" onClick={clearFilters}>Clear filters</Button>
           </div>
         </form>
       </FilterPanel>
       {error && <Alert kind="error">{error}</Alert>}
-      {loading ? <Alert>Loading requests…</Alert> : error && !requests.length ? null : <>
+      {loading ? <PageLoader>Loading requests…</PageLoader> : error && !requests.length ? null : <>
         {requests.length > 0 && <p className="result-count" role="status"><strong>{requests.length} {requests.length === 1 ? 'request' : 'requests'}</strong>
           <span className="text-muted">· {requests.filter((request) => request.status === 'Pending').length} pending</span></p>}
         <Table columns={columns} rows={requests} onRowClick={(request) => navigate(requestPath(request))} empty="No mandatory-course removal requests match the current filters." />

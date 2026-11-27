@@ -97,11 +97,12 @@ test('Advisor processing/reopening is automatically visible to Coordinator with 
   await page.screenshot({ path: 'test-results/schedule-history/history-desktop.png', fullPage: true });
 });
 
-test('reopening dialog fits a phone, keeps focus inside, and Cancel or Escape never submits', async ({ page }) => {
+test('reopening dialog fits a phone, keeps focus inside, and Cancel or Escape never submits', async ({ page, request }) => {
+  await process(request, fixture.student);
   await page.setViewportSize({ width: 375, height: 812 });
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await login(page, 'advisor');
-  await page.goto(`/advisor/students/${fixture.student}`);
+  await page.goto(`/advisor/students/${fixture.student}/draft-schedule`);
   const reopen = page.getByRole('button', { name: 'Reopen schedule', exact: true });
   const dialog = page.getByRole('dialog', { name: 'Reopen schedule', exact: true });
   let writes = 0;
@@ -129,7 +130,7 @@ test('reopening dialog fits a phone, keeps focus inside, and Cancel or Escape ne
 
 test('failed reopening keeps the message for retry and blocks duplicate submissions while saving', async ({ page, request }) => {
   await process(request, fixture.student);
-  await login(page, 'advisor'); await page.goto(`/advisor/students/${fixture.student}`);
+  await login(page, 'advisor'); await page.goto(`/advisor/students/${fixture.student}/draft-schedule`);
   const dialog = page.getByRole('dialog', { name: 'Reopen schedule', exact: true });
   await page.getByRole('button', { name: 'Reopen schedule', exact: true }).click();
   const reason = dialog.getByLabel('Reopening reason', { exact: true });

@@ -88,12 +88,12 @@ test('a newly due reminder pops up while the advisor is on another page', async 
   await request.post(`${fixtureApi}/__e2e/deadline`, { data: { deadline: new Date(Date.now() + 12 * 86400000).toISOString() } });
   await login(page);
   await expect(popup(page)).toHaveCount(0);
-  await page.goto('/advisor/profile');
+  await page.goto('/advisor/students');
   await request.post(`${fixtureApi}/__e2e/deadline`, { data: { deadline: new Date(Date.now() + 3 * 86400000).toISOString() } });
   await expect.poll(async () => (await notificationList(page)).length).toBe(2);
   await refreshPoll(page);
   await expect(popup(page)).toBeVisible();
-  await expect(page).toHaveURL(/\/advisor\/profile$/);
+  await expect(page).toHaveURL(/\/advisor\/students$/);
   await expect(popup(page)).toContainText('Ada Open');
   await refreshPoll(page);
   await expect(popup(page)).toHaveCount(1);
@@ -138,7 +138,7 @@ test('marking the reminder read in the bell closes the popup and keeps it in his
   await refreshPoll(page);
   await expect(popup(page)).toHaveCount(0);
   await expect(reminder).toHaveCount(1);
-  await page.goto('/advisor/profile');
+  await page.goto('/advisor/students');
   await refreshPoll(page);
   await expect(popup(page)).toHaveCount(0);
 });

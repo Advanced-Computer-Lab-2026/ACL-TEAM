@@ -23,10 +23,10 @@ function ConfirmRemove({ advisor, saving, onConfirm, onCancel }) {
         in the schedule activity history are kept.
       </p>
       <div className="toolbar is-flush">
-        <Button variant="danger" onClick={onConfirm} disabled={saving}>
+        <Button loading={saving} variant="danger" onClick={onConfirm} disabled={saving}>
           {saving ? 'Removing…' : 'Yes, remove'}
         </Button>
-        <Button variant="secondary" onClick={onCancel} disabled={saving}>Cancel</Button>
+        <Button variant="danger" onClick={onCancel} disabled={saving}>Cancel</Button>
       </div>
     </Alert>
   );
@@ -140,7 +140,7 @@ export default function AdvisingSystemAdvisors() {
                   disabled={saving || !a.isActive}>
             Assign student
           </Button>
-          <Button variant="secondary" onClick={() => askToRemove(a, 'list')} disabled={saving}>Remove</Button>
+          <Button variant="danger" onClick={() => askToRemove(a, 'list')} disabled={saving}>Remove</Button>
         </div>
       ),
     },
@@ -185,7 +185,7 @@ export default function AdvisingSystemAdvisors() {
                   Remove from advising system
                 </Button>
               ) : (
-                <Button type="submit" disabled={saving || !found.isActive}>
+                <Button loading={saving} type="submit" disabled={saving || !found.isActive}>
                   {saving ? 'Adding…' : 'Add to advising system'}
                 </Button>
               ))}

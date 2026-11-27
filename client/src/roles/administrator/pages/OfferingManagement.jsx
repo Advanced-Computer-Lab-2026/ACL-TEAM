@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Card, Button, Field, Table, Alert, Badge, EmptyState, ConfirmDialog, ExpandableSearch, FilterPanel } from '../../../ui';
+import { Card, Button, Field, Table, Alert, Badge, EmptyState, ConfirmDialog, ExpandableSearch, FilterPanel, EditButton, PageLoader } from '../../../ui';
 import api, { getErrorMessage } from '../../../api';
 import { useToast } from '../../../feedback/ToastContext';
 import DuplicateOfferings from './DuplicateOfferings'; // Req 24
@@ -97,7 +97,7 @@ function OfferingDetailsForm({ offering, onSaved, onStart }) {
           <Field name="instructors" label="Instructors" value={instructors} onChange={(e) => setInstructors(e.target.value)}
                  hint="Separate names with commas" error={error?.errors?.instructors} className="input-lg" />
           <div className="toolbar">
-            <Button type="submit" disabled={saving}>{saving ? 'Saving…' : 'Save details'}</Button>
+            <Button loading={saving} type="submit" disabled={saving}>{saving ? 'Saving…' : 'Save details'}</Button>
           </div>
         </div>
 
@@ -111,7 +111,7 @@ function OfferingDetailsForm({ offering, onSaved, onStart }) {
               </Field>
               <Field name={`semester-${i}`} label="Semester" type="number" min="1" max="10" value={g.semester}
                      onChange={(e) => setGroup(i, 'semester', e.target.value)} />
-              <Button variant="secondary" onClick={() => setGroups((gs) => gs.filter((_, j) => j !== i))}
+              <Button variant="danger" onClick={() => setGroups((gs) => gs.filter((_, j) => j !== i))}
                       aria-label={`Remove group ${g.major} ${g.semester}`}>Remove</Button>
             </div>
           ))}
@@ -178,8 +178,8 @@ function SlotForm({ offering, slot, onSaved, onCancel }) {
                  hint={`${slot.assignedCount} student(s) assigned`} />
         </div>
         <div className="toolbar">
-          <Button type="submit" disabled={saving}>{saving ? 'Saving…' : 'Save slot'}</Button>
-          <Button variant="secondary" onClick={onCancel} disabled={saving}>Cancel</Button>
+          <Button loading={saving} type="submit" disabled={saving}>{saving ? 'Saving…' : 'Save slot'}</Button>
+          <Button variant="danger" onClick={onCancel} disabled={saving}>Cancel</Button>
         </div>
       </form>
     </Card>
@@ -247,9 +247,9 @@ function OfferingPanel({ offering, onChanged, onDeleted, onClose, onClearMessage
       key: 'actions', header: '',
       render: (s) => (
         <div className="toolbar is-flush no-wrap">
-          <Button variant="secondary" onClick={() => start(() => { setConfirm(null); setEditingSlot(s); })}
-                  aria-label={`Edit ${s.type} group ${s.groupNumber}`}>Edit</Button>
-          <Button variant="secondary" onClick={() => start(() => { setEditingSlot(null); setConfirm({ kind: 'slot', slot: s }); })}
+          <EditButton onClick={() => start(() => { setConfirm(null); setEditingSlot(s); })}
+                      aria-label={`Edit ${s.type} group ${s.groupNumber}`} />
+          <Button variant="danger" onClick={() => start(() => { setEditingSlot(null); setConfirm({ kind: 'slot', slot: s }); })}
                   aria-label={`Delete ${s.type} group ${s.groupNumber}`}>Delete</Button>
         </div>
       ),
@@ -259,7 +259,7 @@ function OfferingPanel({ offering, onChanged, onDeleted, onClose, onClearMessage
   const dialog = confirm && {
     offering: { title: `Delete the ${code} offering?`, confirmLabel: 'Yes, delete offering', onConfirm: deleteOffering,
       message: 'All of its slots are deleted too. This cannot be undone. It is refused if students are assigned.' },
-    unpublish: { title: `Unpublish ${code}?`, confirmLabel: 'Yes, unpublish', onConfirm: () => setPublished(false), variant: 'primary',
+    unpublish: { title: `Unpublish ${code}?`, confirmLabel: 'Yes, unpublish', onConfirm: () => setPublished(false), variant: 'danger',
       message: 'It will no longer appear during schedule creation. It is refused if students are already scheduled in it.' },
     slot: { title: `Delete ${confirm.slot?.type} group ${confirm.slot?.groupNumber}?`, confirmLabel: 'Yes, delete slot',
       onConfirm: () => deleteSlot(confirm.slot), message: 'It is refused if students are assigned to it.' },
@@ -272,7 +272,7 @@ function OfferingPanel({ offering, onChanged, onDeleted, onClose, onClearMessage
         <Badge tone={offering.published ? 'success' : 'warning'}>{offering.published ? 'Published' : 'Draft'}</Badge>
         <div className="offering-panel-end">
           {offering.published
-            ? <Button variant="secondary" onClick={() => start(() => setConfirm({ kind: 'unpublish' }))} disabled={busy}>Unpublish</Button>
+            ? <Button variant="danger" onClick={() => start(() => setConfirm({ kind: 'unpublish' }))} disabled={busy}>Unpublish</Button>
             : <Button onClick={() => start(() => setPublished(true))} disabled={busy}>Publish</Button>}
           <Button variant="danger" onClick={() => start(() => setConfirm({ kind: 'offering' }))} disabled={busy}>Delete offering</Button>
         </div>
@@ -315,6 +315,7 @@ export default function OfferingManagement({ initialTermId = '' }) {
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('');
   const [major, setMajor] = useState('');
+  const [semesterChoice, setSemesterChoice] = useState(''); // '' = the first semester; 'none' = no eligible groups
   const returnFocusTo = useRef(null); // { code, semester } of the row that gets focus back
 
   useEffect(() => {
@@ -381,14 +382,17 @@ export default function OfferingManagement({ initialTermId = '' }) {
     return !query || [o.course.code, o.course.name, ...o.instructors].some((text) => text?.toLowerCase().includes(query));
   });
   const majors = [...new Set(offerings.flatMap(offeringMajors))].sort();
-  // Shown in one table per semester, in semester order; courses with no eligible groups come last.
-  const bySemester = [...new Set(visible.flatMap(startSemesters))]
+  // One semester at a time, chosen from the Semester list (every semester in the term, in order;
+  // courses with no eligible groups come last). Each option counts the offerings matching the search and filters.
+  const bySemester = [...new Set(offerings.flatMap(startSemesters))]
     .sort((a, b) => (a ?? Infinity) - (b ?? Infinity))
     .map((semester) => ({
       semester,
+      value: semester ? String(semester) : 'none',
       title: semester ? `Semester ${semester}` : 'No eligible groups yet',
       rows: visible.filter((o) => startSemesters(o).includes(semester)).sort((a, b) => a.course.code.localeCompare(b.course.code)),
     }));
+  const shown = bySemester.find((group) => group.value === semesterChoice) || bySemester[0];
   const publishedCount = offerings.filter((o) => o.published).length;
   const draftCount = offerings.length - publishedCount;
   const activeFilters = [status, major].filter(Boolean).length;
@@ -453,6 +457,14 @@ export default function OfferingManagement({ initialTermId = '' }) {
             {terms.length === 0 && <option value="">No terms yet</option>}
             {terms.map((t) => <option key={t._id} value={t._id}>{t.name} {t.academicYear}</option>)}
           </Field>
+          {bySemester.length > 0 && (
+            <Field as="select" name="offering-semester-view" label="Semester" value={shown.value}
+                   onChange={(e) => setSemesterChoice(e.target.value)}>
+              {bySemester.map(({ value, title, rows }) => (
+                <option key={value} value={value}>{title} ({rows.length})</option>
+              ))}
+            </Field>
+          )}
           {!copying && terms.length > 1 && (
             <Button variant="secondary" onClick={() => setCopying(true)}>Copy from a previous term</Button>
           )}
@@ -462,7 +474,7 @@ export default function OfferingManagement({ initialTermId = '' }) {
         </p>
 
         {loading ? (
-          <Alert>Loading offerings…</Alert>
+          (offerings.length ? <Alert>Loading offerings…</Alert> : <PageLoader>Loading offerings…</PageLoader>)
         ) : offerings.length === 0 ? (
           !error && <EmptyState>No course offerings in this term yet.</EmptyState>
         ) : (
@@ -483,7 +495,7 @@ export default function OfferingManagement({ initialTermId = '' }) {
                   </Field>
                 </div>
                 <div className="toolbar is-flush">
-                  <Button variant="secondary" onClick={() => { setStatus(''); setMajor(''); }} disabled={!activeFilters}>Clear filters</Button>
+                  <Button variant="danger" onClick={() => { setStatus(''); setMajor(''); }} disabled={!activeFilters}>Clear filters</Button>
                 </div>
               </FilterPanel>
             </div>
@@ -497,24 +509,24 @@ export default function OfferingManagement({ initialTermId = '' }) {
                 {/* Primary only once something is picked, so the page's one primary action stays New offering. */}
                 <Button variant={selected.length ? 'primary' : 'secondary'} onClick={() => publish(selected, true)}
                         disabled={busy || !selected.length}>Publish selected</Button>
-                <Button variant="secondary" onClick={() => publish(selected, false)} disabled={busy || !selected.length}>
+                <Button variant="danger" onClick={() => publish(selected, false)} disabled={busy || !selected.length}>
                   Unpublish selected
                 </Button>
                 <Button variant="secondary" onClick={() => publish(allIds, true)} disabled={busy}>Publish all in term</Button>
               </div>
             </div>
-            {visible.length
-              ? bySemester.map(({ semester, title, rows }) => (
-                <section key={semester ?? 'none'} className="offering-semester" data-semester={semester ?? ''}>
-                  <h3 className="section-title">
-                    {title} <span className="text-muted">· {rows.length} offering{rows.length === 1 ? '' : 's'}</span>
-                  </h3>
-                  <Table label={`${title} offerings`} columns={columnsFor(rows, title)} rows={rows} rowKey={(o) => o._id}
-                         onRowClick={(o) => openOffering(o, semester)} rowLabel={(o) => `Manage ${o.course.code}`}
-                         tableClassName="offerings-table" />
-                </section>
-              ))
-              : <EmptyState>No offerings match the search and filters.</EmptyState>}
+            {shown && (
+              <section key={shown.value} className="offering-semester" data-semester={shown.semester ?? ''}>
+                <h3 className="section-title">
+                  {shown.title} <span className="text-muted">· {shown.rows.length} offering{shown.rows.length === 1 ? '' : 's'}</span>
+                </h3>
+                {shown.rows.length
+                  ? <Table label={`${shown.title} offerings`} columns={columnsFor(shown.rows, shown.title)} rows={shown.rows} rowKey={(o) => o._id}
+                           onRowClick={(o) => openOffering(o, shown.semester)} rowLabel={(o) => `Manage ${o.course.code}`}
+                           tableClassName="offerings-table" />
+                  : <EmptyState>No offerings in this semester match the search and filters.</EmptyState>}
+              </section>
+            )}
           </>
         )}
       </Card>}

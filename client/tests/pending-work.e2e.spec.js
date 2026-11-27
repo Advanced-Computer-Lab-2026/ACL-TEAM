@@ -158,7 +158,7 @@ test('pending tasks support filtering, grouping, reload and relevant follow-up l
   await expect(page.getByRole('button', { name: /^Awaiting action/ })).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByLabel('Request type', { exact: true })).toHaveValue('slot_change');
   await expect(page.getByLabel('Group by', { exact: true })).toHaveValue('advisor');
-  await page.getByRole('table', { name: 'Pending tasks' }).getByRole('link', { name: 'View student', exact: true }).click();
+  await page.getByRole('table', { name: 'Pending tasks' }).getByRole('link', { name: 'Gamal Changes', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Gamal Changes', exact: true })).toBeVisible();
   await page.goBack();
   await inFilters(page, (f) => f.getByLabel('Request type', { exact: true }).selectOption('removal'));

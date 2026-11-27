@@ -1,4 +1,4 @@
-import { MenuIcon } from '../ui';
+import { MenuIcon, ThemeToggle } from '../ui';
 
 // Frame for the signed-out pages (log in, reset password): an illustration on wide screens,
 // the form on a soft panel beside it. The drawing uses theme colours through classes in theme.css.
@@ -55,6 +55,7 @@ function StudyIllustration() {
 export default function AuthLayout({ children }) {
   return (
     <main className="auth-page">
+      <div className="auth-theme"><ThemeToggle /></div>
       <div className="auth-art-panel">
         <StudyIllustration />
       </div>

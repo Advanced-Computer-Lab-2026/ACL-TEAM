@@ -28,7 +28,7 @@ const unassignedCourseSchema = new mongoose.Schema(
   {
     code: { type: String, required: true },
     name: { type: String, required: true },
-    reason: { type: String, required: true },
+    reason: { type: String, default: '' },
     creditHours: { type: Number, min: 0 },
     prerequisites: { type: [String], default: [] },
     offeringSeasons: { type: [String], default: [] },

@@ -86,9 +86,9 @@ for (const role of ['Normal Student', 'Advising Student']) {
     await expect(panel(page).getByRole('heading', { name: 'Link Your Google Calendar' })).toBeVisible();
     await expect(panel(page).getByText('Not connected', { exact: true })).toBeVisible();
     await expect(panel(page).getByRole('button', { name: 'Connect Google Calendar', exact: true })).toBeEnabled();
-    const color = await panel(page).getByRole('button', { name: 'Connect Google Calendar', exact: true })
-      .evaluate((element) => getComputedStyle(element).backgroundColor);
-    expect(color).toBe('rgb(31, 95, 107)');
+    // Poll: the button fades back from its waiting state (the pill loader) while the connection check finishes.
+    await expect.poll(() => panel(page).getByRole('button', { name: 'Connect Google Calendar', exact: true })
+      .evaluate((element) => getComputedStyle(element).backgroundColor)).toBe('rgb(31, 95, 107)');
     await panel(page).screenshot({ path: testInfo.outputPath('calendar-disconnected.png'), animations: 'disabled' });
     await page.route('https://accounts.google.com/**', (route) => route.fulfill({ contentType: 'text/html', body: '<h1>Google consent test</h1>' }));
     await panel(page).getByRole('button', { name: 'Connect Google Calendar', exact: true }).click();

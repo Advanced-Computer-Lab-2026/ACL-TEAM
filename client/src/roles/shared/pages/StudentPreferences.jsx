@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { PageHeader, Card, Alert, Table, Badge, formatDateTime } from '../../../ui';
+import { PageHeader, Card, Alert, Table, Badge, formatDateTime, PageLoader } from '../../../ui';
 import api from '../../../api';
 import { useAuth } from '../../../context/AuthContext';
 import { ROLE_PATHS } from '../../roleConfig';
@@ -46,7 +46,7 @@ export default function StudentPreferences() {
         actions={<Link className="btn btn-secondary" to={`${base}/students/${studentId}`}>Back to student</Link>}
       />
 
-      {loading && <Alert>Loading preferences…</Alert>}
+      {loading && <PageLoader>Loading preferences…</PageLoader>}
       {error && <Alert kind="error">{error}</Alert>}
 
       {data && (

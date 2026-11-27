@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Alert, Badge, Button, Card, ConfirmDialog, EmptyState, PageHeader, formatDeadline, formatDateTime } from '../../../ui';
+import { Alert, Badge, Button, Card, ConfirmDialog, EmptyState, PageHeader, formatDeadline, formatDateTime, PageLoader } from '../../../ui';
 import api, { getErrorMessage } from '../../../api';
 import WeeklySchedule from '../../shared/components/WeeklySchedule';
 import { useToast } from '../../../feedback/ToastContext';
@@ -36,7 +36,7 @@ export default function SwapSchedule() {
   return <>
     <PageHeader title="Swap schedule" subtitle="Exchange your complete processed timetable with another eligible student." />
     {error && <Alert kind="error">{error}</Alert>}
-    {!data && !error && <Alert>Loading swap options…</Alert>}
+    {!data && !error && <PageLoader>Loading swap options…</PageLoader>}
     {data && !data.term && <EmptyState>No active academic term.</EmptyState>}
     {data?.current && <Card title={`Your current group: ${data.current.groupName}`}>
       <Alert>Your current group and timetable come from your processed schedule and cannot be edited here.</Alert>
@@ -72,7 +72,7 @@ export default function SwapSchedule() {
         {r.canWithdraw && <Button variant="danger" disabled={busy} onClick={() => setWithdrawing(r)}>Withdraw request</Button>}
       </section>)}
     </Card>
-    <ConfirmDialog open={Boolean(confirm)} title="Exchange both complete schedules?" message={`You will move into ${confirm?.sourceGroupName}. The other student will receive your current timetable. Your registered subjects stay the same. Any open request of yours will be withdrawn.`} confirmLabel="Complete exchange" busy={busy} onCancel={() => setConfirm(null)} onConfirm={() => act(() => api.patch(`/schedule-swaps/${confirm.id}/complete`))} />
+    <ConfirmDialog open={Boolean(confirm)} title="Exchange both complete schedules?" message={`You will move into ${confirm?.sourceGroupName}. The other student will receive your current timetable. Your registered subjects stay the same. Any open request of yours will be withdrawn.`} confirmLabel="Complete exchange" confirmVariant="primary" busy={busy} onCancel={() => setConfirm(null)} onConfirm={() => act(() => api.patch(`/schedule-swaps/${confirm.id}/complete`))} />
     <ConfirmDialog open={Boolean(withdrawing)} title="Withdraw this swap request?" message="Other students will no longer be able to complete it. You can open a new request before the deadline." confirmLabel="Withdraw request" busy={busy} onCancel={() => setWithdrawing(null)} onConfirm={() => act(() => api.patch(`/schedule-swaps/${withdrawing.id}/withdraw`))} />
   </>;
 }

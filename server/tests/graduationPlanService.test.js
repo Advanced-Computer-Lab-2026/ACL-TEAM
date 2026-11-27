@@ -150,6 +150,41 @@ describe('graduation plan service', () => {
     expect(revised.totalCreditHours).toBe(4);
   });
 
+  it('saves an unfinished draft, leaving courses without a term unassigned (req 106)', () => {
+    const intro = course('CSEN 101', 4, ['Spring']);
+    const advanced = course('CSEN 201', 4, ['Summer'], ['CSEN 101']);
+    const unassigned = (item) => ({
+      code: item.code, name: item.name, reason: '', creditHours: item.creditHours,
+      prerequisites: item.prerequisites, offeringSeasons: item.offeringSeason,
+    });
+    const plan = {
+      terms: [
+        { name: 'Spring', academicYear: '2026/2027', creditHourLimit: 6, creditHours: 0, courses: [] },
+        { name: 'Summer', academicYear: '2026/2027', creditHourLimit: 6, creditHours: 0, courses: [] },
+      ],
+      unassignedCourses: [unassigned(intro), unassigned(advanced)],
+    };
+
+    const revised = reassignGraduationPlan({
+      plan,
+      catalogCourses: [intro, advanced],
+      assignments: [
+        { courseCode: 'CSEN 101', termKey: '2026/2027:Spring' },
+        { courseCode: 'CSEN 201', termKey: '' },
+      ],
+    });
+
+    expect(revised.terms[0].courses.map(({ code }) => code)).toEqual(['CSEN 101']);
+    expect(revised.unassignedCourses.map(({ code }) => code)).toEqual(['CSEN 201']);
+    expect(revised.totalCreditHours).toBe(4);
+    expect(revised.remainingCourseCount).toBe(2);
+    expect(() => reassignGraduationPlan({
+      plan,
+      catalogCourses: [intro, advanced],
+      assignments: [{ courseCode: 'CSEN 101', termKey: '2030/2031:Spring' }],
+    })).toThrow('Choose a valid planned term for CSEN 101.');
+  });
+
   it('keeps an approved exit-exam substitution unassigned while editing other course terms', () => {
     const planned = course('CSEN 101', 4, ['Spring']);
     const plan = {

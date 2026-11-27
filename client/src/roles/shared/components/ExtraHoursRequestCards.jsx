@@ -1,6 +1,6 @@
-import { Card, Badge, Table, Alert } from '../../../ui';
+import { Card, Badge, Table, Alert, MenuIcon } from '../../../ui';
 import {
-  DECISION_TONE, SETTLEMENT_TONE, RECORD_TONE, egp, dateTime, hoursText, historyTone, settlementText, pendingReversalOf,
+  DECISION_TONE, SETTLEMENT_TONE, RECORD_TONE, egp, day, dateTime, hoursText, historyTone, settlementText, pendingReversalOf,
 } from '../extraHoursFormat';
 
 // The parts of one extra-hours request that every role sees: the Coordinator (req 84) and,
@@ -13,10 +13,15 @@ const paymentClock = new Intl.DateTimeFormat('en-GB', {
   day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit',
   hourCycle: 'h23', timeZone: 'Africa/Cairo',
 });
-export const formatPaymentDateTime = (value) => {
+// Tables name the clock once, in the column header; a single date names it after the time.
+export const formatPaymentTime = (value) => {
   if (!value) return '—';
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? '—' : `${paymentClock.format(date)} (Cairo)`;
+  return Number.isNaN(date.getTime()) ? '—' : paymentClock.format(date);
+};
+export const formatPaymentDateTime = (value) => {
+  const time = formatPaymentTime(value);
+  return time === '—' ? time : `${time} (Cairo)`;
 };
 
 export function RequestStatusBadges({ request }) {
@@ -29,10 +34,11 @@ export function RequestStatusBadges({ request }) {
   );
 }
 
-export function RequestOverviewCard({ request: r, showStudent = true }) {
+// showAdvisor: the Advisor's own page leaves out the requesting Advisor (always themselves there).
+export function RequestOverviewCard({ request: r, showStudent = true, showAdvisor = true }) {
   return (
     <Card title="Request">
-      <dl className="details-list">
+      <dl className="details-list request-facts">
         {showStudent && (
           <>
             <dt>Student</dt>
@@ -41,16 +47,16 @@ export function RequestOverviewCard({ request: r, showStudent = true }) {
             <dd>{r.student ? `${show(r.student.major)} · semester ${show(r.student.currentSemester)}` : '—'}</dd>
           </>
         )}
-        <dt>Requesting Advisor</dt>
-        <dd>{r.advisor ? <>{r.advisor.fullName}<br /><span className="text-muted">{r.advisor.email}</span></> : '—'}</dd>
+        {showAdvisor && (
+          <>
+            <dt>Requesting Advisor</dt>
+            <dd>{r.advisor ? <>{r.advisor.fullName}<br /><span className="text-muted">{r.advisor.email}</span></> : '—'}</dd>
+          </>
+        )}
         <dt>Term</dt>
         <dd>{r.term ? `${r.term.name} ${r.term.academicYear}` : '—'}</dd>
         <dt>Submitted</dt>
         <dd>{dateTime(r.submittedAt)}</dd>
-        <dt>Requested hours</dt>
-        <dd>{hoursText(r.requestedHours)}</dd>
-        <dt>Total cost</dt>
-        <dd>{egp(r.totalCost)}</dd>
       </dl>
     </Card>
   );
@@ -60,21 +66,18 @@ const costColumns = [
   { key: 'code', header: 'Course code', render: (item) => <span className="text-nowrap">{item.code}</span> },
   { key: 'name', header: 'Course name' },
   { key: 'repeated', header: 'Price type', render: (item) => (item.repeated ? 'Repeated course' : 'New course') },
-  { key: 'creditHours', header: 'Hours' },
-  { key: 'pricePerHour', header: 'Price per hour', render: (item) => <span className="text-nowrap">{egp(item.pricePerHour)}</span> },
-  { key: 'subtotal', header: 'Subtotal', render: (item) => <span className="text-nowrap">{egp(item.subtotal)}</span> },
+  { key: 'creditHours', header: 'Hours', align: 'end' },
+  { key: 'pricePerHour', header: 'Price per hour', align: 'end', render: (item) => <span className="text-nowrap">{egp(item.pricePerHour)}</span> },
+  { key: 'subtotal', header: 'Subtotal', align: 'end', render: (item) => <span className="text-nowrap">{egp(item.subtotal)}</span> },
 ];
 
 export function RequestCostCard({ request: r }) {
   return (
     <Card title="Courses and itemized cost">
       <Table columns={costColumns} rows={r.items.map((item) => ({ ...item, id: item.code }))} empty="No courses on this request." />
-      <dl className="details-list mt-3">
-        <dt>Requested hours</dt>
-        <dd>{hoursText(r.requestedHours)}</dd>
-        <dt>Total cost</dt>
-        <dd>{egp(r.totalCost)}</dd>
-      </dl>
+      {r.items.length > 0 && (
+        <p className="finrec-total"><span>Total</span> <span>{hoursText(r.requestedHours)}</span> <strong>{egp(r.totalCost)}</strong></p>
+      )}
     </Card>
   );
 }
@@ -87,7 +90,7 @@ export function RequestEligibilityCard({ request: r }) {
         <p className="text-muted mb-0">No eligibility checks were saved with this request.</p>
       ) : (
         <>
-          <dl className="details-list">
+          <dl className="details-list request-facts">
             <dt>Result</dt>
             <dd>{check.passed ? <Badge tone="success">Passed</Badge> : <Badge tone="danger">Not passed</Badge>}</dd>
             <dt>On probation</dt>
@@ -114,13 +117,66 @@ export function RequestEligibilityCard({ request: r }) {
 }
 
 const historyColumns = [
-  { key: 'at', header: 'Date', render: (entry) => <span className="text-nowrap">{formatPaymentDateTime(entry.at)}</span> },
+  { key: 'at', header: 'Date (Cairo time)', render: (entry) => <span className="text-nowrap">{formatPaymentTime(entry.at)}</span> },
   { key: 'action', header: 'Status or decision', render: (entry) => <Badge tone={historyTone(entry.action)}>{entry.action}</Badge> },
   { key: 'by', header: 'By', render: (entry) => entry.by?.fullName || '—' },
   { key: 'note', header: 'Note', render: (entry) => (entry.note ? <span className="pre-wrap">{entry.note}</span> : '—') },
 ];
 
-const NO_SETTLEMENT = { Pending: 'Starts after approval', Rejected: 'None, the request was rejected', Withdrawn: 'None, the request was withdrawn' };
+const lastEntry = (r, action) => [...(r.history || [])].reverse().find((entry) => entry.action === action);
+const MARKER = { done: 'check', current: 'clock', failed: 'close', stopped: 'close' };
+
+// Four steps: submitted, the Coordinator's decision, the settlement and the extra hours.
+// done = finished, current = waiting on someone, failed = rejected or needs a retry, stopped = ended here,
+// skipped = not needed because an earlier step ended the request, waiting = not reached yet.
+function progressSteps(r) {
+  const decision = r.decision.status;
+  const ended = decision === 'Rejected' || decision === 'Withdrawn';
+  const settlement = r.settlement.status;
+  const settled = settlement === 'Paid' || settlement === 'Deferred to Next Installment';
+  const reversed = settlement === 'Cancelled' || settlement === 'Refunded';
+  const settledOn = settlement ? lastEntry(r, settlement)?.at : null;
+
+  let decisionStep = { state: 'current', value: 'Waiting for a decision' };
+  if (decision === 'Approved') decisionStep = { state: 'done', value: 'Approved' };
+  else if (decision === 'Rejected') decisionStep = { state: 'failed', value: 'Rejected' };
+  else if (decision === 'Withdrawn') decisionStep = { state: 'stopped', value: 'Withdrawn' };
+  const decidedOn = r.decision.at || (decision !== 'Pending' ? lastEntry(r, decision)?.at : null);
+
+  let settlementStep = { state: ended ? 'skipped' : 'waiting', value: ended ? 'Not needed' : 'Starts after approval' };
+  if (decision === 'Approved') {
+    settlementStep = { state: 'current', value: settlement || 'Awaiting Payment Choice' };
+    if (settled) settlementStep.state = 'done';
+    else if (reversed) settlementStep.state = 'stopped';
+    else if (settlement === 'Failed') settlementStep.state = 'failed';
+  }
+
+  let hoursStep = { state: ended ? 'skipped' : 'waiting', value: ended ? 'Not needed' : 'After the settlement' };
+  if (r.hoursActive) hoursStep = { state: 'done', value: 'In use' };
+  else if (reversed) hoursStep = { state: 'stopped', value: 'Not active' };
+
+  return [
+    { name: 'Submitted', state: 'done', value: 'Sent to the Coordinator', detail: day(r.submittedAt) },
+    { name: 'Coordinator decision', ...decisionStep, detail: decidedOn ? day(decidedOn) : null },
+    { name: 'Settlement', ...settlementStep, detail: [r.settlement.option, settledOn ? day(settledOn) : null].filter(Boolean).join(' · ') },
+    { name: 'Extra hours', ...hoursStep },
+  ];
+}
+
+function RequestProgress({ request }) {
+  return (
+    <ol className="request-track" aria-label="Request progress">
+      {progressSteps(request).map((step) => (
+        <li key={step.name} className={`request-step is-${step.state}`} aria-current={step.state === 'current' ? 'step' : undefined}>
+          <span className="request-step-marker" aria-hidden="true">{MARKER[step.state] && <MenuIcon name={MARKER[step.state]} />}</span>
+          <span className="request-step-name">{step.name}</span>
+          <span className="request-step-value">{step.value}</span>
+          {step.detail && <span className="request-step-detail">{step.detail}</span>}
+        </li>
+      ))}
+    </ol>
+  );
+}
 
 // Req 95 - the Coordinator decision, where the settlement stands and every step so far
 export function RequestHistoryCard({ request: r }) {
@@ -128,26 +184,7 @@ export function RequestHistoryCard({ request: r }) {
   return (
     <Card title="Status and decision history">
       {pending && <Alert kind="warning"><strong>{pending.action} — awaiting Coordinator review.</strong><p className="mb-0">{pending.note}</p></Alert>}
-      <dl className="details-list">
-        <dt>Coordinator decision</dt>
-        <dd><Badge tone={DECISION_TONE[r.decision.status] || 'neutral'}>{r.decision.status}</Badge></dd>
-        <dt>Response note</dt>
-        <dd>{r.decision.note ? <span className="pre-wrap">{r.decision.note}</span> : '—'}</dd>
-        <dt>Decided by</dt>
-        <dd>{r.decision.by?.fullName || '—'}</dd>
-        <dt>Decided on</dt>
-        <dd>{dateTime(r.decision.at)}</dd>
-        <dt>Settlement option</dt>
-        <dd>{show(r.settlement.option)}</dd>
-        <dt>Settlement status</dt>
-        <dd>
-          {r.settlement.status
-            ? <Badge tone={SETTLEMENT_TONE[r.settlement.status] || 'neutral'}>{r.settlement.status}</Badge>
-            : <span className="text-muted">{NO_SETTLEMENT[r.decision.status] || '—'}</span>}
-        </dd>
-        <dt>Extra hours active</dt>
-        <dd>{r.hoursActive ? 'Yes, the hours and courses are in use' : 'No'}</dd>
-      </dl>
+      <RequestProgress request={r} />
       <h3 className="section-title">History</h3>
       <Table columns={historyColumns} rows={r.history.map((entry, index) => ({ ...entry, id: `${entry.action}-${index}` }))}
              empty="No history yet." />
@@ -156,7 +193,7 @@ export function RequestHistoryCard({ request: r }) {
 }
 
 const recordColumns = [
-  { key: 'date', header: 'Date', render: (record) => <span className="text-nowrap">{formatPaymentDateTime(record.relevantDate)}</span> },
+  { key: 'date', header: 'Date (Cairo time)', render: (record) => <span className="text-nowrap">{formatPaymentTime(record.relevantDate)}</span> },
   {
     key: 'option', header: 'Settlement',
     render: (record) => <>{settlementText(record)}{record.installment && <><br /><span className="text-muted text-small">{record.installment}</span></>}</>,

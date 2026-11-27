@@ -91,7 +91,7 @@ function RequestActions({ request, student, onDecide }) {
     <div className="pending-work-request-actions">
       {decide && <>
         <Button aria-label={`Approve ${subject}`} onClick={() => onDecide({ request, student, outcome: 'Approved' })}>Approve</Button>
-        <Button variant="secondary" aria-label={`Reject ${subject}`} onClick={() => onDecide({ request, student, outcome: 'Rejected' })}>Reject</Button>
+        <Button variant="danger" aria-label={`Reject ${subject}`} onClick={() => onDecide({ request, student, outcome: 'Rejected' })}>Reject</Button>
       </>}
       {to && <Link className="btn btn-secondary" to={to}>View details</Link>}
     </div>
@@ -143,7 +143,6 @@ function StudentDetail({ id, student, reviewActions, exitExamRequestsById, gradu
             </li>
           ))}</ol>
         ) : <p className="text-muted">No recorded actions yet.</p>}
-        <Link className="btn btn-secondary" to={`${base}/students/${student._id}`}>View student</Link>
       </div>
     </section>
   );
@@ -197,7 +196,7 @@ function RequestReview({ request, exitExamRequest, graduationPlan, actions }) {
           hint="A response note is required for either decision."
         />
         <div className="toolbar">
-          <Button
+          <Button loading={actions.decidingExitExam === exitExamRequest._id}
             onClick={() => actions.decideExitExamRequest(exitExamRequest, 'Approved')}
             disabled={actions.decidingExitExam === exitExamRequest._id
               || String(actions.exitExamNotes[exitExamRequest._id] || '').trim().length < 3}
@@ -250,7 +249,7 @@ function RequestReview({ request, exitExamRequest, graduationPlan, actions }) {
           hint="Acceptance confirms that the remaining requirements can be completed within one year. A note is required for either decision."
         />
         <div className="toolbar">
-          <Button
+          <Button loading={actions.decidingGraduationPlan === graduationPlan._id}
             onClick={() => actions.decideGraduationPlan(graduationPlan, 'Accepted')}
             disabled={actions.decidingGraduationPlan === graduationPlan._id
               || String(actions.graduationPlanNotes[graduationPlan._id] || '').trim().length < 3}
@@ -300,7 +299,7 @@ function TaskRows({ tasks, reviewActions, exitExamRequestsById, graduationPlansB
       key: 'followUp', header: 'Follow up',
       render: ({ student, request }) => (request.type === 'removal' && request.reference
         ? <Link to={`${base}/mandatory-course-removal-requests/${request.reference}`}>Open request</Link>
-        : <Link to={`${base}/students/${student._id}`}>View student</Link>),
+        : '—'),
     },
   ];
   return (
@@ -588,7 +587,7 @@ export default function PendingWork() {
   return (
     <div className="pending-work-page">
       <PageHeader title="Pending work" subtitle="Each student's workflow status, blocking step and open requests"
-        actions={<Button variant="secondary" aria-disabled={refreshing || undefined} onClick={refresh}>{refreshing ? 'Refreshing…' : 'Refresh dashboard'}</Button>} />
+        actions={<Button loading={refreshing} variant="secondary" aria-disabled={refreshing || undefined} onClick={refresh}>{refreshing ? 'Refreshing…' : 'Refresh dashboard'}</Button>} />
       <StatGrid label="Workflow overview" selected={view} onSelect={selectView} controls="pending-work-results"
         items={stats.map((stat) => ({ key: stat.mode, label: stat.label, value: stat.count, detail: stat.detail, icon: stat.icon, tone: stat.tone }))} />
       <section ref={filtersSection} className="pending-work-filters" aria-label="Filter pending work">
@@ -611,7 +610,7 @@ export default function PendingWork() {
             onChange={(event) => change('overdue', event.target.checked ? '1' : '')} />
         </div>
         </FilterPanel>
-        <Button variant="secondary" onClick={() => setParams({}, { replace: true })}>Clear filters</Button></div>
+        <Button variant="danger" onClick={() => setParams({}, { replace: true })}>Clear filters</Button></div>
         {chips.length > 0 && (
           <ul className="filter-chips" aria-label="Active filters">{chips.map((chip, index) => (
             <li key={chip.key}>

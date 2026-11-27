@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { PageHeader, Card, Alert, Badge, Button, Field, Table, StatGrid } from '../../../ui';
+import { PageHeader, Card, Alert, Badge, Button, Field, Table, StatGrid, PageLoader } from '../../../ui';
 import api, { getErrorMessage } from '../../../api';
 import { useToast, withToast } from '../../../feedback/ToastContext';
 import { CATEGORY_LABEL, DECISION_TONE, egp, day, hoursText } from '../../shared/extraHoursFormat';
@@ -61,7 +61,7 @@ export default function ExtraHoursRequestForm() {
       actions={<Link className="btn btn-secondary" to={backTo}>Back to student</Link>} />
   );
 
-  if (loading) return <>{header()}<Alert>Loading the extra-hours request form…</Alert></>;
+  if (loading) return <>{header()}<PageLoader>Loading the extra-hours request form…</PageLoader></>;
   if (!data) return <>{header()}<Alert kind="error">{error}</Alert></>;
 
   const { student, term, eligibility: check, blockers, courses, prices } = data;
@@ -241,10 +241,10 @@ export default function ExtraHoursRequestForm() {
                    hint="For example, why the student needs these hours this term. The student does not see this note."
                    onChange={(event) => setNote(event.target.value)} />
             <div className="toolbar">
-              <Button type="submit" disabled={sending || blocked || !allValid || overMax || requestedHours < 1}>
+              <Button loading={sending} type="submit" disabled={sending || blocked || !allValid || overMax || requestedHours < 1}>
                 {sending ? 'Sending…' : 'Send request'}
               </Button>
-              <Button variant="secondary" disabled={sending} onClick={() => { setChosen([]); setHours({}); setFieldErrors({}); }}>
+              <Button variant="danger" disabled={sending} onClick={() => { setChosen([]); setHours({}); setFieldErrors({}); }}>
                 Clear choices
               </Button>
             </div>

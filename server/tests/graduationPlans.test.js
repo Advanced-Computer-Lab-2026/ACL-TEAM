@@ -94,53 +94,69 @@ beforeEach(() => {
   });
 });
 
-it('clears the old unassigned entry when regeneration schedules a course after a failed exit exam', async () => {
-  const course = {
-    code: 'CSEN 701', name: 'Embedded System Architecture', creditHours: 5,
-    offeringSeason: ['Winter'], prerequisites: [],
-  };
-  const existingPlan = {
-    advisor: ADVISOR_ID, status: 'Draft', terms: [],
-    unassignedCourses: [{ code: course.code, name: course.name, reason: 'Approved exit exam' }],
-    exitExamSubstitution: { courseCode: course.code, decision: 'Approved' },
-  };
-  User.findOne.mockImplementation(() => query({
+describe('manual graduation-plan creation (req 103)', () => {
+  const student = {
     _id: STUDENT_ID, advisor: ADVISOR_ID, role: 'Advising Student', faculty: 'Engineering', major: 'CS', currentSemester: 10,
-  }));
-  Course.find.mockImplementation(() => query([course]));
-  ExitExamRequest.findOne.mockImplementation(() => query({ courseCode: course.code, status: 'Approved' }));
-  ExitExamDecision.findOne.mockImplementation(() => query({ courseCode: course.code, decision: 'Failed' }));
-  loadHistory.mockResolvedValue({ remainingCourses: [course], failedCourses: [course], completedCourses: [], currentCourses: [] });
-  GraduationPlan.findOne.mockImplementation(() => query(existingPlan));
-  GraduationPlan.findOneAndUpdate.mockImplementation((_, update) => query({ ...existingPlan, ...update.$set }));
-  const draftLookup = jest.spyOn(AdvisingScheduleDraft, 'findOne').mockImplementation(() => query(null));
+  };
+  const intro = { code: 'CSEN 101', name: 'Intro', creditHours: 4, offeringSeason: ['Winter', 'Spring'], prerequisites: [] };
+  const advanced = { code: 'CSEN 201', name: 'Advanced', creditHours: 4, offeringSeason: ['Spring'], prerequisites: ['CSEN 101'] };
 
-  try {
+  it('creates a blank private draft with the next three terms and every remaining course unassigned', async () => {
+    User.findOne.mockImplementation(() => query(student));
+    Course.find.mockImplementation(() => query([intro, advanced]));
+    loadHistory.mockResolvedValue({
+      remainingCourses: [intro, advanced], failedCourses: [], completedCourses: [], currentCourses: [], exitExamSubstitution: null,
+    });
+    GraduationPlan.findOne.mockImplementation(() => query(null));
+    GraduationPlan.findOneAndUpdate.mockImplementation((_, update) => query(update.$set));
+    const draftLookup = jest.spyOn(AdvisingScheduleDraft, 'findOne').mockImplementation(() => query(null));
+
+    try {
+      const response = await request(app).post(`/api/graduation-plans/${STUDENT_ID}/generate`).set('Authorization', authHeader());
+      expect(response.status).toBe(201);
+      expect(response.body.message).toBe('Graduation plan created as a private draft.');
+      const { plan } = response.body;
+      expect(plan.status).toBe('Draft');
+      expect(plan.terms.map(({ name, academicYear }) => `${name} ${academicYear}`))
+        .toEqual(futureTerms([], new Date(), 3).map(({ name, academicYear }) => `${name} ${academicYear}`));
+      expect(plan.terms.every((term) => term.courses.length === 0 && term.creditHours === 0)).toBe(true);
+      expect(plan.unassignedCourses.map(({ code }) => code)).toEqual(['CSEN 101', 'CSEN 201']);
+      expect(plan.unassignedCourses[1]).toMatchObject({ prerequisites: ['CSEN 101'], offeringSeasons: ['Spring'], creditHours: 4 });
+      expect(plan.remainingCourseCount).toBe(2);
+      expect(plan.totalCreditHours).toBe(0);
+    } finally {
+      draftLookup.mockRestore();
+    }
+  });
+
+  it('does not create a second plan over an existing one', async () => {
+    User.findOne.mockImplementation(() => query(student));
+    GraduationPlan.findOne.mockImplementation(() => query({ advisor: ADVISOR_ID, status: 'Draft' }));
+
     const response = await request(app).post(`/api/graduation-plans/${STUDENT_ID}/generate`).set('Authorization', authHeader());
-    expect(response.status).toBe(200);
-    expect(response.body.saved).toBe(true);
-    const { plan } = response.body;
-    expect(plan.unassignedCourses).toEqual([]);
-    expect(plan.terms).toHaveLength(1);
-    expect(plan.terms[0]).toMatchObject({ name: 'Winter', creditHours: 5 });
-    expect(plan.terms[0].courses.map(({ code }) => code)).toEqual([course.code]);
-    expect(plan.totalCreditHours).toBe(5);
-  } finally {
-    draftLookup.mockRestore();
-  }
+    expect(response.status).toBe(409);
+    expect(response.body.message).toBe('This student already has a graduation plan. Edit or delete the draft instead.');
+    expect(GraduationPlan.findOneAndUpdate).not.toHaveBeenCalled();
+  });
+
+  it('no longer generates plans for every assigned student at once', async () => {
+    const response = await request(app).post('/api/graduation-plans/mine/generate').set('Authorization', authHeader());
+    expect(response.status).toBe(404);
+    expect(GraduationPlan.findOneAndUpdate).not.toHaveBeenCalled();
+  });
 });
 
 describe('advisor graduation-plan permissions', () => {
-  it('does not expose plan generation to non-advisor roles', async () => {
+  it('does not expose plan creation to non-advisor roles', async () => {
     role = 'Coordinator';
     const response = await request(app)
-      .post('/api/graduation-plans/mine/generate')
+      .post(`/api/graduation-plans/${STUDENT_ID}/generate`)
       .set('Authorization', authHeader());
 
     expect(response.status).toBe(403);
   });
 
-  it('does not allow an advisor to generate a plan for another advisor’s student', async () => {
+  it('does not allow an advisor to create a plan for another advisor’s student', async () => {
     const response = await request(app)
       .post(`/api/graduation-plans/${STUDENT_ID}/generate`)
       .set('Authorization', authHeader());
@@ -491,13 +507,14 @@ describe('advisor graduation-plan permissions', () => {
   });
 
   it('only submits a complete draft or one approved unassigned failed course', async () => {
+    const [nextTerm] = futureTerms([], new Date(), 1);
     const draftPlan = {
       student: STUDENT_ID,
       advisor: ADVISOR_ID,
       status: 'Draft',
       terms: [{
-        name: 'Spring',
-        academicYear: '2027/2028',
+        name: nextTerm.name,
+        academicYear: nextTerm.academicYear,
         creditHourLimit: 21,
         creditHours: 4,
         courses: [{ code: 'CSEN 101', name: 'Intro', creditHours: 4, prerequisites: [] }],
@@ -910,7 +927,7 @@ describe('advisor graduation-plan permissions', () => {
     expect(rejected.body.message).toBe('A submitted graduation plan cannot be deleted.');
   });
 
-  it('requires an existing generated draft before updating plan assignments', async () => {
+  it('requires an existing draft before updating plan assignments', async () => {
     User.findOne.mockImplementation(() => query({
       _id: STUDENT_ID,
       advisor: ADVISOR_ID,

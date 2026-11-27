@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { Alert, EmptyState, Card, Button, ConfirmDialog, Field } from '../../../ui';
+import { Alert, EmptyState, Card, Button, ConfirmDialog, Field, PageLoader } from '../../../ui';
 import api, { getErrorMessage } from '../../../api';
 import WeeklySchedule from '../components/WeeklySchedule';
 import GoogleCalendarPanel from '../components/GoogleCalendarPanel';
@@ -215,7 +215,7 @@ export default function Schedule() {
   });
 
   if (error) return <><div className="schedule-page-heading"><h1 className="schedule-page-title">{title}</h1>{backLink}</div><Alert kind="error">{error}</Alert></>;
-  if (!data) return <><div className="schedule-page-heading"><h1 className="schedule-page-title">{title}</h1>{backLink}</div><Alert>Loading current schedule...</Alert></>;
+  if (!data) return <><div className="schedule-page-heading"><h1 className="schedule-page-title">{title}</h1>{backLink}</div><PageLoader>Loading current schedule...</PageLoader></>;
 
   const student = data.student || {};
   const hasAssignedSessions = sessions.some((session) => session.day !== 'Friday');
@@ -341,7 +341,7 @@ export default function Schedule() {
         {change && !change.canRequest && change.unavailableReason && <Alert>Slot changes: {change.unavailableReason}</Alert>}
         <div className="toolbar is-flush">
           {picking
-            ? <Button variant="secondary" onClick={stopPicking}>Cancel slot change</Button>
+            ? <Button variant="danger" onClick={stopPicking}>Cancel slot change</Button>
             : <Button variant="secondary" disabled={!change?.canRequest} onClick={() => { setSelected(null); setPicking(true); }}>Request a slot change</Button>}
           {!data.review.reviewedAt && <Button disabled={reviewBusy || !data.review.canConfirm} onClick={confirmReview}>Confirm I have reviewed this schedule</Button>}
           <Button variant="secondary" disabled={reviewBusy} onClick={async () => { setReviewBusy(true); setReviewError(''); try { setData((await api.get('/schedules/me')).data); } catch (err) { setReviewError('Could not refresh your schedule.'); } finally { setReviewBusy(false); } }}>Refresh schedule</Button>
@@ -369,7 +369,7 @@ export default function Schedule() {
           {courses.length > 0 && <WeeklySchedule courses={courses} sessionProps={sessionProps} options={choices}
             notice={picking && <div className="schedule-pick-notice">
               <p ref={pickNotice} tabIndex={-1} role="status">{pickMessage}</p>
-              <Button variant="secondary" onClick={stopPicking}>Cancel</Button>
+              <Button variant="danger" onClick={stopPicking}>Cancel</Button>
             </div>} />}
 
           {project && (

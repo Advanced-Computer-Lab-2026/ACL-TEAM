@@ -143,7 +143,7 @@ test('Advisor submits an exit-exam request for the sole unassigned failed course
     return route.fulfill({ json: url.pathname.endsWith('/unread-count') ? { count: 0 } : null });
   });
 
-  await page.goto('/advisor/graduation-plans', { waitUntil: 'domcontentloaded' });
+  await page.goto('/advisor/students/student-advisor/graduation-plan', { waitUntil: 'domcontentloaded' });
   await page.getByLabel('Why CSEN 301 cannot be placed in the draft plan').fill(
     'The course is not offered in any term remaining in the generated plan.'
   );

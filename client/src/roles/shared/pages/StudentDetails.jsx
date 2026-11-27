@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { PageHeader, Card, Alert, Badge, Button, Field, ConfirmDialog, StudentTypeBadge, WorkflowBadge, SheetSection, Fact, formatDateTime } from '../../../ui';
+import { PageHeader, Card, Alert, Badge, Button, Field, ConfirmDialog, StudentTypeBadge, WorkflowBadge, SheetSection, Fact, formatDateTime, PageLoader } from '../../../ui';
 import api, { getErrorMessage } from '../../../api';
 import { useToast } from '../../../feedback/ToastContext';
 import { useAuth } from '../../../context/AuthContext';
@@ -157,7 +157,7 @@ export default function StudentDetails() {
         )}
       />
 
-      {loading && <Alert>Loading student…</Alert>}
+      {loading && <PageLoader>Loading student…</PageLoader>}
       {error && <Alert kind="error">{error}</Alert>}
       {graduationPlanError && <Alert kind="error">{graduationPlanError}</Alert>}
 
@@ -230,7 +230,6 @@ export default function StudentDetails() {
                 )}
                 {user.role === 'Coordinator' && isAdvising && (
                   <>
-                    <Link className="btn btn-secondary" to={`${base}/students/${student.id}/preferences`}>Scheduling preferences</Link>
                     <Link className="btn btn-secondary" to={`${base}/students/${student.id}/mandatory-courses`}>Mandatory courses</Link>
                   </>
                 )}
@@ -280,7 +279,7 @@ export default function StudentDetails() {
                     </option>
                   ))}
                 </Field>
-                <Button type="submit" disabled={!groupId || assigning}>
+                <Button loading={assigning} type="submit" disabled={!groupId || assigning}>
                   {assigning ? 'Assigning…' : student.standardScheduleGroup === groupId ? 'Reassign group' : 'Assign group'}
                 </Button>
               </form>
@@ -305,7 +304,7 @@ export default function StudentDetails() {
                       <option value="Winter">Winter</option>
                       <option value="Spring">Spring</option>
                     </Field>
-                    <Button type="submit" disabled={addingProject || student.bachelorProjectSemester === projectSemester}>{addingProject ? 'Adding…' : 'Add bachelor project'}</Button>
+                    <Button loading={addingProject} type="submit" disabled={addingProject || student.bachelorProjectSemester === projectSemester}>{addingProject ? 'Adding…' : 'Add bachelor project'}</Button>
                   </form>
                 </>
               )}

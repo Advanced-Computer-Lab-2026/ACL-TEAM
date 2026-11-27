@@ -68,7 +68,7 @@ export default function AssignAdvisorPanel({ advisor, onClose }) {
         <Field label="Student ID or GUC email" name="studentKey" placeholder="64-20001"
                value={key} onChange={(e) => setKey(e.target.value)} />
         <Button type="submit" disabled={busy || !key.trim()}>Look up student</Button>
-        <Button variant="secondary" onClick={onClose}>Close</Button>
+        <Button variant="danger" onClick={onClose}>Close</Button>
       </form>
 
       {notice && <Alert kind={notice.kind}>{notice.text}</Alert>}
