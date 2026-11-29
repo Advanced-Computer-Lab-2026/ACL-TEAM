@@ -49,6 +49,7 @@ const rows = [
   ['64-20021', 'Bassel Nader', 'bassel.nader', 'CS', '7th', 'active', { advisorIndex: 4 }],
   ['64-20022', 'Mazen Fawzi', 'mazen.fawzi', 'CS', '3rd', 'active', { advisorIndex: null }],
   ['64-20023', 'Habiba Saad', 'habiba.saad', 'CS', '10th', 'active', { advisorIndex: 4 }],
+  ['64-20024', 'Salah Mounir', 'salah.mounir', 'CS', '10th', 'active', { advisorIndex: 1 }],
 ];
 
 // advisorIndex preserves the supplied advisor assignment for each cohort student.

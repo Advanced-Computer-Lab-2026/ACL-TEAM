@@ -31,6 +31,7 @@ const PROFILES = {
   '64-20021': { grades: ['C-', 'D+', 'D', 'D+', 'D', 'D', 'D'], failures: ['MATH 501'] },
   '64-20022': { grades: ['C-', 'D+', 'D', 'D+', 'D', 'D', 'D'], failures: ['EDPT 201'] },
   '64-20023': { grades: ['C-', 'D', 'D', 'D', 'D', 'D', 'D'], failures: ['CSEN 701'] },
+  '64-20024': { grades: ['C-', 'D', 'D+', 'D', 'D', 'D', 'D'], failures: ['CSEN 701'] },
   '64-30001': { grades: ['A+', 'A', 'A-', 'B+', 'B', 'B-', 'C+'], failures: [] },
   '64-30002': { grades: ['B+', 'B', 'B-', 'C+', 'C', 'C-', 'C+'], failures: [], retake: 'EDPT 201' },
 };

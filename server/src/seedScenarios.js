@@ -128,7 +128,7 @@ async function buildScenarios({ mongoose }) {
       const view = await draftOf(sid);
       throw new Error(`${error.message} ${view.validation.issues.map((issue) => issue.message).join(' ')}`);
     });
-    const lifecycle = (sid, body) => advisorOf(sid)('POST', `/students/${idOf(sid)}/schedule-lifecycle`, body);
+    const lifecycle = (sid, body, call = advisorOf(sid)) => call('POST', `/students/${idOf(sid)}/schedule-lifecycle`, body);
     const fullSchedule = async (sid, options) => { await openDraft(sid); await fillDraft(sid, options); await save(sid); };
 
     // --- Extra hours (reqs 83-97) ---
@@ -234,11 +234,15 @@ async function buildScenarios({ mongoose }) {
     request = await requestExtraHours('64-20013');
     await decideExtraHours(request, 'Approved', 'Eligibility confirmed.');
     done.push('64-20013 removal pending, extra hours approved (wallet covers it); 64-20014 not started, no plan');
+    // Salah: a second pending exit exam, so one can be approved and one rejected.
+    await plan('64-20024', { leaveUnassigned: 'CSEN 701' }); await exitExam('64-20024', 'CSEN 701');
+    done.push('64-20024 exit exam pending');
 
     // ===== Dr. Heba Fawzy =====
     await fullSchedule('64-20003'); await ready('64-20003');
     await slotChange('64-20003', 0, 'The lab is too late in the day for me.');
-    done.push('64-20003 ready for review, slot change pending; 64-20008 not started');
+    await fullSchedule('64-20008'); await ready('64-20008'); await lifecycle('64-20008', { action: 'processed' });
+    done.push('64-20003 ready for review, slot change pending; 64-20008 processed');
     // Lina: exit exam approved; deferred extra hours.
     await plan('64-20015', { leaveUnassigned: 'CSEN 701' }); await exitExam('64-20015', 'CSEN 701');
     await decideExitExam('64-20015', 'Approved', 'Approved: the course is not offered again before graduation.');
@@ -246,7 +250,9 @@ async function buildScenarios({ mongoose }) {
     request = await requestExtraHours('64-20015');
     await decideExtraHours(request, 'Approved', 'Eligibility confirmed.');
     await as('64-20015')('POST', `/extra-hours-requests/${reqId(request)}/settle/installment`, { confirm: true });
-    done.push('64-20015 exit exam approved, extra hours deferred to next installment');
+    const [deferred] = await as('64-20015')('GET', '/financial-records/mine').then((r) => (r.records || r.items || []).filter((x) => x.status === 'Outstanding'));
+    await as('64-20015')('POST', `/extra-hours-requests/records/${deferred.id || deferred._id}/reversal-request`, { reason: 'I will take this course next term instead.' });
+    done.push('64-20015 exit exam approved, extra hours deferred, cancellation requested');
     // Tarek: approved extra hours awaiting his choice, wallet too low (gateway or installment).
     await openDraft('64-20016'); await fillDraft('64-20016', { spare: 6 }); await save('64-20016');
     request = await requestExtraHours('64-20016');
@@ -274,12 +280,15 @@ async function buildScenarios({ mongoose }) {
     await openDraft('64-20018'); await fillDraft('64-20018', { spare: 6 }); await save('64-20018');
     await decideExtraHours(await requestExtraHours('64-20018'), 'Rejected', 'The requested course is not needed for graduation this year.');
     await advisorOf('64-20018')('POST', `/extra-hours-requests/${reqId(await requestExtraHours('64-20018', 'Asked by mistake.'))}/withdraw`, { note: 'Requested by mistake.' });
-    done.push('64-20018 graduation plan draft, extra hours rejected and withdrawn');
+    await requestExtraHours('64-20018', 'Needs the course to graduate on time.');
+    done.push('64-20018 graduation plan draft, extra hours rejected, withdrawn and one pending');
     // Sherif: rejected removal, then a processed schedule.
     const sherifRemoval = await removal('64-20019', 'EDPT 201', 'Second makeup eligibility', 'The student qualifies for the second makeup exam.');
     await decideRemoval(sherifRemoval, 'Rejected', 'The makeup exam does not replace the course.');
     await fullSchedule('64-20019'); await ready('64-20019'); await lifecycle('64-20019', { action: 'processed' });
-    done.push('64-20019 removal rejected, processed');
+    await lifecycle('64-20019', { action: 'reopened', reason: 'A lab group changed after processing.' });
+    await ready('64-20019'); await lifecycle('64-20019', { action: 'processed' }, coordinator);
+    done.push('64-20019 removal rejected, processed, reopened and processed again by the Coordinator');
 
     // ===== Dr. Dina Ragab =====
     await openDraft('64-20005'); await fillDraft('64-20005', { spare: 6 }); await save('64-20005');
@@ -288,7 +297,8 @@ async function buildScenarios({ mongoose }) {
     done.push('64-20005 extra hours pending, graduation plan submitted');
     await fullSchedule('64-20010'); await ready('64-20010');
     await plan('64-20010', { submit: true }); await decidePlan('64-20010', 'Rejected', 'Move one course out of the overloaded Spring term.');
-    done.push('64-20010 ready for review, graduation plan rejected');
+    await slotChange('64-20010', 0, 'The tutorial clashes with my part-time job.');
+    done.push('64-20010 ready for review, slot change pending, graduation plan rejected');
     // Rania: paid from the wallet, then asked for a refund (102).
     await openDraft('64-20020'); await fillDraft('64-20020', { spare: 6, maxCourses: 3, slots: false });
     request = await requestExtraHours('64-20020');
@@ -297,7 +307,8 @@ async function buildScenarios({ mongoose }) {
     await assignSlots('64-20020'); await save('64-20020'); await ready('64-20020');
     const [paid] = await as('64-20020')('GET', '/financial-records/mine').then((r) => (r.records || r.items || []).filter((x) => x.status === 'Paid'));
     await as('64-20020')('POST', `/extra-hours-requests/records/${paid.id || paid._id}/reversal-request`, { reason: 'The extra course was cancelled by the department.' });
-    done.push('64-20020 extra hours paid, refund requested, ready for review');
+    await lifecycle('64-20020', { action: 'processed' }, coordinator);
+    done.push('64-20020 extra hours paid, refund requested, processed by the Coordinator');
     await removal('64-20021', 'MATH 501', 'Restricted course pair', 'This course cannot be taken together with the student\'s other mandatory course.', 'MATH 401');
     done.push('64-20021 removal pending, not started');
     await plan('64-20023', { leaveUnassigned: 'CSEN 701' }); await exitExam('64-20023', 'CSEN 701');
@@ -320,6 +331,59 @@ async function buildScenarios({ mongoose }) {
     const amr = await swap('64-30009', ['B']);
     await ScheduleSwapRequest.updateOne({ _id: swapId(amr) }, { $set: { status: 'Expired' } });
     done.push('swaps: 64-30001 open, 64-30002/64-30004 completed, 64-20004 withdrawn then open, 64-30009 expired');
+
+    // ===== Full slots =====
+    // Group B of CS semester 5 and group C of DMET semester 7 are filled to capacity, so the slot
+    // pickers and slot-change alternatives show full sessions. Slots a pending request asks for stay open.
+    const CourseOffering = require('./models/CourseOffering');
+    const Term = require('./models/Term');
+    const admin = as('admin@guc.edu.eg');
+    const current = await Term.findOne({ name: 'Winter', academicYear: '2026/2027' }).lean();
+    const wanted = new Set((await require('./models/SlotChangeRequest').find({ status: 'Pending' }).lean()).map((r) => String(r.requestedSlot)));
+    let full = 0;
+    for (const [major, semester, groupNumber] of [['CS', 5, 2], ['DMET', 7, 3]]) {
+      const offerings = await CourseOffering.find({ term: current._id, eligibleGroups: { $elemMatch: { major, semester } } }).lean();
+      for (const offering of offerings) {
+        for (const slot of offering.slots.filter((s) => s.groupNumber === groupNumber && s.assignedCount > 0 && !wanted.has(String(s._id)))) {
+          try {
+            await admin('PATCH', `/offerings/${offering._id}/slots/${slot._id}`, { maxCapacity: slot.assignedCount });
+          } catch {
+            // The admin form refuses a slot whose room already clashes in the generated timetable; set it directly.
+            await CourseOffering.updateOne({ _id: offering._id, 'slots._id': slot._id }, { $set: { 'slots.$.maxCapacity': slot.assignedCount } });
+          }
+          full += 1;
+        }
+      }
+    }
+    done.push(`${full} full slots (CS semester 5 group B, DMET semester 7 group C)`);
+
+    // ===== Dates =====
+    // Everything above happened within a minute. Each student's records move back by their own
+    // number of days (keeping their order), so history and financial records can be filtered by date.
+    const db = mongoose.connection.db;
+    const KEEP = new Set(['deadline', 'advisingDeadline', 'swapDeadline', 'termStart', 'termEnd', 'expiresAt']);
+    const shift = (value, ms) => {
+      if (value instanceof Date) return new Date(value.getTime() - ms);
+      if (Array.isArray(value)) return value.map((item) => shift(item, ms));
+      if (value && typeof value === 'object' && value.constructor === Object) {
+        return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, KEEP.has(key) ? item : shift(item, ms)]));
+      }
+      return value;
+    };
+    const students = [...people.values()].filter((u) => u.studentId).sort((a, b) => a.studentId.localeCompare(b.studentId));
+    for (const [index, student] of students.entries()) {
+      const ms = (((index * 5) % 34) + 2) * 86400000 + (index % 8) * 3600000;
+      for (const name of ['workflowactions', 'advisingscheduledrafts', 'slotchangerequests', 'extrahoursrequests', 'financialrecords',
+        'financialreversalrequests', 'mandatorycourseremovalrequests', 'graduationplans', 'exitexamrequests', 'scheduleswaprequests', 'wallettransactions']) {
+        for (const doc of await db.collection(name).find({ student: student._id }).toArray()) {
+          await db.collection(name).replaceOne({ _id: doc._id }, shift(doc, ms));
+        }
+      }
+      for (const doc of await db.collection('notifications').find({ $or: [{ user: student._id }, { 'meta.studentId': student.studentId }] }).toArray()) {
+        await db.collection('notifications').replaceOne({ _id: doc._id }, shift(doc, ms));
+      }
+    }
+    done.push('records spread over the last five weeks');
 
     return `Seeded sprint 2 scenarios:\n  ${done.join('\n  ')}`;
   } finally {
