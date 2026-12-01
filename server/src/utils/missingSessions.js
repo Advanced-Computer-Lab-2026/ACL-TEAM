@@ -56,4 +56,4 @@ function missingSessions(offerings, courses) {
   return additions;
 }
 
-module.exports = { missingSessions, sessionsNeeded };
+module.exports = { missingSessions, sessionsNeeded, DAYS, TIMES, overlaps };

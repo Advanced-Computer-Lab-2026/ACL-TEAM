@@ -24,7 +24,7 @@ const FinancialReversalRequest = require('./models/FinancialReversalRequest');
 const SPRINT_TWO_MODELS = ['AdvisingScheduleDraft', 'CalendarConnection', 'CalendarOAuthState', 'CalendarOperationLock',
   'CourseResult', 'ExitExamRequest', 'MandatoryCourseRemovalRequest', 'ScheduleSwapRequest', 'SchedulingPreference',
   'WorkflowAction'].map((name) => require(`./models/${name}`));
-const { missingSessions } = require('./utils/missingSessions');
+const { missingSessions, DAYS, TIMES, overlaps } = require('./utils/missingSessions');
 const { admin, coordinator, advisors, advisingStudents, normalStudents, STARTING_GROUPS } = require('./data/users');
 const { calculateGpa } = require('./utils/calculateGpa');
 const { buildScenarios, WALLET_TOP_UPS } = require('./seedScenarios');
@@ -125,11 +125,11 @@ async function seed() {
       walletBalance: 0,
     }));
   }
+  // Normal students have no advisor, even those from the evaluation cohort (64-20004).
   for (const { advisorIndex, ...s } of normalStudents) {
     createdStudents.push(await User.create({
       ...s,
       password: PASSWORD,
-      ...(Number.isInteger(advisorIndex) ? { advisor: createdAdvisors[advisorIndex]._id } : {}),
       walletBalance: 0,
     }));
   }
@@ -191,35 +191,47 @@ async function seed() {
   // Req 24 - the next term starts empty, so the Administrator can copy this term's offerings into it.
   await Term.create(termDetails(CURRENT_ACADEMIC_YEAR_START, 'Spring'));
 
-  const DAYS = ['Saturday', 'Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday'];
-  const TIMES = [['08:15', '09:45'], ['10:00', '11:30'], ['11:45', '13:15'], ['13:30', '15:00']];
+  // Every slot goes in a cell that is free for each cohort (major, semester) taking the course in
+  // that group, so no standard schedule group has clashing slots. Electives are placed last and only
+  // avoid the core courses: a student takes two of them, chosen with a clash-free timetable.
+  const CELLS = DAYS.flatMap((day) => TIMES.map(([startTime, endTime]) => ({ day, startTime, endTime })));
+  const taken = new Map();
+  const cohortKeys = (course, groupNumber) => {
+    const majors = course.majors?.length ? course.majors : ['-'];
+    const semesters = (major) => (course.type === 'elective' ? [9, 10] : [courseSemester(course, major)]);
+    return majors.flatMap((major) => semesters(major).map((semester) => `${major}:${semester}:${groupNumber}`));
+  };
+  const placeSlot = (course, groupNumber, start) => {
+    const keys = cohortKeys(course, groupNumber);
+    for (let i = 0; i < CELLS.length; i += 1) {
+      const cell = CELLS[(start + i) % CELLS.length];
+      if (keys.some((key) => (taken.get(key) || []).some((slot) => overlaps(slot, cell)))) continue;
+      if (course.type !== 'elective') for (const key of keys) taken.set(key, [...(taken.get(key) || []), cell]);
+      return cell;
+    }
+    throw new Error(`No clash-free cell left for ${course.code} group ${groupNumber}`);
+  };
   const INSTRUCTORS = ['Dr. Ahmed Hassan', 'Dr. Mona Ibrahim', 'Dr. Karim Adel', 'Dr. Sara Nabil'];
   const offeringByCourse = new Map();
   let n = 0;
-  for (const course of createdCourses) {
+  for (const course of [...createdCourses].sort((a, b) => (a.type === 'elective') - (b.type === 'elective'))) {
     if (!course.recommendedSemester) continue;
     const slots = [];
     let sessionIndex = 0;
     for (const [type, hours] of [['Lecture', course.lectureHours], ['Tutorial', course.tutorialHours], ['Lab', course.labHours]]) {
       if (!hours) continue;
-      const [startTime, endTime] = TIMES[(n + sessionIndex) % TIMES.length];
       slots.push({
-        type, groupNumber: 1, day: DAYS[(n + sessionIndex * 2) % DAYS.length],
-        startTime, endTime,
+        type, groupNumber: 1, ...placeSlot(course, 1, n + sessionIndex * 7),
         room: `${type === 'Lab' ? 'Lab' : type === 'Lecture' ? 'H' : 'C'}${3 + (n % 7)}.${10 + (n % 20)}`,
         maxCapacity: 300, assignedCount: 0,
       });
-      const [alternateStart, alternateEnd] = TIMES[(n + sessionIndex + 1) % TIMES.length];
       slots.push({
-        type, groupNumber: 2, day: DAYS[(n + sessionIndex * 2 + 1) % DAYS.length],
-        startTime: alternateStart, endTime: alternateEnd,
+        type, groupNumber: 2, ...placeSlot(course, 2, n + sessionIndex * 7 + 11),
         room: `${type === 'Lab' ? 'Lab' : type === 'Lecture' ? 'H' : 'C'}${3 + (n % 7)}.${30 + (n % 20)}`,
         maxCapacity: 300, assignedCount: 0,
       });
-      const [thirdStart, thirdEnd] = TIMES[(n + sessionIndex + 2) % TIMES.length];
       slots.push({
-        type, groupNumber: 3, day: DAYS[(n + sessionIndex * 2 + 2) % DAYS.length],
-        startTime: thirdStart, endTime: thirdEnd,
+        type, groupNumber: 3, ...placeSlot(course, 3, n + sessionIndex * 7 + 19),
         room: `${type === 'Lab' ? 'Lab' : type === 'Lecture' ? 'H' : 'C'}${3 + (n % 7)}.${50 + (n % 20)}`,
         maxCapacity: 300, assignedCount: 0,
       });

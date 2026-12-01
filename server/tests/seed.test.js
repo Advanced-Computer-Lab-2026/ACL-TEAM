@@ -85,7 +85,7 @@ it('creates valid demo accounts, graded history, current enrollments and standar
       expect(byId(Group, student.standardScheduleGroup).published).toBe(true);
     }
   }
-  for (const student of students().filter((item) => item.studentId.startsWith('64-200') && item.studentId !== '64-20022')) {
+  for (const student of students().filter((item) => item.role === 'Advising Student' && item.studentId !== '64-20022')) {
     expect(byId(User, student.advisor)?.role).toBe('Advisor');
   }
   // Req 119 - one advising student waits for the Coordinator to assign an advisor.
@@ -94,7 +94,7 @@ it('creates valid demo accounts, graded history, current enrollments and standar
     expect(students().filter((student) => String(student.advisor) === String(advisor._id)
       && student.role === 'Advising Student').length).toBeGreaterThanOrEqual(4);
   }
-  for (const student of students().filter((item) => item.studentId.startsWith('64-300'))) {
+  for (const student of students().filter((item) => item.role === 'Normal Student')) {
     expect(student.advisor).toBeUndefined();
   }
 });
