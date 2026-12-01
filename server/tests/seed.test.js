@@ -65,8 +65,8 @@ beforeAll(async () => {
 afterAll(() => jest.restoreAllMocks());
 
 it('creates valid demo accounts, graded history, current enrollments and standard schedules', () => {
-  expect(students()).toHaveLength(34);
-  expect(students().filter((student) => student.role === 'Advising Student')).toHaveLength(23);
+  expect(students()).toHaveLength(42);
+  expect(students().filter((student) => student.role === 'Advising Student')).toHaveLength(31);
   expect(students().filter((student) => student.role === 'Normal Student')).toHaveLength(11);
   // Reqs 36, 37 - every normal-student cohort has two students in different groups with the same subjects.
   for (const [first, partner] of [['64-30001', '64-30003'], ['64-30002', '64-30004'], ['64-20004', '64-30005']]) {

@@ -90,7 +90,7 @@ it('seeds roles and standing consistently with the German GPA threshold', () => 
   expect(normalStudents.every((s) => s.gpa < 3.7)).toBe(true);
   expect(advisingStudents.every((s) => s.gpa >= 3.7 || s.advisingReason)).toBe(true);
   const belowProbation = advisingStudents.filter((s) => s.gpa < 3.7);
-  expect(belowProbation).toHaveLength(12);
+  expect(belowProbation).toHaveLength(20);
   expect(belowProbation.every((s) => s.academicStanding === 'Good Academic Standing')).toBe(true);
 });
 

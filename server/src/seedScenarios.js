@@ -5,7 +5,7 @@
 const jwt = require('jsonwebtoken');
 
 // Opening wallet balances (EGP), recorded as a top-up so the wallet history explains them.
-const WALLET_TOP_UPS = { '64-20002': 6000, '64-20013': 6000, '64-20016': 200, '64-20020': 6000 };
+const WALLET_TOP_UPS = { '64-20002': 6000, '64-20013': 6000, '64-20016': 200, '64-20020': 6000, '64-20030': 6000 };
 
 const NOTE = 'Prepared with the student during advising.';
 const toMinutes = (time) => { const [h, m] = time.split(':').map(Number); return h * 60 + m; };
@@ -314,6 +314,34 @@ async function buildScenarios({ mongoose }) {
     await plan('64-20023', { leaveUnassigned: 'CSEN 701' }); await exitExam('64-20023', 'CSEN 701');
     await decideExitExam('64-20023', 'Rejected', 'The course can be planned in Winter 2027/2028 instead.');
     done.push('64-20023 exit exam rejected');
+
+    // ===== One subject per role =====
+    // Actions both the Advisor and the Coordinator can take (48, 60, 63, 74, 80, 81, 82), and refunds
+    // and cancellations both the Coordinator and the Administrator can make (102), each get a second,
+    // untouched student, so every role can be tested on its own.
+    await fullSchedule('64-20025'); await ready('64-20025');
+    await slotChange('64-20025', 0, 'My lab clashes with a family commitment.');
+    done.push('64-20025 ready for review, slot change pending (Laila; 64-20001 is the other)');
+    await fullSchedule('64-20026'); await ready('64-20026');
+    await fullSchedule('64-20027'); await ready('64-20027');
+    done.push('64-20026 and 64-20027 ready for review, nothing pending, so each can be processed');
+    await fullSchedule('64-20028'); await fullSchedule('64-20029');
+    done.push('64-20028 and 64-20029 complete valid drafts, ready to be marked Ready for Student Review');
+    done.push('64-20032 not started, bachelor-project eligible (64-20014 is the other)');
+    await openDraft('64-20030'); await fillDraft('64-20030', { spare: 6, maxCourses: 3, slots: false });
+    request = await requestExtraHours('64-20030');
+    await decideExtraHours(request, 'Approved', 'Eligibility confirmed.');
+    await as('64-20030')('POST', `/extra-hours-requests/${reqId(request)}/settle/wallet`, { confirm: true });
+    const [yehiaPaid] = await as('64-20030')('GET', '/financial-records/mine').then((r) => (r.records || r.items || []).filter((x) => x.status === 'Paid'));
+    await as('64-20030')('POST', `/extra-hours-requests/records/${yehiaPaid.id || yehiaPaid._id}/reversal-request`, { reason: 'I dropped the extra course in the first week.' });
+    done.push('64-20030 extra hours paid, refund requested (64-20020 is the other)');
+    await openDraft('64-20031'); await fillDraft('64-20031', { spare: 6 }); await save('64-20031');
+    request = await requestExtraHours('64-20031');
+    await decideExtraHours(request, 'Approved', 'Eligibility confirmed.');
+    await as('64-20031')('POST', `/extra-hours-requests/${reqId(request)}/settle/installment`, { confirm: true });
+    const [nadineDeferred] = await as('64-20031')('GET', '/financial-records/mine').then((r) => (r.records || r.items || []).filter((x) => x.status === 'Outstanding'));
+    await as('64-20031')('POST', `/extra-hours-requests/records/${nadineDeferred.id || nadineDeferred._id}/reversal-request`, { reason: 'The extra course was withdrawn from my plan.' });
+    done.push('64-20031 extra hours deferred, cancellation requested (64-20015 is the other)');
 
     // ===== Normal-student swaps (reqs 35-39) =====
     const groupIds = async (sid, letters) => {

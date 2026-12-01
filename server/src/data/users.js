@@ -50,6 +50,15 @@ const rows = [
   ['64-20022', 'Mazen Fawzi', 'mazen.fawzi', 'CS', '3rd', 'active', { advisorIndex: null }],
   ['64-20023', 'Habiba Saad', 'habiba.saad', 'CS', '10th', 'active', { advisorIndex: 4 }],
   ['64-20024', 'Salah Mounir', 'salah.mounir', 'CS', '10th', 'active', { advisorIndex: 1 }],
+  // A second subject for every action more than one role can take, so each role tests its own student.
+  ['64-20025', 'Aya Lotfy', 'aya.lotfy', 'CS', '7th', 'active', { advisorIndex: 0, advisingReason: 'More than two failed courses in a season' }],
+  ['64-20026', 'Hossam Adel', 'hossam.adel', 'DMET', '7th', 'active', { advisorIndex: 0, advisingReason: 'More than two failed courses in a season' }],
+  ['64-20027', 'Reem Tawfik', 'reem.tawfik', 'CS', '9th', 'active', { advisorIndex: 2, advisingReason: 'More than two failed courses in a season' }],
+  ['64-20028', 'Islam Farouk', 'islam.farouk', 'DMET', '9th', 'active', { advisorIndex: 0, advisingReason: 'More than two failed courses in a season' }],
+  ['64-20029', 'Sara Mokhtar', 'sara.mokhtar', 'CS', '5th', 'active', { advisorIndex: 4, advisingReason: 'More than two failed courses in a season' }],
+  ['64-20030', 'Yehia Badr', 'yehia.badr', 'DMET', '7th', 'active', { advisorIndex: 1, advisingReason: 'Unattended courses' }],
+  ['64-20031', 'Nadine Samy', 'nadine.samy', 'CS', '9th', 'active', { advisorIndex: 2, advisingReason: 'More than two failed courses in a season' }],
+  ['64-20032', 'Marwan Sabry', 'marwan.sabry', 'CS', '9th', 'active', { advisorIndex: 0, advisingReason: 'More than two failed courses in a season' }],
 ];
 
 // advisorIndex preserves the supplied advisor assignment for each cohort student.
