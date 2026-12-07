@@ -2,6 +2,7 @@ const base = '/coordinator';
 export default [
   { to: base, label: 'Home', end: true },
   { to: `${base}/pending-work`, label: 'Pending work', icon: 'schedule' },
+  { to: `${base}/workflow-report`, label: 'Workflow report', icon: 'eye' },
   { to: `${base}/students`, label: 'Students' },
   { to: `${base}/schedule-history`, label: 'Schedule history', icon: 'history' },
   { to: `${base}/mandatory-course-removal-requests`, label: 'Mandatory removals', icon: 'courses' },

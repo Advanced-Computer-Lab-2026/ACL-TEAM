@@ -23,6 +23,7 @@ import ExtraHoursRequestDetails from './pages/ExtraHoursRequestDetails';
 import ScheduleHistory from '../shared/pages/ScheduleHistory';
 import GraduationPlanView from '../shared/pages/GraduationPlanView';
 import GraduationPlans from './pages/GraduationPlans';
+import WorkflowStatusReport from '../shared/pages/WorkflowStatusReport';
 
 
 export default function CoordinatorRoutes() {
@@ -32,6 +33,7 @@ export default function CoordinatorRoutes() {
         <Route path="slot-changes" element={<SlotChanges />} />
         <Route index element={<Home />} />
         <Route path="pending-work" element={<PendingWork />} />
+        <Route path="workflow-report" element={<WorkflowStatusReport />} />
         <Route path="students" element={<StudentDirectory />} />
         <Route path="schedule-history" element={<ScheduleHistory />} />
         <Route path="students/:studentId/schedule-history" element={<ScheduleHistory />} />

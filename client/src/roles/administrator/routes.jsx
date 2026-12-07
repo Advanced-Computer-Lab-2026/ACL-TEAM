@@ -12,6 +12,8 @@ import Schedule from '../shared/pages/Schedule';
 import FinancialRecords from '../shared/pages/FinancialRecords';
 import FinancialRecordDetails from '../shared/pages/FinancialRecordDetails';
 import ScheduleHistory from '../shared/pages/ScheduleHistory';
+import WorkflowStatusReport from '../shared/pages/WorkflowStatusReport';
+import LoginActivity from './pages/LoginActivity';
 
 export default function AdministratorRoutes() {
   return (
@@ -32,6 +34,8 @@ export default function AdministratorRoutes() {
         <Route path="offerings" element={<Offerings />} />
         <Route path="financial-records" element={<FinancialRecords />} />
         <Route path="financial-records/:id" element={<FinancialRecordDetails />} />
+        <Route path="workflow-report" element={<WorkflowStatusReport />} />
+        <Route path="login-activity" element={<LoginActivity />} />
         <Route path="*" element={<Navigate to="/administrator" replace />} />
       </Routes>
     </DashboardLayout>

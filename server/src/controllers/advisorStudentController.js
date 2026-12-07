@@ -5,7 +5,7 @@ const CourseRegistration = require('../models/CourseRegistration');
 const AdvisingScheduleDraft = require('../models/AdvisingScheduleDraft');
 const ROLES = require('../constants/roles');
 const { buildAdvisingStudentSummary } = require('../utils/advisingStudentSummary');
-const { workflowFor } = require('../services/pendingWorkService');
+const { workflowFor, loadWork } = require('../services/pendingWorkService');
 const { ADVISING_REASONS } = require('../constants/advising');
 
 // Req 50: the list shows advising students only. An advisor can still open any student's record.
@@ -191,6 +191,70 @@ exports.get = async (req, res) => {
 	} catch (err) {
 		console.error('Could not load the advising student:', err.message);
 		return res.status(500).json({ message: 'Could not load the student' });
+	}
+};
+
+// GET /api/advisor-students/summary - Advisor overview of their own assigned students:
+// academic standing, current semester, GPA, workflow status, and pending advising tasks.
+exports.assignedSummary = async (req, res) => {
+	try {
+		const rawStudents = await User.find({ role: ROLES.ADVISING_STUDENT, advisor: req.user._id })
+			.select('studentId fullName email major gpa academicStanding currentSemester scheduleStatus workflowStatus blockingStep')
+			.sort({ fullName: 1 })
+			.lean();
+
+		if (!rawStudents.length) {
+			return res.json({
+				summary: { totalAssigned: 0, onProbation: 0, withPendingTasks: 0, totalPendingTasks: 0 },
+				students: [],
+			});
+		}
+
+		const { rows } = await loadWork({ _id: { $in: rawStudents.map((s) => s._id) } });
+		const workById = new Map(rows.map((row) => [String(row._id), row]));
+
+		const students = rawStudents.map((student) => {
+			const work = workById.get(String(student._id));
+			const pendingTasks = (work?.requests || [])
+				.filter((item) => item.pending)
+				.map((item) => ({
+					type: item.type,
+					label: item.label,
+					status: item.status,
+					description: item.description,
+				}));
+			return {
+				_id: student._id,
+				studentId: student.studentId,
+				fullName: student.fullName,
+				email: student.email,
+				major: student.major || null,
+				academicStanding: student.academicStanding || (Number(student.gpa) >= 3.7 ? 'Probation' : 'Good Standing'),
+				currentSemester: student.currentSemester ?? null,
+				gpa: student.gpa != null ? Number(student.gpa) : null,
+				workflowStatus: work?.workflowStatus || student.workflowStatus || 'Not Started',
+				blockingStep: work?.blockingStep || student.blockingStep || null,
+				pendingTasks,
+				pendingTaskCount: pendingTasks.length,
+			};
+		});
+
+		const onProbation = students.filter((s) => s.academicStanding === 'Probation').length;
+		const withPendingTasks = students.filter((s) => s.pendingTaskCount > 0 || Boolean(s.blockingStep)).length;
+		const totalPendingTasks = students.reduce((sum, s) => sum + s.pendingTaskCount, 0);
+
+		return res.json({
+			summary: {
+				totalAssigned: students.length,
+				onProbation,
+				withPendingTasks,
+				totalPendingTasks,
+			},
+			students,
+		});
+	} catch (err) {
+		console.error('Could not load assigned students summary:', err.message);
+		return res.status(500).json({ message: 'Could not load assigned students summary' });
 	}
 };
 

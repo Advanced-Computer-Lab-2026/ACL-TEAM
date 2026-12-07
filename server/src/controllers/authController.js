@@ -1,9 +1,34 @@
 const crypto = require('crypto');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
+const mongoose = require('mongoose');
 const User = require('../models/User');
+const LoginActivity = require('../models/LoginActivity');
 const ROLES = require('../constants/roles');
 const { sendPasswordResetOtp } = require('../services/emailService');
+
+async function recordLoginActivity(req, { email, user = null, role = null, success, reason = '' }) {
+  const isMocked = Boolean(LoginActivity.create && LoginActivity.create._isMockFunction);
+  if (mongoose.connection.readyState !== 1 && !isMocked) return;
+  try {
+    const forwarded = req.headers?.['x-forwarded-for'];
+    const ipAddress = typeof forwarded === 'string' && forwarded.trim()
+      ? forwarded.split(',')[0].trim()
+      : (req.ip || req.socket?.remoteAddress || '');
+    const userAgent = typeof req.headers?.['user-agent'] === 'string' ? req.headers['user-agent'].slice(0, 300) : '';
+    await LoginActivity.create({
+      email: email || '(missing email)',
+      user: user?._id || user || null,
+      role: role || user?.role || null,
+      success: Boolean(success),
+      reason,
+      ipAddress,
+      userAgent,
+    });
+  } catch (err) {
+    console.error('Could not record login activity:', err.message);
+  }
+}
 
 const OTP_TTL_MS = 10 * 60 * 1000;
 const OTP_COOLDOWN_MS = 60 * 1000;
@@ -56,6 +81,7 @@ exports.login = async (req, res) => {
     const password = typeof req.body.password === 'string' ? req.body.password : '';
 
     if (!email || !password) {
+      await recordLoginActivity(req, { email, success: false, reason: 'Missing email or password' });
       return res.status(400).json({ message: 'Email and password are required' });
     }
 
@@ -66,10 +92,12 @@ exports.login = async (req, res) => {
       !(await user.comparePassword(password)) ||
       !emailMatchesRole(user.email, user.role)
     ) {
+      await recordLoginActivity(req, { email, user: user || null, success: false, reason: 'Invalid email or password' });
       return res.status(401).json({ message: 'Invalid email or password' });
     }
 
     if (!user.isActive) {
+      await recordLoginActivity(req, { email, user, success: false, reason: 'Account deactivated' });
       return res.status(403).json({ message: 'This account is deactivated' });
     }
 
@@ -80,6 +108,8 @@ exports.login = async (req, res) => {
         expiresIn: process.env.JWT_EXPIRES_IN || '1d',
       }
     );
+
+    await recordLoginActivity(req, { email: user.email, user, success: true, reason: 'Login successful' });
 
     return res.json({
       token,
@@ -299,6 +329,56 @@ exports.resetPassword = async (req, res) => {
   } catch (err) {
     console.error('Password reset failed:', err.message);
     return res.status(500).json({ message: 'Could not reset the password' });
+  }
+};
+
+// GET /api/auth/login-activity?search=&status=success|failed&limit=100 (Administrator only)
+exports.listLoginActivity = async (req, res) => {
+  try {
+    const search = typeof req.query.search === 'string' ? req.query.search.trim() : '';
+    const status = typeof req.query.status === 'string' ? req.query.status.trim().toLowerCase() : '';
+    if (status && !['success', 'failed'].includes(status)) {
+      return res.status(400).json({ message: 'Status filter must be success or failed' });
+    }
+    const rawLimit = Number(req.query.limit);
+    const limit = Number.isInteger(rawLimit) && rawLimit > 0 ? Math.min(rawLimit, 500) : 200;
+
+    const filter = {};
+    if (search) {
+      const escaped = search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      filter.email = new RegExp(escaped, 'i');
+    }
+    if (status === 'success') filter.success = true;
+    else if (status === 'failed') filter.success = false;
+
+    const [activities, total, successful, unsuccessful] = await Promise.all([
+      LoginActivity.find(filter)
+        .populate('user', 'fullName role')
+        .sort({ createdAt: -1 })
+        .limit(limit)
+        .lean(),
+      LoginActivity.countDocuments(filter),
+      LoginActivity.countDocuments({ ...filter, success: true }),
+      LoginActivity.countDocuments({ ...filter, success: false }),
+    ]);
+
+    return res.json({
+      activities: (activities || []).map((entry) => ({
+        _id: entry._id,
+        email: entry.email,
+        userName: entry.user?.fullName || null,
+        role: entry.role || entry.user?.role || null,
+        success: Boolean(entry.success),
+        reason: entry.reason || (entry.success ? 'Login successful' : 'Login failed'),
+        ipAddress: entry.ipAddress || '',
+        createdAt: entry.createdAt,
+      })),
+      total,
+      summary: { total, successful, unsuccessful },
+    });
+  } catch (err) {
+    console.error('Could not load login activity:', err.message);
+    return res.status(500).json({ message: 'Could not load login activity' });
   }
 };
 
