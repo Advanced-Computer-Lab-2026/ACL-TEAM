@@ -44,6 +44,8 @@ router.post('/:studentId/draft-schedule/courses', protect, authorize(ROLES.ADVIS
 router.delete('/:studentId/draft-schedule/courses/:courseCode', protect, authorize(ROLES.ADVISOR, ROLES.COORDINATOR), draftSchedule.removeCourse);
 // Reqs 76-78 - assign, change or remove lecture, tutorial and lab slots
 router.put('/:studentId/draft-schedule/slots', protect, authorize(ROLES.ADVISOR, ROLES.COORDINATOR), draftSchedule.assignSlots);
+// Smart draft builder: clash-free timetable options scored against the student's preferences
+router.get('/:studentId/draft-schedule/suggestions', protect, authorize(ROLES.ADVISOR, ROLES.COORDINATOR), draftSchedule.suggestTimetables);
 router.put('/:studentId/draft-schedule/save', protect, authorize(ROLES.ADVISOR, ROLES.COORDINATOR), draftSchedule.saveDraft);
 router.post('/:studentId/bachelor-project', protect, authorize(ROLES.ADVISOR, ROLES.COORDINATOR), assignBachelorProject);
 router.post('/:studentId/schedule-review', protect, authorize(ROLES.ADVISOR, ROLES.COORDINATOR), reviewDraftSchedule);

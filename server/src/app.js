@@ -42,6 +42,9 @@ app.use('/api/mandatory-course-removal-requests', require('./routes/mandatoryCou
 app.use('/api/calendar', require('./routes/calendar'));
 app.use('/api/financial-records', require('./routes/financialRecords'));
 app.use('/api/extra-hours-requests', require('./routes/extraHoursRequests'));
+app.use('/api/gpa-planner', require('./routes/gpaPlanner'));
+app.use('/api/graduation-roadmap', require('./routes/graduationRoadmap'));
+app.use('/api/turnaround', require('./routes/turnaround'));
 app.use((req, res) => res.status(404).json({ message: 'Route not found' }));
 
 module.exports = app;
