@@ -7,6 +7,8 @@ import Schedule from '../shared/pages/Schedule';
 import RegisteredCourses from '../shared/pages/RegisteredCourses';
 import Transcript from '../shared/pages/Transcript';
 import Profile from '../shared/pages/Profile';
+import GpaPlanner from '../shared/pages/GpaPlanner';
+import GraduationRoadmap from '../shared/pages/GraduationRoadmap';
 
 export default function NormalStudentRoutes() {
   return (
@@ -16,6 +18,8 @@ export default function NormalStudentRoutes() {
         <Route path="schedule" element={<Schedule />} />
         <Route path="courses" element={<RegisteredCourses />} />
         <Route path="transcript" element={<Transcript />} />
+        <Route path="gpa-planner" element={<GpaPlanner />} />
+        <Route path="roadmap" element={<GraduationRoadmap />} />
         <Route path="swap" element={<SwapSchedule />} />
         <Route path="profile" element={<Profile />} />
         {/* Academic history remains limited to Advising Students. */}

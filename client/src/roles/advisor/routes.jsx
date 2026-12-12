@@ -18,6 +18,8 @@ import GraduationPlanView from '../shared/pages/GraduationPlanView';
 import ExtraHoursRequestForm from './pages/ExtraHoursRequestForm';
 import ExtraHoursRequests from './pages/ExtraHoursRequests';
 import ExtraHoursRequestDetails from './pages/ExtraHoursRequestDetails';
+import ProbationWatchlist from '../shared/pages/ProbationWatchlist';
+import GraduationRoadmap from '../shared/pages/GraduationRoadmap';
 
 export default function AdvisorRoutes() {
   return (
@@ -40,6 +42,8 @@ export default function AdvisorRoutes() {
         <Route path="extra-hours-requests/:id" element={<ExtraHoursRequestDetails />} />
         <Route path="graduation-plans" element={<GraduationPlans />} />
         <Route path="students/:studentId/graduation-plan" element={<GraduationPlanView />} />
+        <Route path="students/:studentId/roadmap" element={<GraduationRoadmap />} />
+        <Route path="probation-watch" element={<ProbationWatchlist />} />
         <Route path="*" element={<Navigate to="/advisor" replace />} />
       </Routes>
     </DashboardLayout>

@@ -266,6 +266,7 @@ export default function StudentDetails() {
             <Link className="btn btn-secondary" to={`${LIST_PATH}/${id}/transcript`}>Transcript</Link>
             <Link className="btn btn-secondary" to={`${LIST_PATH}/${id}/mandatory-courses`}>Mandatory courses</Link>
             <Link className="btn btn-secondary" to={`${LIST_PATH}/${id}/graduation-plan`}>Graduation plan</Link>
+            <Link className="btn btn-secondary" to={`${LIST_PATH}/${id}/roadmap`}>Graduation roadmap</Link>
           </nav>
         </SheetSection>
       </div>

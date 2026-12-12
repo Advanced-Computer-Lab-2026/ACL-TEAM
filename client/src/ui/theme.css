@@ -1041,6 +1041,8 @@ body:has(.notification-dropdown) .advising-reminder-popup { visibility: hidden; 
 
 /* Draft schedule builder: the numbered build steps, and a status rail that stays in view on laptop widths. */
 .draft-layout, .plan-layout { display: grid; gap: 0 var(--space-3); align-items: start; }
+/* Let the steps column shrink to the phone's width, so its wide tables scroll inside their own frame instead of the page. */
+.draft-layout > * { min-width: 0; }
 .draft-rail .card-section > h2 { font-size: var(--text-lg); margin-bottom: var(--space-3); }
 .draft-issues, .draft-preferences { margin: 0 0 var(--space-3); padding-left: 1.25rem; }
 .draft-issues li + li, .draft-preferences li + li { margin-top: var(--space-1); }
@@ -1265,6 +1267,68 @@ body:has(.notification-dropdown) .advising-reminder-popup { visibility: hidden; 
   .pending-work-table td + td { margin-top: var(--space-3); }
   .pending-work-group-heading { padding: var(--space-3); }
   .pending-work-group-heading > :last-child { margin-left: 0; }
+}
+
+/* Smart draft builder (TimetableSuggestions): up to three options side by side, divided by a rule, stacked on phones. */
+.suggestion-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(15rem, 100%), 1fr)); gap: var(--space-4); margin: 0; padding: 0; list-style: none; }
+.suggestion-option { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; padding-top: var(--space-3); border-top: 1px solid var(--color-border); }
+.suggestion-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); }
+.suggestion-head h3 { margin: 0; font-size: var(--text-lg); }
+.suggestion-preferences, .suggestion-sessions { margin: 0; padding: 0; list-style: none; font-size: var(--text-sm); }
+.suggestion-preferences li { display: grid; grid-template-columns: 4.75rem minmax(0, 1fr); align-items: start; gap: var(--space-2); padding: var(--space-1) 0; }
+.suggestion-sessions li { display: flex; justify-content: space-between; gap: var(--space-3); padding: var(--space-1) 0; border-bottom: 1px solid var(--color-border); }
+.suggestion-sessions li:last-child { border-bottom: 0; }
+.suggestion-option > .toolbar { margin-top: auto; padding-top: var(--space-2); }
+
+/* GPA planner: the projection beside the courses on laptops, and a 0.7 to 5.0 scale with the 3.7 probation line. */
+.planner-layout { display: grid; gap: 0 var(--space-3); align-items: start; }
+.planner-layout > * { min-width: 0; }
+.gpa-figures { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); margin-bottom: var(--space-3); }
+.gpa-figures > div { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-1); }
+.gpa-figures strong { font-size: var(--text-stat); line-height: 1.1; font-weight: var(--weight-semibold); font-variant-numeric: tabular-nums; }
+.gpa-scale { position: relative; height: 0.75rem; margin-top: var(--space-4); border: 1px solid var(--color-border-strong); border-radius: var(--radius-pill); background: var(--color-success-soft); }
+.gpa-scale-danger { position: absolute; top: 0; right: 0; bottom: 0; left: var(--from); border-radius: 0 var(--radius-pill) var(--radius-pill) 0; background: var(--color-warning-soft); }
+.gpa-scale-line { position: absolute; top: -0.375rem; bottom: -0.375rem; left: var(--at); width: 2px; background: var(--color-warning); }
+.gpa-scale-mark { position: absolute; top: 50%; left: var(--at); width: 1.125rem; height: 1.125rem; border: 2px solid var(--color-surface); border-radius: var(--radius-pill); background: var(--color-primary); transform: translate(-50%, -50%); transition: left 200ms ease; }
+.gpa-scale-mark.is-current { border-color: var(--color-border-strong); background: var(--color-surface); }
+.gpa-scale-labels { position: relative; display: flex; justify-content: space-between; margin: var(--space-2) 0 var(--space-3); }
+.gpa-scale-label-line { position: absolute; left: var(--at); transform: translateX(-50%); white-space: nowrap; color: var(--color-warning); }
+
+/* Graduation roadmap: the selected course's facts above an SVG map of courses by semester, which scrolls sideways in its own frame on narrow screens. */
+.roadmap-graduation { margin: 0 0 var(--space-1); font-size: var(--text-2xl); font-weight: var(--weight-semibold); }
+.roadmap-legend { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); margin: 0 0 var(--space-3); padding: 0; list-style: none; font-size: var(--text-sm); color: var(--color-muted); }
+.roadmap-legend li { display: flex; align-items: center; gap: var(--space-2); }
+.roadmap-key { width: 1rem; height: 1rem; border: 2px solid var(--color-border-strong); border-radius: var(--radius-sm); background: var(--color-surface); }
+.roadmap-selected { margin-bottom: var(--space-3); padding: var(--space-3) 0; border-top: 1px solid var(--color-border); border-bottom: 1px solid var(--color-border); }
+.roadmap-selected-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); margin-bottom: var(--space-2); }
+.roadmap-selected-head h3 { margin: 0; font-size: var(--text-lg); }
+.roadmap-selected .alert { margin-bottom: var(--space-2); }
+.roadmap-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(14rem, 100%), 1fr)); gap: var(--space-2) var(--space-4); margin: 0; }
+.roadmap-facts dt { color: var(--color-muted); font-size: var(--text-sm); }
+.roadmap-facts dd { margin: 0; overflow-wrap: anywhere; }
+.roadmap-scroll { overflow-x: auto; border: 1px solid var(--color-border); border-radius: var(--radius-lg); background: var(--color-bg); }
+.roadmap-svg { display: block; }
+.roadmap-column { fill: var(--color-muted); font-size: var(--text-sm); }
+.roadmap-edge { fill: none; stroke: var(--color-border-strong); stroke-width: 1.5; }
+.roadmap-edge.is-active { stroke: var(--color-primary); stroke-width: 2.5; }
+.roadmap-edge.is-dim { opacity: 0.3; }
+.roadmap-node { cursor: pointer; outline: none; }
+.roadmap-node rect { fill: var(--color-surface); stroke: var(--color-border-strong); stroke-width: 1.5; transition: stroke 160ms ease; }
+.roadmap-node.is-passed rect { fill: var(--color-success-soft); stroke: var(--color-success); }
+.roadmap-node.is-current rect { fill: var(--color-primary-soft); stroke: var(--color-primary); }
+.roadmap-node.is-failed rect { fill: var(--color-danger-soft); stroke: var(--color-danger); }
+.roadmap-node.is-waived rect { fill: var(--color-bg); stroke-dasharray: 5 4; }
+.roadmap-key.is-passed { border-color: var(--color-success); background: var(--color-success-soft); }
+.roadmap-key.is-current { border-color: var(--color-primary); background: var(--color-primary-soft); }
+.roadmap-key.is-failed { border-color: var(--color-danger); background: var(--color-danger-soft); }
+.roadmap-key.is-waived { border-style: dashed; background: var(--color-bg); }
+.roadmap-node.is-linked rect { stroke: var(--color-primary); stroke-width: 2.5; }
+.roadmap-node.is-selected rect { stroke: var(--color-ink); stroke-width: 3; }
+.roadmap-node:focus-visible rect { stroke: var(--color-primary); stroke-width: 4; }
+.roadmap-code { fill: var(--color-ink); font-size: var(--text-md); font-weight: var(--weight-semibold); }
+.roadmap-status { fill: var(--color-ink); font-size: var(--text-xs); }
+@media (min-width: 64rem) {
+  .planner-layout { grid-template-columns: minmax(0, 24rem) minmax(0, 1fr); }
 }
 
 /* Night mode fixes: filled controls get dark text, and colours used on light surfaces get a readable partner. */

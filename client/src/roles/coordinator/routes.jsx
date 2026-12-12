@@ -24,6 +24,9 @@ import ScheduleHistory from '../shared/pages/ScheduleHistory';
 import GraduationPlanView from '../shared/pages/GraduationPlanView';
 import GraduationPlans from './pages/GraduationPlans';
 import WorkflowStatusReport from '../shared/pages/WorkflowStatusReport';
+import TurnaroundTracker from './pages/TurnaroundTracker';
+import ProbationWatchlist from '../shared/pages/ProbationWatchlist';
+import GraduationRoadmap from '../shared/pages/GraduationRoadmap';
 
 
 export default function CoordinatorRoutes() {
@@ -34,11 +37,14 @@ export default function CoordinatorRoutes() {
         <Route index element={<Home />} />
         <Route path="pending-work" element={<PendingWork />} />
         <Route path="workflow-report" element={<WorkflowStatusReport />} />
+        <Route path="turnaround" element={<TurnaroundTracker />} />
+        <Route path="probation-watch" element={<ProbationWatchlist />} />
         <Route path="students" element={<StudentDirectory />} />
         <Route path="schedule-history" element={<ScheduleHistory />} />
         <Route path="students/:studentId/schedule-history" element={<ScheduleHistory />} />
         <Route path="students/:studentId" element={<StudentDetails />} />
         <Route path="students/:studentId/graduation-plan" element={<GraduationPlanView />} />
+        <Route path="students/:studentId/roadmap" element={<GraduationRoadmap />} />
         <Route path="students/:studentId/schedule" element={<Schedule />} />
         <Route path="students/:studentId/history" element={<AcademicHistory />} />
         <Route path="students/:studentId/transcript" element={<Transcript />} />
