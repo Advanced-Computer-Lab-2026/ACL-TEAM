@@ -28,6 +28,8 @@ const NOTIFICATION_CATEGORIES = Object.freeze({
   COORDINATOR_COURSE_REMOVAL: 'coordinator_course_removal',
   COORDINATOR_EXTRA_HOURS: 'coordinator_extra_hours',
   COORDINATOR_FINANCIAL_REVERSAL: 'coordinator_financial_reversal',
+  // A pending request passed its turnaround target (request turnaround tracker)
+  TURNAROUND_ESCALATION: 'turnaround_escalation',
 });
 
 const NOTIFICATION_CATEGORY_LABELS = Object.freeze({
@@ -53,6 +55,7 @@ const NOTIFICATION_CATEGORY_LABELS = Object.freeze({
   [NOTIFICATION_CATEGORIES.COORDINATOR_COURSE_REMOVAL]: 'Mandatory-course removal',
   [NOTIFICATION_CATEGORIES.COORDINATOR_EXTRA_HOURS]: 'Extra-hours request',
   [NOTIFICATION_CATEGORIES.COORDINATOR_FINANCIAL_REVERSAL]: 'Financial reversal',
+  [NOTIFICATION_CATEGORIES.TURNAROUND_ESCALATION]: 'Overdue request',
 });
 
 // Strict rule: each student type and advisor only receives notifications relevant to their role.

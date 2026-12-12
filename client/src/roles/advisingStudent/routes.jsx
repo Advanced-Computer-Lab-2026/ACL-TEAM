@@ -13,8 +13,9 @@ import RegisteredCourses from '../shared/pages/RegisteredCourses';
 import AcademicHistory from '../shared/pages/AcademicHistory';
 import Transcript from '../shared/pages/Transcript';
 import Profile from '../shared/pages/Profile';
+import GpaPlanner from '../shared/pages/GpaPlanner';
+import GraduationRoadmap from '../shared/pages/GraduationRoadmap';
 import GraduationPlanView from '../shared/pages/GraduationPlanView';
-import StudyPlanComparison from './pages/StudyPlanComparison';
 
 export default function AdvisingStudentRoutes() {
   return (
@@ -26,8 +27,9 @@ export default function AdvisingStudentRoutes() {
         <Route path="courses" element={<RegisteredCourses />} />
         <Route path="history" element={<AcademicHistory />} />
         <Route path="transcript" element={<Transcript />} />
+        <Route path="gpa-planner" element={<GpaPlanner />} />
+        <Route path="roadmap" element={<GraduationRoadmap />} />
         <Route path="graduation-plan" element={<GraduationPlanView />} />
-        <Route path="plan-comparison" element={<StudyPlanComparison />} />
         <Route path="preferences" element={<SchedulePreferences />} />
         <Route path="advisor" element={<MyAdvisor />} />
         <Route path="wallet" element={<Wallet />} />

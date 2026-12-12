@@ -6,6 +6,7 @@ import { useToast } from '../../../feedback/ToastContext';
 import { useAuth } from '../../../context/AuthContext';
 import { ROLE_PATHS } from '../../roleConfig';
 import DraftSchedulePreview from '../components/DraftSchedulePreview';
+import TimetableSuggestions from '../components/TimetableSuggestions';
 import { TYPE_LABELS, describePreference } from '../preferenceFormat';
 
 // Advisor, Coordinator - build an advising student's draft schedule.
@@ -68,6 +69,8 @@ export default function DraftSchedule() {
   const [note, setNote] = useState('');
   const [reviewBusy, setReviewBusy] = useState(false);
   const [slotsDirty, setSlotsDirty] = useState(false);
+  // Bumped when a suggested timetable is saved, so the group pickers below restart from the saved groups.
+  const [suggestionVersion, setSuggestionVersion] = useState(0);
   const [reopenOpen, setReopenOpen] = useState(false);
   const [reopeningReason, setReopeningReason] = useState('');
   const [reopenError, setReopenError] = useState('');
@@ -182,6 +185,11 @@ export default function DraftSchedule() {
       apply(result); toast.success(result.message); return true;
     } catch (err) { setError(getErrorMessage(err, 'Could not save slot assignments')); return false; }
     finally { setSaving(false); }
+  };
+  const applySuggestion = async (assignments) => {
+    const saved = await saveSlots(assignments);
+    if (saved) setSuggestionVersion((version) => version + 1);
+    return saved;
   };
   const reviewAction = async (send = false) => {
     setReviewBusy(true);
@@ -365,8 +373,14 @@ export default function DraftSchedule() {
                        empty="No other courses are available for this student in this term." />
               </Card>
 
+              {draft && editable && draft.courses.length > 0 && (
+                <TimetableSuggestions studentId={studentId} busy={busyAny} onApply={applySuggestion}
+                  disabled={mandatoryChanged || slotsDirty}
+                  disabledReason={mandatoryChanged ? 'Save the mandatory courses first.' : slotsDirty ? 'Save or undo your group changes first.' : ''} />
+              )}
+
               {draft && (
-                <DraftSchedulePreview courses={draft.courses} editable={editable} busy={saving || reviewBusy} onSave={saveSlots} onDirtyChange={setSlotsDirty}
+                <DraftSchedulePreview key={suggestionVersion} courses={draft.courses} editable={editable} busy={saving || reviewBusy} onSave={saveSlots} onDirtyChange={setSlotsDirty}
                   title="3. Draft courses and groups" intro="Pick a lecture, tutorial and lab group for each course, then save the slot assignments."
                   courseColumn={draftCourseColumn} endColumn={draftRemoveColumn}>
                   {draft.bachelorProject && (

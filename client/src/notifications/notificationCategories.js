@@ -21,6 +21,7 @@ export const NOTIFICATION_CATEGORY_LABELS = {
   coordinator_course_removal: 'Mandatory-course removal',
   coordinator_extra_hours: 'Extra-hours request',
   coordinator_financial_reversal: 'Financial reversal',
+  turnaround_escalation: 'Overdue request',
 };
 
 // Where a Coordinator opens the item a notification is about. Only pages that already exist.
@@ -31,6 +32,7 @@ export const COORDINATOR_ENTITY_PATHS = {
   graduation_plan: () => '/coordinator/pending-work',
   exit_exam_request: () => '/coordinator/pending-work',
   financial_reversal_request: () => '/coordinator/financial-records',
+  turnaround_escalation: () => '/coordinator/turnaround',
 };
 
 export const ROLE_NOTIFICATION_CATEGORIES = {

@@ -6,6 +6,7 @@ const CourseOffering = require('../models/CourseOffering');
 const CourseRegistration = require('../models/CourseRegistration');
 const AdvisingScheduleDraft = require('../models/AdvisingScheduleDraft');
 const MandatoryCourseRemovalRequest = require('../models/MandatoryCourseRemovalRequest');
+const SchedulingPreference = require('../models/SchedulingPreference');
 const ROLES = require('../constants/roles');
 const validateAdvisingDraft = require('../utils/validateAdvisingDraft');
 const { bachelorCategory, bachelorProjectState } = require('../utils/bachelorProjectRules');
@@ -17,6 +18,7 @@ const { calculateCreditHourAllowances } = require('../utils/advisingStudentSumma
 const {
   pickAdvisingTerm, mandatoryCourseList, eligibleOtherCourses, creditHourSummary,
 } = require('../utils/draftScheduleRules');
+const { suggestTimetables } = require('../utils/timetableSuggestions');
 
 // Req 63 - Advisor / Coordinator select the mandatory courses to include in an advising
 //          student's draft. They are chosen before any other course and use up the allowance.
@@ -505,6 +507,40 @@ exports.markReadyForReview = async (req, res) => {
     return res.json({ message: 'Schedule is Ready for Student Review.', workflowStatus: updated.status,
       blockingStep: updated.blockingStep, ...toResponse(student, updated.toObject(), context) });
   } catch (err) { return fail(res, err, 'Could not send the schedule for review'); }
+};
+
+// GET /api/students/:studentId/draft-schedule/suggestions
+// Smart draft builder: up to three clash-free timetables for the courses in the draft, each scored
+// against the student's scheduling preferences. Nothing is saved here; the chosen option is stored
+// through PUT .../draft-schedule/slots, which reserves the seats and re-checks every rule.
+exports.suggestTimetables = async (req, res) => {
+  try {
+    const student = await loadStudent(req);
+    const draft = await AdvisingScheduleDraft.findOne({ student: student._id }).lean();
+    if (!draft) throw new HttpError(409, 'Open a draft schedule for this student first');
+    if (!EDITABLE.includes(draft.status) || draft.processedAt) {
+      throw new HttpError(409, `The schedule is "${draft.status}" and can no longer be edited`);
+    }
+    if (!draft.term) throw new HttpError(409, 'Save the mandatory courses first so the draft has a term');
+    const [context, preference] = await Promise.all([
+      buildContext(student, draft),
+      SchedulingPreference.findOne({ student: student._id }).select('items updatedAt').lean(),
+    ]);
+    const result = suggestTimetables({
+      draftCourses: draft.courses || [],
+      courseByCode: context.courseByCode,
+      offeringByCourse: context.offeringByCourse,
+      preferenceItems: preference?.items || [],
+    });
+    return res.json({
+      generatedAt: new Date(),
+      student: { id: student._id, studentId: student.studentId, fullName: student.fullName },
+      preferencesUpdatedAt: preference?.updatedAt || null,
+      ...result,
+    });
+  } catch (err) {
+    return fail(res, err, 'Could not suggest a timetable');
+  }
 };
 
 // Shared with the transactional processing command.

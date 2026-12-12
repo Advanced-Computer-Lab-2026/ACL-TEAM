@@ -167,6 +167,39 @@ exports.updateSlot = async (req, res) => {
   }
 };
 
+// POST /api/offerings/:id/slots - Term demand planner: add one lecture, tutorial or lab group
+// to an existing offering, with the same checks as editing a slot (req 25).
+exports.addSlot = async (req, res) => {
+  try {
+    const offering = await findOffering(req.params.id);
+    if (!offering) return res.status(404).json({ message: 'Course offering not found' });
+
+    const values = {};
+    for (const f of SLOT_FIELDS) values[f] = req.body?.[f];
+    values.room = String(values.room || '').trim();
+    const errors = validateSlot(values, offering, undefined);
+    if (Object.keys(errors).length) return res.status(400).json({ message: 'Please fix the highlighted fields', errors });
+
+    values.groupNumber = Number(values.groupNumber);
+    values.maxCapacity = Number(values.maxCapacity);
+    const clashes = await findClashes(offering, [values], offering.instructors);
+    if (clashes.length) return conflict(res, clashes);
+
+    // Added only while no group with the same type and number exists, so two administrators
+    // adding the same group at once cannot create a duplicate.
+    const result = await CourseOffering.updateOne(
+      { _id: offering._id, slots: { $not: { $elemMatch: { type: values.type, groupNumber: values.groupNumber } } } },
+      { $push: { slots: { ...values, assignedCount: 0 } } }
+    );
+    if (!result.modifiedCount) {
+      return res.status(409).json({ message: `${values.type} group ${values.groupNumber} already exists. Reload and choose another group number.` });
+    }
+    res.status(201).json(await findOffering(offering._id));
+  } catch (err) {
+    res.status(500).json({ message: 'Could not add the group' });
+  }
+};
+
 // DELETE /api/offerings/:id - Req 26
 exports.deleteOffering = async (req, res) => {
   try {

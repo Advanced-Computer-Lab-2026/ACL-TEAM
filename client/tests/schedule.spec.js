@@ -165,7 +165,7 @@ test('menu search matches the start of item names and logout and can be cleared'
   await expect(page.getByRole('status')).toHaveText('No menu items found.');
   await page.getByRole('button', { name: 'Clear menu search' }).click();
   await expect(search).toHaveValue('');
-  await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link')).toHaveCount(10);
+  await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link')).toHaveCount(12);
   await search.fill('profile');
   await search.press('Escape');
   await expect(search).toHaveValue('');

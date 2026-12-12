@@ -38,6 +38,8 @@ const menuIconPaths = {
   chevron: ['m6 9 6 6 6-6'],
   sun: ['M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41'],
   moon: ['M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z'],
+  chart: ['M3 21h18M6 21V11M11 21V4M16 21v-7M21 21V8'],
+  map: ['m9 4-6 2v14l6-2 6 2 6-2V4l-6 2-6-2ZM9 4v14M15 6v14'],
 };
 
 // Night-mode switch for the header, adapted from Magic UI's Animated Theme Toggler (MIT): the new theme

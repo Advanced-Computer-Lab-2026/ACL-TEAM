@@ -73,6 +73,9 @@ function buildGraduationPlan({
   terms,
   baseCreditHourLimit,
   approvedExtraHours = 0,
+  // Optional: { courseCode: index of the first term the course may be placed in }.
+  // The graduation roadmap uses it to ask "what if this course is failed and retaken later".
+  notBeforeTerm = {},
 }) {
   if (!Number.isFinite(baseCreditHourLimit) || baseCreditHourLimit < 1) {
     throw new GraduationPlanError('A valid standard credit-hour limit is not configured for this student.');
@@ -113,7 +116,7 @@ function buildGraduationPlan({
         return {
           course,
           missing,
-          earliestTerm: prerequisiteIndices.length ? Math.max(...prerequisiteIndices) : 0,
+          earliestTerm: Math.max(0, Number(notBeforeTerm[course.code]) || 0, ...prerequisiteIndices),
         };
       })
       .filter(({ missing }) => missing.length === 0)

@@ -223,6 +223,7 @@ export default function StudentDetails() {
                   <>
                     <Link className="btn btn-secondary" to={`${base}/students/${student.id}/history`}>Academic history</Link>
                     <Link className="btn btn-secondary" to={`${base}/students/${student.id}/transcript`}>Transcript</Link>
+                    <Link className="btn btn-secondary" to={`${base}/students/${student.id}/roadmap`}>Graduation roadmap</Link>
                     {hasGraduationPlan && (
                       <Link className="btn btn-secondary" to={`${base}/students/${student.id}/graduation-plan`}>View graduation plan</Link>
                     )}

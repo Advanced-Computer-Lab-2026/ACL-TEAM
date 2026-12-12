@@ -3,7 +3,6 @@ import DashboardLayout from '../../layouts/DashboardLayout';
 import nav from './nav';
 import Home from './pages/Home';
 import AdvisingStudentList from './pages/AdvisingStudentList';
-import AssignedStudentsSummary from './pages/AssignedStudentsSummary';
 import StudentDetails from './pages/StudentDetails';
 import Schedule from '../shared/pages/Schedule';
 import SlotChanges from '../shared/pages/SlotChanges';
@@ -18,6 +17,8 @@ import GraduationPlanView from '../shared/pages/GraduationPlanView';
 import ExtraHoursRequestForm from './pages/ExtraHoursRequestForm';
 import ExtraHoursRequests from './pages/ExtraHoursRequests';
 import ExtraHoursRequestDetails from './pages/ExtraHoursRequestDetails';
+import ProbationWatchlist from '../shared/pages/ProbationWatchlist';
+import GraduationRoadmap from '../shared/pages/GraduationRoadmap';
 
 export default function AdvisorRoutes() {
   return (
@@ -26,7 +27,6 @@ export default function AdvisorRoutes() {
         <Route path="slot-changes" element={<SlotChanges />} />
         <Route index element={<Home />} />
         <Route path="students" element={<AdvisingStudentList />} />
-        <Route path="assigned-summary" element={<AssignedStudentsSummary />} />
         <Route path="students/:studentId" element={<StudentDetails />} />
         <Route path="students/:studentId/schedule" element={<Schedule />} />
         <Route path="students/:studentId/history" element={<AcademicHistory />} />
@@ -40,6 +40,8 @@ export default function AdvisorRoutes() {
         <Route path="extra-hours-requests/:id" element={<ExtraHoursRequestDetails />} />
         <Route path="graduation-plans" element={<GraduationPlans />} />
         <Route path="students/:studentId/graduation-plan" element={<GraduationPlanView />} />
+        <Route path="students/:studentId/roadmap" element={<GraduationRoadmap />} />
+        <Route path="probation-watch" element={<ProbationWatchlist />} />
         <Route path="*" element={<Navigate to="/advisor" replace />} />
       </Routes>
     </DashboardLayout>

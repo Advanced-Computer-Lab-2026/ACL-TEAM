@@ -68,6 +68,10 @@ MERN stack: MongoDB, Express, React (Vite), Node.js. Also:
   preferences, a wallet, and paying for extra hours.
 - Advisors: student details, the bachelor project, mandatory-course removals, extra-hours
   requests, graduation plans and exit exams.
+- Smart planning: timetable suggestions scored against a student's preferences, a term demand
+  planner, a GPA planner with a probation watchlist, a graduation roadmap with the delay of
+  failing each course, and a request turnaround tracker that escalates overdue requests
+  (see [Smart planning features](docs/smart-planning-features.md)).
 - Academic history, transcripts, GPA and probation warnings.
 - Notifications, advising deadline reminders, schedule-activity history with CSV export, and
   Google Calendar sync.
@@ -243,6 +247,14 @@ All routes start with `/api` and need `Authorization: Bearer <token>` from `POST
 | PATCH | `/schedule-swaps/:requestId/complete` | Normal student | Complete a swap (req 37) |
 | POST | `/offerings/duplicate` | Administrator | Copy offerings from an earlier term (req 24) |
 | GET | `/pending-work` | Coordinator | Pending-work dashboard (req 122) |
+| GET | `/students/:studentId/draft-schedule/suggestions` | Advisor, Coordinator | Up to three clash-free timetables scored against the student's preferences |
+| GET | `/offerings/demand/term/:termId` | Administrator | Students who need each course against the seats offered |
+| POST | `/offerings/:id/slots` | Administrator | Add a lecture, tutorial or lab group to an offering |
+| GET, PUT | `/gpa-planner/me` | Students | Expected grades and the projected GPA (`POST /gpa-planner/me/preview` recalculates without saving) |
+| GET | `/gpa-planner/watchlist` | Advisor, Coordinator | Students within 0.5 of the 3.7 probation line |
+| GET | `/graduation-roadmap/me`, `/graduation-roadmap/student/:studentId` | Students; Advisor, Coordinator | Course map, earliest graduation term and delay if a course is failed |
+| GET | `/turnaround` | Coordinator, Administrator | Waiting time per request type and step, and overdue requests |
+| POST | `/turnaround/escalate` | Coordinator | Run the hourly overdue check now |
 
 Google Calendar connection and schedule synchronization (requirement 116):
 [backend setup, API contract, and implementation guide](docs/google-calendar-backend.md).
@@ -261,6 +273,9 @@ Server tests use Jest with an in-memory MongoDB (`cd server && npm test`). Brows
 | `server/tests/offeringDuplicate.test.js` | Copying offerings skips existing courses and reports clashes |
 | `server/tests/seed.test.js` | Seed roster, history and groups, and every advisor has 4+ students |
 | `client/tests/schedule.spec.js` | Weekly schedule layout, sidebar and error states in the browser |
+| `server/tests/smartPlanningRules.test.js` | Rules of the five smart planning features (no database) |
+| `server/tests/smartPlanningApi.test.js` | Their endpoints, roles and edge cases, with the models mocked |
+| `client/tests/smart-planning.spec.js` | Their pages in the browser, with the API mocked |
 
 ### Coordinator pending-work dashboard (Req 122)
 
