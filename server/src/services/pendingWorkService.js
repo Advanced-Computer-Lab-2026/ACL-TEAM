@@ -151,7 +151,7 @@ function deriveStudentWork(student, {
     }
   }
   return { _id: student._id, fullName: student.fullName, studentId: student.studentId, email: student.email,
-    studentType: student.role, currentSemester: student.currentSemester ?? null, advisor: student.advisor || null, isActive: student.isActive,
+    studentType: student.role, advisor: student.advisor || null, isActive: student.isActive,
     enrollmentStatus: student.enrollmentStatus, workflowStatus, blockingStep, complete,
     requests, pendingCount: requests.filter((request) => request.pending).length,
     needsAction: Boolean(blockingStep) || requests.some((request) => request.pending),
@@ -163,7 +163,7 @@ function deriveStudentWork(student, {
 // Loads every record the derivation reads for the matching students and derives each one.
 async function loadWork(match = {}) {
   const students = await User.find({ ...match, role: { $in: [ROLES.NORMAL_STUDENT, ROLES.ADVISING_STUDENT] } })
-    .select('_id fullName studentId email role currentSemester advisor isActive enrollmentStatus standardScheduleGroup')
+    .select('_id fullName studentId email role advisor isActive enrollmentStatus standardScheduleGroup')
     .populate('advisor', 'fullName email').sort({ fullName: 1, _id: 1 }).lean();
   const studentIds = students.map((student) => student._id);
   const filter = { student: { $in: studentIds } };
@@ -237,54 +237,4 @@ async function getPendingWork() {
     summary: { students: rows.length, needsAction: rows.filter((row) => row.needsAction).length,
       pendingRequests: rows.reduce((sum, row) => sum + row.pendingCount, 0), completed: rows.filter((row) => row.complete && !row.needsAction).length } };
 }
-// System-wide workflow status counts, filterable by semester and student type (Coordinator / Administrator).
-async function getWorkflowStatusReport({ semester = null, studentType = '' } = {}) {
-  const [{ rows }, term] = await Promise.all([loadWork(), currentTerm()]);
-  const availableSemesters = [...new Set(rows.map((r) => r.currentSemester).filter((s) => Number.isInteger(s)))]
-    .sort((a, b) => a - b);
-
-  const filtered = rows.filter((row) => {
-    if (semester != null && row.currentSemester !== semester) return false;
-    if (studentType && row.studentType !== studentType) return false;
-    return true;
-  });
-
-  const grouped = new Map();
-  for (const row of filtered) {
-    const key = row.workflowStatus || 'Unknown';
-    if (!grouped.has(key)) {
-      grouped.set(key, { status: key, count: 0, advisingCount: 0, normalCount: 0 });
-    }
-    const bucket = grouped.get(key);
-    bucket.count += 1;
-    if (row.studentType === ROLES.ADVISING_STUDENT) bucket.advisingCount += 1;
-    else if (row.studentType === ROLES.NORMAL_STUDENT) bucket.normalCount += 1;
-  }
-
-  const totalStudents = filtered.length;
-  const statusRows = [...grouped.values()]
-    .sort((a, b) => b.count - a.count || a.status.localeCompare(b.status))
-    .map((bucket) => ({
-      ...bucket,
-      percentage: totalStudents ? Math.round((bucket.count / totalStudents) * 1000) / 10 : 0,
-    }));
-
-  return {
-    generatedAt: new Date(),
-    term,
-    filters: { semester, studentType: studentType || '' },
-    summary: {
-      totalStudents,
-      distinctStatuses: statusRows.length,
-      advisingStudents: filtered.filter((r) => r.studentType === ROLES.ADVISING_STUDENT).length,
-      normalStudents: filtered.filter((r) => r.studentType === ROLES.NORMAL_STUDENT).length,
-    },
-    rows: statusRows,
-    filterOptions: {
-      semesters: availableSemesters,
-      studentTypes: [ROLES.ADVISING_STUDENT, ROLES.NORMAL_STUDENT],
-    },
-  };
-}
-
-module.exports = { getPendingWork, getWorkflowStatusReport, deriveStudentWork, loadWork, workflowFor, REQUEST_TYPES };
+module.exports = { getPendingWork, deriveStudentWork, workflowFor, REQUEST_TYPES };

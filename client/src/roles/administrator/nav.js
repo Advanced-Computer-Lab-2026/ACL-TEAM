@@ -9,6 +9,4 @@ export default [
   { to: `${base}/offerings`, label: 'Course offerings' },
   { to: `${base}/demand-planner`, label: 'Demand planner', icon: 'chart' },
   { to: `${base}/financial-records`, label: 'Financial records', icon: 'wallet' },
-  { to: `${base}/workflow-report`, label: 'Workflow report', icon: 'eye' },
-  { to: `${base}/login-activity`, label: 'Login activity', icon: 'clock' },
 ];

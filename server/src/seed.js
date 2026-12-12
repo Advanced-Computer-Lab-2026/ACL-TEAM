@@ -20,10 +20,9 @@ const WalletTransaction = require('./models/WalletTransaction');
 const ExtraHoursRequest = require('./models/ExtraHoursRequest');
 const FinancialRecord = require('./models/FinancialRecord');
 const FinancialReversalRequest = require('./models/FinancialReversalRequest');
-const LoginActivity = require('./models/LoginActivity');
 // The sprint 2 records, cleared so every run starts from the same state.
 const SPRINT_TWO_MODELS = ['AdvisingScheduleDraft', 'CalendarConnection', 'CalendarOAuthState', 'CalendarOperationLock',
-  'CourseResult', 'ExitExamRequest', 'LoginActivity', 'MandatoryCourseRemovalRequest', 'ScheduleSwapRequest', 'SchedulingPreference',
+  'CourseResult', 'ExitExamRequest', 'MandatoryCourseRemovalRequest', 'ScheduleSwapRequest', 'SchedulingPreference',
   'WorkflowAction'].map((name) => require(`./models/${name}`));
 const { missingSessions } = require('./utils/missingSessions');
 const { admin, coordinator, advisors, advisingStudents, normalStudents, STARTING_GROUPS } = require('./data/users');
@@ -304,24 +303,6 @@ async function seed() {
   // Sprint 2 requests, drafts, plans, payments and swaps, made through the app's own API.
   const scenarios = await buildScenarios({ mongoose });
   if (scenarios) console.log(scenarios);
-
-  if (isConnectedOrMocked(LoginActivity.insertMany)) {
-    const adminDoc = createdStaff.find((u) => u.role === 'Administrator');
-    const lailaDoc = createdAdvisors.find((a) => a.email === 'laila.mansour@guc.edu.eg') || createdAdvisors[0];
-    const omarDoc = createdStudents.find((s) => s.email === 'omar.hassan@student.guc.edu.eg') || createdStudents[0];
-    const ranaDoc = createdStudents.find((s) => s.email === 'rana.khaled@student.guc.edu.eg');
-    const hour = 60 * 60 * 1000;
-    const now = Date.now();
-    await LoginActivity.insertMany([
-      { email: adminDoc.email, user: adminDoc._id, role: adminDoc.role, success: true, reason: 'Login successful', createdAt: new Date(now - 5 * hour), updatedAt: new Date(now - 5 * hour) },
-      { email: coordinatorDoc.email, user: coordinatorDoc._id, role: coordinatorDoc.role, success: true, reason: 'Login successful', createdAt: new Date(now - 4 * hour), updatedAt: new Date(now - 4 * hour) },
-      { email: lailaDoc.email, user: lailaDoc._id, role: lailaDoc.role, success: false, reason: 'Invalid email or password', createdAt: new Date(now - 3 * hour), updatedAt: new Date(now - 3 * hour) },
-      { email: lailaDoc.email, user: lailaDoc._id, role: lailaDoc.role, success: true, reason: 'Login successful', createdAt: new Date(now - 2 * hour), updatedAt: new Date(now - 2 * hour) },
-      { email: omarDoc.email, user: omarDoc._id, role: omarDoc.role, success: true, reason: 'Login successful', createdAt: new Date(now - hour), updatedAt: new Date(now - hour) },
-      ...(ranaDoc ? [{ email: ranaDoc.email, user: ranaDoc._id, role: ranaDoc.role, success: true, reason: 'Login successful', createdAt: new Date(now - 30 * 60 * 1000), updatedAt: new Date(now - 30 * 60 * 1000) }] : []),
-      { email: 'unknown.user@student.guc.edu.eg', user: null, role: null, success: false, reason: 'Invalid email or password', createdAt: new Date(now - 15 * 60 * 1000), updatedAt: new Date(now - 15 * 60 * 1000) },
-    ]);
-  }
   console.log(`Seeded ${historyTerms.size} history terms and ${historyRegistrations} completed course results (including failures).`);
   console.log(`Seeded 1 current term, 1 empty next term, ${offeringByCourse.size} published offerings, ${registrations} current registrations.`);
 

@@ -6,7 +6,6 @@ const controller = require('../controllers/graduationPlanController');
 router.get('/mine', protect, authorize(ROLES.ADVISOR), controller.listMine);
 router.get('/', protect, authorize(ROLES.COORDINATOR), controller.listSubmitted);
 router.get('/me/exit-exam', protect, authorize(ROLES.ADVISING_STUDENT), controller.myExitExamRequest);
-router.get('/me/comparison', protect, authorize(ROLES.ADVISING_STUDENT), controller.myStudyPlanComparison);
 router.get('/:studentId/view', protect, authorize(ROLES.ADVISOR, ROLES.COORDINATOR, ROLES.ADVISING_STUDENT), controller.getOne);
 router.put('/:studentId', protect, authorize(ROLES.ADVISOR, ROLES.COORDINATOR), controller.updateOne);
 router.patch('/:studentId', protect, authorize(ROLES.ADVISOR, ROLES.COORDINATOR), controller.updateOne);

@@ -8,7 +8,6 @@ export default [
   { to: `${base}/gpa-planner`, label: 'GPA planner', icon: 'chart' },
   { to: `${base}/roadmap`, label: 'Graduation roadmap', icon: 'map' },
   { to: `${base}/graduation-plan`, label: 'Graduation plan', icon: 'advisor' },
-  { to: `${base}/plan-comparison`, label: 'Plan comparison', icon: 'templates' },
   { to: `${base}/preferences`, label: 'Preferences' },
   { to: `${base}/wallet`, label: 'Wallet' },
   { to: `${base}/extra-hours`, label: 'Extra hours', icon: 'add' },
